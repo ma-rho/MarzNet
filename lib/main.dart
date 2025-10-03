@@ -20,7 +20,7 @@ void main() async {
   
   // Activate Firebase App Check.
   await FirebaseAppCheck.instance.activate(
-    webProvider: ReCaptchaV3Provider('6Ld_3-IpAAAAAPZ2b_F3g5Q-D-J9a_w2pZ-0a4E2'),
+    webProvider: ReCaptchaV3Provider('6LfBsNwrAAAAAD0IYM0eAWOWoncWiTe-tksIILI9'),
   );
   
   // Run the application.
