@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "330810949415",
+    "project_id": "marz-net",
+    "storage_bucket": "marz-net.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:330810949415:android:5400fb1e6f3eabad913302",
+        "android_client_info": {
+          "package_name": "com.example.myapp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "330810949415-b88aqc5ja73f0mbchkga3fme639is6u2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.myapp",
+            "certificate_hash": "5d279ff6c70772d4c8bb196d84e78bc94730104b"
+          }
+        },
+        {
+          "client_id": "330810949415-aj9q3l8bg9prosa1j16cae29b8uehcp3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyArZzNKssk6k-HKrD-qeqZjzxzh4Q3JJtw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "330810949415-aj9q3l8bg9prosa1j16cae29b8uehcp3.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "330810949415-pcjnou8kitfdr39pf397ne8fud8ods3a.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.marzz.marketplace"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

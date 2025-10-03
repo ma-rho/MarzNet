@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:intl/intl.dart';
+
+class ChatPage extends StatefulWidget {
+  final String otherUserId;
+
+  const ChatPage({super.key, required this.otherUserId});
+
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> {
+  final TextEditingController _messageController = TextEditingController();
+  final String? _currentUserId = FirebaseAuth.instance.currentUser?.uid;
+  String _chatId = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _chatId = _generateChatId();
+  }
+
+  String _generateChatId() {
+    final List<String> userIds = [_currentUserId!, widget.otherUserId]..sort();
+    return userIds.join('_');
+  }
+
+  Future<void> _sendMessage() async {
+    if (_messageController.text.trim().isEmpty) {
+      return;
+    }
+
+    final String text = _messageController.text.trim();
+    _messageController.clear();
+
+    final chatRef = FirebaseFirestore.instance.collection('chats').doc(_chatId);
+    final messagesRef = chatRef.collection('messages');
+
+    await chatRef.set({
+      'participants': [_currentUserId, widget.otherUserId],
+      'lastMessageText': text,
+      'lastMessageTimestamp': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    await messagesRef.add({
+      'senderId': _currentUserId,
+      'text': text,
+      'timestamp': FieldValue.serverTimestamp(),
+    });
+  }
+
+  String _formatTimestamp(Timestamp? timestamp) {
+    if (timestamp == null) {
+      return '';
+    }
+    final date = timestamp.toDate();
+    return DateFormat('h:mm a').format(date);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: FutureBuilder<DocumentSnapshot>(
+          future: FirebaseFirestore.instance.collection('users').doc(widget.otherUserId).get(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.done && snapshot.hasData) {
+              final username = snapshot.data?.get('username') ?? 'User';
+              return Text(username);
+            }
+            return const Text('Chat');
+          },
+        ),
+        backgroundColor: Colors.teal,
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('chats')
+                  .doc(_chatId)
+                  .collection('messages')
+                  .orderBy('timestamp')
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(child: Text('Error: ${snapshot.error}'));
+                }
+                if (snapshot.data!.docs.isEmpty) {
+                  return const Center(child: Text('Start your conversation!'));
+                }
+
+                final messages = snapshot.data!.docs;
+                return ListView.builder(
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) {
+                    final message = messages[index].data() as Map<String, dynamic>;
+                    final isMe = message['senderId'] == _currentUserId;
+                    final timestamp = _formatTimestamp(message['timestamp'] as Timestamp?);
+
+                    return Align(
+                      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: isMe ? Colors.teal[100] : Colors.grey[300],
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(message['text']),
+                            const SizedBox(height: 4),
+                            Text(
+                              timestamp,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8.0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _messageController,
+                    decoration: InputDecoration(
+                      hintText: 'Type a message...',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        borderSide: BorderSide.none,
+                      ),
+                      filled: true,
+                      fillColor: Colors.grey[200],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: const Icon(Icons.send),
+                  onPressed: _sendMessage,
+                  color: Colors.teal,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "marz-net",
+          "appId": "1:330810949415:android:5400fb1e6f3eabad913302",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "marz-net",
+          "configurations": {
+            "android": "1:330810949415:android:5400fb1e6f3eabad913302",
+            "web": "1:330810949415:web:fde3984a4f06f3cd913302"
+          }
+        }
+      }
+    }
+  }
+}
