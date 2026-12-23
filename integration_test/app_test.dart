@@ -16,10 +16,10 @@ void main() {
 
   testWidgets('opens at sign-in, and a guest can look around', (tester) async {
     app.main();
-    await _waitFor(tester, find.text('Sign in with Google'));
+    await _waitFor(tester, find.text('Continue with Google'));
 
-    await tester.ensureVisible(find.text('Continue as guest'));
-    await tester.tap(find.text('Continue as guest'));
+    await tester.ensureVisible(find.text('Look around as a guest'));
+    await tester.tap(find.text('Look around as a guest'));
     await _waitFor(tester, find.text('Inbox'));
     expect(find.text('Something went wrong'), findsNothing);
 

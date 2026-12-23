@@ -29,6 +29,28 @@ Future<void> _pumpShell(
       ),
     );
 
+Future<void> _pumpLogin(
+  WidgetTester tester, {
+  Size size = const Size(390, 844),
+  double textScale = 1,
+  Brightness brightness = Brightness.light,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(brightness),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: const LoginPage(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 double _contrast(Color a, Color b) {
   final lighter = a.computeLuminance() > b.computeLuminance() ? a : b;
   final darker = lighter == a ? b : a;
@@ -91,11 +113,56 @@ void main() {
   });
 
   testWidgets('creating an account does not ask for an age', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: LoginPage()));
+    await _pumpLogin(tester);
+    await tester.tap(find.text('Create an account'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(Tab).last);
+    expect(find.text('Create your account'), findsOneWidget);
+    expect(find.text('Username'), findsOneWidget);
+    expect(find.text('Age'), findsNothing);
+  });
+
+  testWidgets('sign-in explains what is missing, under each field', (tester) async {
+    await _pumpLogin(tester);
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextFormField, 'Name'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, 'Age'), findsNothing);
+    expect(find.text('Enter your email.'), findsOneWidget);
+    expect(find.text('Enter your password.'), findsOneWidget);
+  });
+
+  testWidgets('the password can be shown and hidden', (tester) async {
+    await _pumpLogin(tester);
+    TextField password() => tester.widgetList<TextField>(find.byType(TextField)).last;
+    expect(password().obscureText, isTrue);
+    await tester.tap(find.byTooltip('Show password'));
+    await tester.pumpAndSettle();
+    expect(password().obscureText, isFalse);
+  });
+
+  testWidgets('sign-in and sign-up fit small phones, large text and dark mode', (tester) async {
+    for (final brightness in Brightness.values) {
+      await _pumpLogin(tester, size: const Size(320, 568), textScale: 1.6, brightness: brightness);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Create an account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create an account'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  test('text and buttons are readable in light and dark mode', () {
+    for (final scheme in [AppColors.light, AppColors.dark]) {
+      for (final (text, ground) in [
+        (scheme.onSurface, scheme.surface),
+        (scheme.onSurfaceVariant, scheme.surface),
+        (scheme.onSurfaceVariant, scheme.surfaceContainer),
+        (scheme.onPrimary, scheme.primary),
+        (scheme.primary, scheme.surface),
+        (scheme.error, scheme.surface),
+      ]) {
+        expect(_contrast(text, ground), greaterThan(4.5), reason: '$text on $ground');
+      }
+    }
   });
 }

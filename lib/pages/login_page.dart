@@ -1,12 +1,16 @@
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:myapp/app/session.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/auth_service.dart';
-import '../widgets/main_logo_widget.dart';
+import 'package:myapp/widgets/form_controls.dart';
+import 'package:myapp/widgets/main_logo_widget.dart';
+import 'package:myapp/widgets/orbit.dart';
 
+/// Signing in, and creating an account. AuthGate opens the app afterwards, so
+/// nothing here navigates.
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -14,53 +18,60 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
-  late TabController _tabBarController;
-  final _emailLoginController = TextEditingController();
-  final _passwordLoginController = TextEditingController();
-  final _emailCreateController = TextEditingController();
-  final _passwordCreateController = TextEditingController();
-  final _nameCreateController = TextEditingController();
-  final _usernameCreateController = TextEditingController();
-  String _errorMessage = '';
-  String _infoMessage = '';
-  bool _busy = false;
+enum _Field { name, username, email, password }
 
-  @override
-  void initState() {
-    super.initState();
-    _tabBarController = TabController(length: 2, vsync: this);
-  }
+class _LoginPageState extends State<LoginPage> {
+  final _name = TextEditingController();
+  final _username = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _scroll = ScrollController();
+
+  bool _signingUp = false;
+  bool _busy = false;
+  Map<_Field, String> _fieldErrors = const {};
+  String? _error;
+  String? _info;
 
   @override
   void dispose() {
-    _tabBarController.dispose();
-    _emailLoginController.dispose();
-    _passwordLoginController.dispose();
-    _emailCreateController.dispose();
-    _passwordCreateController.dispose();
-    _nameCreateController.dispose();
-    _usernameCreateController.dispose();
+    _name.dispose();
+    _username.dispose();
+    _email.dispose();
+    _password.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
+  void _show({required bool signingUp}) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _signingUp = signingUp;
+      _fieldErrors = const {};
+      _error = null;
+      _info = null;
+      _password.clear();
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   /// Runs one sign-in action at a time and shows what went wrong, if anything.
-  /// AuthGate opens the app afterwards, so nothing here navigates.
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(Future<void> Function() action, {String? done}) async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
-      _errorMessage = '';
-      _infoMessage = '';
+      _fieldErrors = const {};
+      _error = null;
+      _info = null;
     });
-    String error = '';
+    String? error;
     try {
       await action();
     } on UsernameTakenException {
       error = 'This username is already taken. Please choose another one.';
     } on FirebaseAuthException catch (e) {
-      error = e.message ?? 'Something went wrong. Please try again.';
+      error = authErrorMessage(e.code, e.message);
     } catch (e) {
       debugPrint('Sign-in failed: $e');
       error = 'Something went wrong. Please try again.';
@@ -68,181 +79,118 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _errorMessage = error;
+      _error = error;
+      _info = error == null ? done : null;
     });
   }
 
-  Future<void> _handleSignIn() => _run(
-        () => AuthService().signIn(
-          _emailLoginController.text.trim(),
-          _passwordLoginController.text,
-        ),
-      );
+  /// Shows [problems] under their fields. Returns true when there are none.
+  bool _accept(Map<_Field, String?> problems) {
+    final errors = <_Field, String>{
+      for (final MapEntry(:key, :value) in problems.entries)
+        if (value != null) key: value,
+    };
+    setState(() {
+      _fieldErrors = errors;
+      _error = null;
+      _info = null;
+    });
+    return errors.isEmpty;
+  }
 
-  Future<void> _handleGoogleSignIn() => _run(() => AuthService().signInWithGoogle());
+  String? _missing(TextEditingController field, String message) =>
+      field.text.trim().isEmpty ? message : null;
 
-  Future<void> _handleCreateAccount() async {
-    final name = _nameCreateController.text.trim();
-    final username = _usernameCreateController.text.trim();
-    final problem = AccountService.validateName(name) ??
-        AccountService.validateUsername(username);
-    if (problem != null) {
-      setState(() => _errorMessage = problem);
+  Future<void> _signIn() async {
+    if (!_accept({
+      _Field.email: _missing(_email, 'Enter your email.'),
+      _Field.password: _password.text.isEmpty ? 'Enter your password.' : null,
+    })) {
+      return;
+    }
+    await _run(() => AuthService().signIn(_email.text.trim(), _password.text));
+  }
+
+  Future<void> _signUp() async {
+    final name = _name.text.trim();
+    final username = _username.text.trim();
+    if (!_accept({
+      _Field.name: AccountService.validateName(name),
+      _Field.username: AccountService.validateUsername(username),
+      _Field.email: _missing(_email, 'Enter your email.'),
+      _Field.password: _password.text.isEmpty ? 'Choose a password.' : null,
+    })) {
       return;
     }
     await _run(
       () => AuthService().signUp(
         name: name,
         username: username,
-        email: _emailCreateController.text.trim(),
-        password: _passwordCreateController.text,
+        email: _email.text.trim(),
+        password: _password.text,
       ),
     );
   }
 
-  Future<void> _handlePasswordReset() async {
-    final email = _emailLoginController.text.trim();
-    if (email.isEmpty) {
-      setState(() => _errorMessage = 'Enter your email above first.');
+  Future<void> _signInWithGoogle() => _run(() => AuthService().signInWithGoogle());
+
+  Future<void> _resetPassword() async {
+    if (!_accept({_Field.email: _missing(_email, 'Enter your email here first.')})) {
       return;
     }
-    await _run(() async {
-      await AuthService().sendPasswordReset(email);
-      _infoMessage = 'If that email has an account, a reset link is on its way.';
-    });
+    await _run(
+      () => AuthService().sendPasswordReset(_email.text.trim()),
+      done: 'If that email has an account, a reset link is on its way.',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = ThemeData(
-      primaryColor: AppColors.brand,
-      hintColor: Colors.grey,
-      inputDecorationTheme: InputDecorationTheme(
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Colors.grey, width: 2),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Colors.grey, width: 2),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.brand, width: 2),
-        ),
-        labelStyle: const TextStyle(color: Colors.grey),
-      ),
-    );
-
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Stack(
+    final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        body: Stack(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: Container(
-                width: double.infinity,
-                height: 230,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade200,
-                  borderRadius: BorderRadius.circular(16),
+            Positioned(
+              top: -140,
+              right: -140,
+              child: ExcludeSemantics(
+                child: CustomPaint(
+                  size: const Size.square(294),
+                  painter: OrbitPainter(
+                    ring: scheme.primaryContainer,
+                    moon: scheme.secondary,
+                    angle: 2.36,
+                    gap: 0,
+                    strokeWidth: 1.5,
+                    moonRadius: 7,
+                  ),
                 ),
-                alignment: const AlignmentDirectional(0, 0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.max,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.only(top: 20, bottom: 12),
-                      child: MainLogoWidget(),
-                    ),
-                    if (_infoMessage.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                        child: Text(_infoMessage, textAlign: TextAlign.center),
-                      ),
-                    if (_errorMessage.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                        child: Text(
-                          _errorMessage,
-                          style: const TextStyle(color: Colors.red),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                  ],
-                ),
-              ).animate().fade(duration: 400.ms).move(begin: const Offset(0, 80)),
+              ),
             ),
-            Align(
-              alignment: AlignmentDirectional.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 170),
-                child: SingleChildScrollView(
-                  child: Container(
-                    width: double.infinity,
-                    constraints: const BoxConstraints(maxWidth: 570),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      boxShadow: [
-                        BoxShadow(
-                          blurRadius: 4,
-                          color: Colors.black.withOpacity(0.2),
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.grey.shade200, width: 2),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 24),
-                      child: Theme(
-                        data: theme,
-                        child: Column(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                              decoration: BoxDecoration(
-                                color: Colors.grey.shade200,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: TabBar(
-                                controller: _tabBarController,
-                                labelStyle: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.black,
-                                ),
-                                unselectedLabelStyle: const TextStyle(
-                                  color: Colors.grey,
-                                ),
-                                labelColor: Colors.black,
-                                unselectedLabelColor: Colors.grey,
-                                indicatorSize: TabBarIndicatorSize.tab,
-                                indicator: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                tabs: const [
-                                  Tab(text: 'Sign In'),
-                                  Tab(text: 'Sign Up'),
-                                ],
-                              ),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, box) => SingleChildScrollView(
+                  controller: _scroll,
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: 420, minHeight: box.maxHeight),
+                      child: IntrinsicHeight(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 32, 24, 8),
+                          child: AutofillGroup(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: _signingUp ? _signUpForm() : _signInForm(),
                             ),
-                            SizedBox(
-                              height: 350,
-                              child: TabBarView(
-                                controller: _tabBarController,
-                                children: [
-                                  _buildSignInForm(),
-                                  _buildSignUpForm(),
-                                ],
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ).animate().fade(duration: 400.ms, delay: 300.ms).move(begin: const Offset(0, 20), delay: 300.ms),
+                  ),
                 ),
               ),
             ),
@@ -252,122 +200,208 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildSignInForm() {
-    return SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Welcome Back', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            const Text('Fill out the information below to access your account.', style: TextStyle(color: Colors.grey)),
-            const SizedBox(height: 24),
-            TextFormField(
-              controller: _emailLoginController,
-              decoration: const InputDecoration(labelText: 'Email'),
-              keyboardType: TextInputType.emailAddress,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _passwordLoginController,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password'),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: _busy ? null : _handleSignIn,
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 50),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text('Sign In'),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _busy ? null : _handlePasswordReset,
-                child: const Text('Forgot password?'),
-              ),
-            ),
-            _buildSocialLoginButtons(),
-          ],
+  List<Widget> _signInForm() => [
+        const Align(alignment: Alignment.centerLeft, child: MainLogoWidget()),
+        const SizedBox(height: 56),
+        const _Title('Welcome back'),
+        ..._messages(),
+        _emailField(),
+        const SizedBox(height: 14),
+        _passwordField(hint: AutofillHints.password, onSubmitted: _signIn),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
+            onPressed: _busy ? null : _resetPassword,
+            child: const Text('Forgot password?'),
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildSignUpForm() {
-    return SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Create Account', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            const Text('Fill out the information below to create a new account.', style: TextStyle(color: Colors.grey)),
-            const SizedBox(height: 24),
-            TextFormField(
-              controller: _nameCreateController,
-              decoration: const InputDecoration(labelText: 'Name'),
-              keyboardType: TextInputType.text,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _usernameCreateController,
-              decoration: const InputDecoration(labelText: 'Username (up to 20: a-z, 0-9, _, .)',),
-              keyboardType: TextInputType.text,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _emailCreateController,
-              decoration: const InputDecoration(labelText: 'Email'),
-              keyboardType: TextInputType.emailAddress,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _passwordCreateController,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password'),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: _busy ? null : _handleCreateAccount,
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 50),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text('Sign Up'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSocialLoginButtons() {
-    return Column(
-      children: [
-        const Text(
-          'or',
-          style: TextStyle(color: Colors.grey),
-        ),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : _handleGoogleSignIn,
-          style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
-          icon: const Icon(Icons.g_mobiledata),
-          label: const Text('Sign in with Google'),
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
+        PrimaryButton(label: 'Sign in', busy: _busy, onPressed: _signIn),
+        const _OrDivider(),
+        GoogleButton(onPressed: _busy ? null : _signInWithGoogle),
+        const SizedBox(height: 4),
         TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
           onPressed: _busy ? null : () => AppSession.instance.guest = true,
-          child: const Text('Continue as guest'),
+          child: const Text('Look around as a guest'),
         ),
-      ],
+        const Spacer(),
+        const SizedBox(height: 16),
+        _switchMode('New to MarzNet?', 'Create an account', signingUp: true),
+      ];
+
+  List<Widget> _signUpForm() => [
+        const Align(alignment: Alignment.centerLeft, child: MainLogoWidget(size: 28)),
+        const SizedBox(height: 28),
+        const _Title('Create your account'),
+        ..._messages(),
+        LabelledField(
+          label: 'Name',
+          controller: _name,
+          errorText: _fieldErrors[_Field.name],
+          enabled: !_busy,
+          keyboardType: TextInputType.name,
+          textCapitalization: TextCapitalization.words,
+          autofillHints: const [AutofillHints.name],
+        ),
+        const SizedBox(height: 14),
+        LabelledField(
+          label: 'Username',
+          controller: _username,
+          errorText: _fieldErrors[_Field.username],
+          helperText: 'Up to 20 letters, numbers, underscores and full stops.',
+          enabled: !_busy,
+          autofillHints: const [AutofillHints.newUsername],
+        ),
+        const SizedBox(height: 14),
+        _emailField(),
+        const SizedBox(height: 14),
+        _passwordField(hint: AutofillHints.newPassword, onSubmitted: _signUp),
+        const SizedBox(height: 20),
+        PrimaryButton(label: 'Create account', busy: _busy, onPressed: _signUp),
+        const SizedBox(height: 12),
+        GoogleButton(onPressed: _busy ? null : _signInWithGoogle),
+        const Spacer(),
+        const SizedBox(height: 16),
+        _switchMode('Already have an account?', 'Sign in', signingUp: false),
+      ];
+
+  List<Widget> _messages() => [
+        if (_error != null) _Message(_error!, isError: true),
+        if (_info != null) _Message(_info!, isError: false),
+      ];
+
+  Widget _emailField() => LabelledField(
+        label: 'Email',
+        controller: _email,
+        errorText: _fieldErrors[_Field.email],
+        enabled: !_busy,
+        keyboardType: TextInputType.emailAddress,
+        autofillHints: const [AutofillHints.email],
+      );
+
+  Widget _passwordField({required String hint, required VoidCallback onSubmitted}) =>
+      LabelledField(
+        label: 'Password',
+        controller: _password,
+        errorText: _fieldErrors[_Field.password],
+        enabled: !_busy,
+        password: true,
+        textInputAction: TextInputAction.done,
+        autofillHints: [hint],
+        onSubmitted: (_) => onSubmitted(),
+      );
+
+  Widget _switchMode(String question, String action, {required bool signingUp}) => Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            question,
+            style: TextStyle(
+              fontSize: 15,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
+            onPressed: _busy ? null : () => _show(signingUp: signingUp),
+            child: Text(action),
+          ),
+        ],
+      );
+}
+
+/// Plain wording for the sign-in problems people can do something about.
+String authErrorMessage(String code, String? fallback) => switch (code) {
+      'invalid-credential' ||
+      'wrong-password' ||
+      'user-not-found' =>
+        'That email and password do not match an account.',
+      'invalid-email' => 'That does not look like an email address.',
+      'email-already-in-use' => 'That email already has an account. Try signing in.',
+      'weak-password' => 'Choose a longer password, with at least 6 characters.',
+      'user-disabled' => 'This account has been switched off.',
+      'too-many-requests' => 'Too many tries. Wait a few minutes, then try again.',
+      'network-request-failed' => 'No connection. Check your internet and try again.',
+      _ => fallback ?? 'Something went wrong. Please try again.',
+    };
+
+class _Title extends StatelessWidget {
+  const _Title(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Semantics(header: true, child: Text(text, style: AppText.display(size: 28))),
+      );
+}
+
+class _Message extends StatelessWidget {
+  const _Message(this.text, {required this.isError});
+
+  final String text;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              isError ? Icons.error_outline : Icons.check_circle_outline,
+              size: 20,
+              color: isError ? scheme.error : scheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: 15,
+                  height: 1.35,
+                  color: isError ? scheme.error : scheme.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
+}
+
+class _OrDivider extends StatelessWidget {
+  const _OrDivider();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Row(
+          children: [
+            const Expanded(child: Divider()),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                'or',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const Expanded(child: Divider()),
+          ],
+        ),
+      );
 }

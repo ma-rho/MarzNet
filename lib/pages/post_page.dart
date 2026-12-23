@@ -27,7 +27,7 @@ class _PostPageState extends State<PostPage> {
   final TextEditingController _productNameController = TextEditingController();
   final TextEditingController _productDescriptionController = TextEditingController();
   final TextEditingController _productPriceController = TextEditingController();
-  String _selectedCurrency = 'USD';
+  String _selectedCurrency = 'GBP';
 
   void _showImageSourceSheet() {
     showModalBottomSheet(
@@ -101,6 +101,13 @@ class _PostPageState extends State<PostPage> {
     Map<String, dynamic> postData = {};
 
     try {
+      final price = double.tryParse(_productPriceController.text.trim().replaceAll(',', '.'));
+      if (_selectedPostType == 'Product' && (price == null || !price.isFinite || price <= 0)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enter a price above zero, like 12.50.')),
+        );
+        return;
+      }
       final isMusic = _selectedPostType == 'Music';
       final fileName = isMusic ? _musicFile?.name : _imageFile?.name;
       final bytes = isMusic ? _musicFile?.bytes : _imageBytes;
@@ -159,7 +166,7 @@ class _PostPageState extends State<PostPage> {
             'productImageUrl': mediaUrl,
             'productName': _productNameController.text,
             'description': _productDescriptionController.text,
-            'price': double.tryParse(_productPriceController.text) ?? 0.0,
+            'price': (price! * 100).roundToDouble() / 100,
             'currency': _selectedCurrency,
             'timestamp': FieldValue.serverTimestamp(),
             'authorId': FirebaseAuth.instance.currentUser!.uid,
@@ -224,7 +231,7 @@ class _PostPageState extends State<PostPage> {
           onTap: _showImageSourceSheet,
           child: Container(
             height: 200,
-            color: Colors.grey[300],
+            color: Theme.of(context).colorScheme.surfaceContainer,
             child: _imageBytes == null
                 ? const Center(child: Text('Tap to select image/video'))
                 : Image.memory(_imageBytes!, fit: BoxFit.cover),
@@ -251,7 +258,7 @@ class _PostPageState extends State<PostPage> {
           onTap: _showImageSourceSheet,
           child: Container(
             height: 200,
-            color: Colors.grey[300],
+            color: Theme.of(context).colorScheme.surfaceContainer,
             child: _imageBytes == null
                 ? const Center(child: Text('Tap to select image/video'))
                 : Image.memory(_imageBytes!, fit: BoxFit.cover),
@@ -278,7 +285,7 @@ class _PostPageState extends State<PostPage> {
           onTap: _selectMusicFile,
           child: Container(
             height: 50,
-            color: Colors.grey[300],
+            color: Theme.of(context).colorScheme.surfaceContainer,
             child: Center(child: Text(_musicFile?.name ?? 'Tap to select music file')),
           ),
         ),
@@ -319,7 +326,7 @@ class _PostPageState extends State<PostPage> {
           onTap: _showImageSourceSheet,
           child: Container(
             height: 200,
-            color: Colors.grey[300],
+            color: Theme.of(context).colorScheme.surfaceContainer,
             child: _imageBytes == null
                 ? const Center(child: Text('Tap to select product image'))
                 : Image.memory(_imageBytes!, fit: BoxFit.cover),
@@ -349,7 +356,7 @@ class _PostPageState extends State<PostPage> {
               flex: 2,
               child: TextField(
                 controller: _productPriceController,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   hintText: 'Price',
                   border: OutlineInputBorder(),
@@ -361,7 +368,7 @@ class _PostPageState extends State<PostPage> {
               flex: 1,
               child: DropdownButtonFormField<String>(
                 value: _selectedCurrency,
-                items: ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY']
+                items: ['GBP', 'EUR', 'USD', 'CAD', 'AUD', 'JPY']
                     .map((String currency) {
                   return DropdownMenuItem<String>(
                     value: currency,
@@ -433,8 +440,8 @@ class _PostPageState extends State<PostPage> {
         });
       },
       style: ElevatedButton.styleFrom(
-        backgroundColor: _selectedPostType == postType ? null : Colors.grey.shade200,
-        foregroundColor: _selectedPostType == postType ? null : Colors.black87,
+        backgroundColor: _selectedPostType == postType ? null : Theme.of(context).colorScheme.surfaceContainer,
+        foregroundColor: _selectedPostType == postType ? null : Theme.of(context).colorScheme.onSurface,
         padding: const EdgeInsets.symmetric(horizontal: 4),
       ),
       child: Text(postType, textAlign: TextAlign.center),

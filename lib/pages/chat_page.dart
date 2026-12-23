@@ -110,7 +110,9 @@ class _ChatPageState extends State<ChatPage> {
                         margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: isMe ? Colors.teal[100] : Colors.grey[300],
+                          color: isMe
+                              ? Theme.of(context).colorScheme.primaryContainer
+                              : Theme.of(context).colorScheme.surfaceContainer,
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Column(
@@ -120,9 +122,9 @@ class _ChatPageState extends State<ChatPage> {
                             const SizedBox(height: 4),
                             Text(
                               timestamp,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: Colors.black54,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ],
@@ -148,7 +150,7 @@ class _ChatPageState extends State<ChatPage> {
                         borderSide: BorderSide.none,
                       ),
                       filled: true,
-                      fillColor: Colors.grey[200],
+                      fillColor: Theme.of(context).colorScheme.surfaceContainer,
                     ),
                   ),
                 ),
@@ -156,7 +158,7 @@ class _ChatPageState extends State<ChatPage> {
                 IconButton(
                   icon: const Icon(Icons.send),
                   onPressed: _sendMessage,
-                  color: Colors.teal,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
               ],
             ),

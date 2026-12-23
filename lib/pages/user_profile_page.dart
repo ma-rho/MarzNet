@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/widgets/post_grid.dart';
 import 'package:myapp/pages/follow_listings_page.dart';
 import 'package:myapp/pages/chat_page.dart';
+import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/widgets/user_avatar.dart';
 
 class UserProfilePage extends StatefulWidget {
   final String userUid;
@@ -90,7 +92,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(isCurrentUserProfile ? 'My Profile' : 'User Profile'),
-        elevation: 0,
+        actions: const [CartButton(), SizedBox(width: 4)],
       ),
       body: SingleChildScrollView(
         child: Column(
@@ -110,8 +112,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                 }
 
                 final userData = snapshot.data!.data() as Map<String, dynamic>;
-                final profilePicUrl = userData['profilePicUrl'] ??
-                    'https://picsum.photos/200';
+                final profilePicUrl = userData['profilePicUrl'] as String?;
                 final name = userData['username'] ?? 'User';
 
                 return Padding(
@@ -119,9 +120,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      CircleAvatar(
+                      UserAvatar(
                         radius: 50,
-                        backgroundImage: NetworkImage(profilePicUrl),
+                        name: name,
+                        imageUrl: profilePicUrl,
                       ),
                       const SizedBox(height: 16),
                       Text(
@@ -165,7 +167,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      if (!isCurrentUserProfile)
+                      if (!isCurrentUserProfile && currentUserId.isNotEmpty)
                         StreamBuilder<DocumentSnapshot>(
                           stream: FirebaseFirestore.instance
                               .collection('users')
@@ -187,12 +189,6 @@ class _UserProfilePageState extends State<UserProfilePage> {
                                 Expanded(
                                   child: ElevatedButton(
                                     onPressed: _navigateToChat,
-                                    style: ElevatedButton.styleFrom(
-                                      foregroundColor: Colors.white,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                    ),
                                     child: const Text('Message'),
                                   ),
                                 ),

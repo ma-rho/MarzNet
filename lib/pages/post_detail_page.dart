@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/widgets/post_widget.dart'; // Using the PostWidget now
+import 'package:myapp/widgets/orbit.dart';
 
 class PostDetailPage extends StatelessWidget {
   final String userId;
@@ -24,7 +25,7 @@ class PostDetailPage extends StatelessWidget {
             .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: OrbitLoader(size: 48));
           }
           if (snapshot.hasError) {
             final errorMessage = snapshot.error.toString();
@@ -38,7 +39,7 @@ class PostDetailPage extends StatelessWidget {
                 child: Text(
                   userMessage,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.red),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
             );
@@ -53,7 +54,7 @@ class PostDetailPage extends StatelessWidget {
               final postData = (posts[index].data() as Map?)?.cast<String, dynamic>() ?? {};
               final postId = posts[index].id;
               // Now using the feature-rich PostWidget to display each post.
-              return PostWidget(post: postData, postId: postId);
+              return PostWidget(key: ValueKey(postId), post: postData, postId: postId);
             },
           );
         },

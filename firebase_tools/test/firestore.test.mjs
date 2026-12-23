@@ -130,3 +130,21 @@ test('everything else is denied', async () => {
   await assertFails(getDoc(doc(ann, 'conversations/x')));
   await assertFails(setDoc(doc(ann, 'ride_requests/x'), { userId: 'ann' }));
 });
+
+test('saved items, cart and read markers are private to their owner', async () => {
+  for (const list of ['saved', 'cart']) {
+    const path = `users/ann/${list}/p1`;
+    await assertSucceeds(setDoc(doc(ann, path), { addedAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(doc(ann, path)));
+    await assertFails(getDoc(doc(eve, path)));
+    await assertFails(getDoc(doc(guest, path)));
+    await assertFails(setDoc(doc(eve, path), { addedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(ann, path), { addedAt: serverTimestamp(), price: 0.01 }));
+    await assertSucceeds(deleteDoc(doc(ann, path)));
+  }
+  const reads = 'users/ann/private/reads';
+  await assertSucceeds(setDoc(doc(ann, reads), { chats: { ann_ben: serverTimestamp() }, activitySeenAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(eve, reads)));
+  await assertFails(setDoc(doc(eve, reads), { chats: {} }));
+  await assertFails(setDoc(doc(ann, reads), { email: 'x' }));
+});

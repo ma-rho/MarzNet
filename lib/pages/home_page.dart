@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/widgets/post_widget.dart';
+import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/widgets/main_logo_widget.dart';
+import 'package:myapp/widgets/orbit.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -14,12 +17,11 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('MarzNet'),
+        title: const MainLogoWidget(size: 27),
+        centerTitle: false,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_none, color: Colors.black87),
-            onPressed: () {},
-          ),
+          const CartButton(),
+          const SizedBox(width: 4),
         ],
       ),
       body: StreamBuilder<QuerySnapshot>(
@@ -29,7 +31,7 @@ class _HomePageState extends State<HomePage> {
             .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: OrbitLoader(size: 48));
           }
           if (snapshot.hasError) {
             return const Center(child: Text('Something went wrong'));
@@ -44,12 +46,9 @@ class _HomePageState extends State<HomePage> {
               .toList();
 
           if (postDocs.isEmpty && storyDocs.isEmpty) {
-            return const Center(
-              child: Text(
-                'No posts yet. Start by creating a new post!',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey, fontSize: 16),
-              ),
+            return const EmptyState(
+              title: 'Nothing here yet',
+              message: 'Posts will show up here. Share the first one from Create.',
             );
           }
           return ListView.builder(
@@ -73,8 +72,8 @@ class _HomePageState extends State<HomePage> {
                               children: [
                                 CircleAvatar(
                                   radius: 30,
-                                  backgroundColor: Colors.grey,
-                                  child: Icon(Icons.add, size: 30, color: Colors.white),
+                                  backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                                  child: Icon(Icons.add, size: 30, color: Theme.of(context).colorScheme.primary),
                                 ),
                                 SizedBox(height: 4),
                                 Text('Your Story', style: TextStyle(fontSize: 12)),
@@ -112,7 +111,11 @@ class _HomePageState extends State<HomePage> {
               final postDoc = postDocs[index - 1];
               final post = postDoc.data() as Map<String, dynamic>;
               // Pass the document ID to the PostWidget
-              return PostWidget(post: post, postId: postDoc.id);
+              return PostWidget(
+                key: ValueKey(postDoc.id),
+                post: post,
+                postId: postDoc.id,
+              );
             },
           );
         },
