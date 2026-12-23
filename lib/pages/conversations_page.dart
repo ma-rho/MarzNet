@@ -3,6 +3,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:myapp/pages/chat_page.dart';
 import 'package:intl/intl.dart';
+import 'package:myapp/services/people.dart';
+import 'package:myapp/services/reads_service.dart';
+import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
 class ConversationsPage extends StatelessWidget {
@@ -17,7 +20,7 @@ class ConversationsPage extends StatelessWidget {
     if (now.difference(date).inDays < 1) {
       return DateFormat('jm').format(date); // Just the time
     }
-    return DateFormat('MM/dd/yy').format(date); // Date
+    return DateFormat('d MMM').format(date); // Date
   }
 
   @override
@@ -25,14 +28,14 @@ class ConversationsPage extends StatelessWidget {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Messages')),
+        appBar: AppBar(title: const Text('Inbox')),
         body: const Center(child: Text('Please log in to see your messages.')),
       );
     }
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Messages'),
+        title: const Text('Inbox'),
       ),
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
@@ -45,10 +48,13 @@ class ConversationsPage extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
+            return const Center(child: Text('Your messages could not be loaded.'));
           }
           if (snapshot.data!.docs.isEmpty) {
-            return const Center(child: Text('No conversations yet.'));
+            return const EmptyState(
+              title: 'No messages yet',
+              message: 'Open someone\u2019s profile and tap Message to start.',
+            );
           }
 
           final conversations = snapshot.data!.docs;
@@ -63,32 +69,61 @@ class ConversationsPage extends StatelessWidget {
                 orElse: () => null,
               );
 
-              return FutureBuilder<DocumentSnapshot>(
-                future: FirebaseFirestore.instance.collection('users').doc(otherUserId).get(),
-                builder: (context, userSnapshot) {
-                  if (!userSnapshot.hasData || userSnapshot.hasError) {
-                    return Container();
-                  }
-                  final otherUserData = userSnapshot.data!.data() as Map<String, dynamic>;
-                  final otherUsername = otherUserData['username'] ?? 'User';
-
-                  return ListTile(
-                    leading: UserAvatar(
-                      name: otherUsername,
-                      imageUrl: otherUserData['profilePicUrl'] as String?,
-                    ),
-                    title: Text(otherUsername),
-                    subtitle: Text(chatData['lastMessageText'] ?? ''),
-                    trailing: Text(
-                      _formatTimestamp(chatData['lastMessageTimestamp'] as Timestamp?),
-                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
-                    ),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => ChatPage(
-                            otherUserId: otherUserId,
+              if (otherUserId is! String) return const SizedBox.shrink();
+              final chatId = conversations[index].id;
+              return ListenableBuilder(
+                key: ValueKey(chatId),
+                listenable: ReadsService.instance,
+                builder: (context, _) {
+                  final unread = ReadsService.instance.isUnread(chatId);
+                  final scheme = Theme.of(context).colorScheme;
+                  final weight = unread ? FontWeight.w700 : FontWeight.w400;
+                  return FutureBuilder(
+                    future: People.instance.load(otherUserId),
+                    builder: (context, snapshot) {
+                      final person = snapshot.data;
+                      return ListTile(
+                        leading: UserAvatar(
+                          name: person?.name ?? '',
+                          imageUrl: person?.imageUrl,
+                          radius: 24,
+                        ),
+                        title: Text(
+                          person?.name ?? '',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: unread ? FontWeight.w700 : FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          chatData['lastMessageText'] as String? ?? 'Say hello',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: weight,
+                            color: unread ? scheme.onSurface : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _formatTimestamp(chatData['lastMessageTimestamp'] as Timestamp?),
+                              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                            ),
+                            if (unread) ...[
+                              const SizedBox(width: 8),
+                              Semantics(
+                                label: 'Unread',
+                                child: CircleAvatar(radius: 4, backgroundColor: scheme.secondary),
+                              ),
+                            ],
+                          ],
+                        ),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => ChatPage(otherUserId: otherUserId),
                           ),
                         ),
                       );

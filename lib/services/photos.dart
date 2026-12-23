@@ -1,0 +1,82 @@
+import 'dart:typed_data';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+
+/// How large a photo is kept. The number is its shorter side in pixels; the
+/// other side follows, so nothing is cropped or stretched.
+enum PhotoSize {
+  /// Sharp across the full width of any current phone.
+  post(1440),
+
+  /// Profile pictures are only ever shown small.
+  profile(640);
+
+  const PhotoSize(this.shortSide);
+
+  final int shortSide;
+}
+
+/// A photo that is ready to upload.
+typedef PreparedPhoto = ({Uint8List bytes, String extension});
+
+/// Thrown when a file is not a photo this phone can read.
+class PhotoException implements Exception {
+  const PhotoException();
+
+  @override
+  String toString() => 'That photo could not be prepared. Please try another one.';
+}
+
+/// Shrinks a photo before it is uploaded, to save storage and data.
+///
+/// Small photos are never enlarged. Hidden details such as where it was taken
+/// are left out, because anyone can download a public photo.
+Future<PreparedPhoto> preparePhoto(
+  Uint8List bytes, {
+  required String extension,
+  PhotoSize size = PhotoSize.post,
+}) async {
+  final kind = extension.toLowerCase();
+  // Shrinking a GIF would stop it moving.
+  if (kind == '.gif') return (bytes: bytes, extension: kind);
+  // Pictures with see-through parts need a format that keeps them.
+  final format = kind == '.png' || kind == '.webp' ? CompressFormat.webp : CompressFormat.jpeg;
+  try {
+    final small = await FlutterImageCompress.compressWithList(
+      bytes,
+      minWidth: size.shortSide,
+      minHeight: size.shortSide,
+      quality: photoQuality,
+      format: format,
+    );
+    if (small.isEmpty) throw const PhotoException();
+    return (bytes: small, extension: format == CompressFormat.webp ? '.webp' : '.jpg');
+  } catch (e) {
+    debugPrint('Could not shrink a photo: $e');
+    // Browsers differ in what they can convert, and the web version is only
+    // for testing.
+    if (kIsWeb) return (bytes: bytes, extension: kind);
+    throw const PhotoException();
+  }
+}
+
+/// High enough that people should not see a difference on a phone.
+const photoQuality = 88;
+
+/// Turned on by main(). Tests have no phone storage to keep pictures in.
+bool keepPhotosOnPhone = false;
+
+/// A photo from MarzNet. Once downloaded it stays on the phone for a while, so
+/// opening the app again does not download it again.
+///
+/// [width] is how many pixels wide it is shown, to save memory.
+ImageProvider networkPhoto(String url, {int? width}) {
+  final ImageProvider photo =
+      keepPhotosOnPhone && !kIsWeb ? CachedNetworkImageProvider(url) : NetworkImage(url);
+  return width == null
+      ? photo
+      : ResizeImage(photo, width: width, policy: ResizeImagePolicy.fit);
+}

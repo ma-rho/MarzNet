@@ -1,0 +1,252 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
+import 'package:myapp/pages/post_detail_page.dart';
+import 'package:myapp/services/activity_service.dart';
+import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/people.dart';
+import 'package:myapp/services/price.dart';
+import 'package:myapp/services/reads_service.dart';
+import 'package:myapp/widgets/caption.dart';
+import 'package:myapp/widgets/creators.dart';
+import 'package:myapp/widgets/orbit.dart';
+import 'package:myapp/widgets/user_avatar.dart';
+
+/// Who commented on, liked and followed the signed-in person.
+class ActivityPage extends StatefulWidget {
+  const ActivityPage({super.key});
+
+  @override
+  State<ActivityPage> createState() => _ActivityPageState();
+}
+
+class _ActivityPageState extends State<ActivityPage> {
+  final _activity = ActivityService.instance;
+  Set<ActivityComment> _new = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    // While this tab is hidden, a dot on it means there is more to load here.
+    _activity.hasNew.addListener(_seeNew);
+  }
+
+  @override
+  void dispose() {
+    _activity.hasNew.removeListener(_seeNew);
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    await _activity.load();
+    if (mounted) _seeNew();
+  }
+
+  /// Keeps the marks on screen after telling the account they were seen.
+  void _seeNew() {
+    final fresh = _activity.comments.where(_activity.isNew).toSet();
+    if (fresh.isEmpty || !mounted) return;
+    setState(() => _new = fresh);
+    ReadsService.instance.markActivitySeen();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Activity'), centerTitle: false),
+      body: ListenableBuilder(
+        listenable: _activity,
+        builder: (context, _) {
+          if (!_activity.loaded) {
+            return _activity.failed
+                ? EmptyState(
+                    title: 'Activity could not be loaded',
+                    message: 'Check your connection, then try again.',
+                    actionLabel: 'Try again',
+                    onAction: _refresh,
+                  )
+                : const Center(child: OrbitLoader(size: 48));
+          }
+          final empty =
+              _activity.comments.isEmpty && _activity.liked.isEmpty && _activity.followers.isEmpty;
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: empty
+                ? const CustomScrollView(
+                    physics: AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: EmptyState(
+                          title: 'Nothing yet',
+                          message: 'Comments, likes and new followers show up here.',
+                        ),
+                      ),
+                    ],
+                  )
+                : ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      if (_activity.comments.isNotEmpty) const _Heading('Comments'),
+                      for (final comment in _activity.comments)
+                        _CommentRow(comment: comment, isNew: _new.contains(comment)),
+                      if (_activity.liked.isNotEmpty) const _Heading('Likes'),
+                      for (final post in _activity.liked) _LikesRow(post: post),
+                      if (_activity.followers.isNotEmpty) const _Heading('Followers'),
+                      for (final uid in _activity.followers)
+                        CreatorRow(key: ValueKey(uid), uid: uid, subtitle: 'Follows you'),
+                      const SizedBox(height: 24),
+                    ],
+                  ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+        child: Semantics(
+          header: true,
+          child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        ),
+      );
+}
+
+class _CommentRow extends StatelessWidget {
+  const _CommentRow({required this.comment, required this.isNew});
+
+  final ActivityComment comment;
+  final bool isNew;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: People.instance.load(comment.authorId),
+        builder: (context, snapshot) => _Row(
+          person: snapshot.data,
+          isNew: isNew,
+          text: 'commented: \u201c${comment.text}\u201d',
+          age: shortAge(comment.postedAt),
+          post: comment.post,
+        ),
+      );
+}
+
+class _LikesRow extends StatelessWidget {
+  const _LikesRow({required this.post});
+
+  final FeedPost post;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = FirebaseAuth.instance.currentUser?.uid;
+    final people = [for (final uid in post.likes) if (uid is String && uid != me) uid];
+    if (people.isEmpty) return const SizedBox.shrink();
+    final others = people.length - 1;
+    return FutureBuilder(
+      future: People.instance.load(people.last),
+      builder: (context, snapshot) => _Row(
+        person: snapshot.data,
+        text: switch (others) {
+          0 => 'liked your post',
+          1 => 'and 1 other liked your post',
+          _ => 'and $others others liked your post',
+        },
+        post: post,
+      ),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.person,
+    required this.text,
+    required this.post,
+    this.age,
+    this.isNew = false,
+  });
+
+  final Person? person;
+  final String text;
+  final FeedPost post;
+  final String? age;
+  final bool isNew;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final url = postImageUrl(post.data);
+    return InkWell(
+      onTap: () => openPost(context, post),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 12,
+              child: isNew
+                  ? Semantics(
+                      label: 'New',
+                      child: CircleAvatar(radius: 4, backgroundColor: scheme.secondary),
+                    )
+                  : null,
+            ),
+            UserAvatar(name: person?.name ?? '', imageUrl: person?.imageUrl, radius: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  style: const TextStyle(fontSize: 15, height: 1.35),
+                  children: [
+                    TextSpan(
+                      text: '${person?.name ?? ''} ',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    TextSpan(text: text),
+                    if (age != null)
+                      TextSpan(
+                        text: '  $age',
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
+                  ],
+                ),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox.square(
+                dimension: 44,
+                child: url == null
+                    ? ColoredBox(
+                        color: scheme.surfaceContainer,
+                        child: Icon(
+                          post.isMusic ? Icons.music_note : Icons.notes,
+                          size: 20,
+                          color: scheme.secondary,
+                        ),
+                      )
+                    : Image(
+                        image: networkPhoto(url, width: 132),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => ColoredBox(color: scheme.surfaceContainer),
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -65,16 +65,24 @@ class StoryService {
     required String caption,
   }) async {
     final url = await MediaUploadService().upload(uid: uid, fileName: fileName, bytes: bytes);
-    await _posts.add({
-      'type': 'story',
-      'mediaUrl': url,
-      'caption': caption,
-      'timestamp': FieldValue.serverTimestamp(),
-      'authorId': uid,
-      'likes': <String>[],
-      'commentCount': 0,
-    });
+    try {
+      await _posts.add({
+        'type': 'story',
+        'mediaUrl': url,
+        'caption': caption,
+        'timestamp': FieldValue.serverTimestamp(),
+        'authorId': uid,
+        'likes': <String>[],
+        'commentCount': 0,
+      });
+    } catch (_) {
+      await MediaUploadService().deleteFiles([url]);
+      rethrow;
+    }
   }
 
-  Future<void> delete(String storyId) => _posts.doc(storyId).delete();
+  Future<void> delete(Story story) async {
+    await _posts.doc(story.id).delete();
+    await MediaUploadService().deleteFiles([story.imageUrl]);
+  }
 }

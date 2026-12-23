@@ -1,8 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 import 'package:myapp/app/theme.dart';
-import 'package:myapp/services/cart_service.dart';
+import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/shop_bar.dart';
@@ -18,9 +19,9 @@ class CartButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: CartService.instance,
+        listenable: PostList.cart,
         builder: (context, _) => CartIcon(
-          count: CartService.instance.postIds.length,
+          count: PostList.cart.postIds.length,
           onPressed: () => openCart(context),
         ),
       );
@@ -68,7 +69,7 @@ class _CartPageState extends State<CartPage> {
   Future<void> _remove(String postId) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await CartService.instance.remove(postId);
+      await PostList.cart.remove(postId);
     } catch (e) {
       debugPrint('Could not remove from the cart: $e');
       messenger.showSnackBar(
@@ -82,8 +83,8 @@ class _CartPageState extends State<CartPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Cart')),
       body: ListenableBuilder(
-        listenable: CartService.instance,
-        builder: (context, _) => _load(CartService.instance.postIds, 0),
+        listenable: PostList.cart,
+        builder: (context, _) => _load(PostList.cart.postIds, 0),
       ),
     );
   }
@@ -222,8 +223,8 @@ class _CartRow extends StatelessWidget {
               dimension: 72,
               child: line.imageUrl == null
                   ? placeholder
-                  : Image.network(
-                      line.imageUrl!,
+                  : Image(
+                      image: networkPhoto(line.imageUrl!, width: 216),
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => placeholder,
                     ),

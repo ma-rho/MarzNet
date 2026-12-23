@@ -1,11 +1,13 @@
 // This is the new page for editing the user's profile information.
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:typed_data';
 import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/media_upload_service.dart';
+import 'package:myapp/services/people.dart';
 
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key});
@@ -87,6 +89,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           uid: user.uid,
           fileName: _profileImageFile!.name,
           bytes: _profileImageBytes!,
+          photoSize: PhotoSize.profile,
         );
       }
 
@@ -96,6 +99,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
         username: _usernameController.text.trim(),
         profilePicUrl: newProfilePicUrl,
       );
+      People.instance.forget(user.uid);
+      if (newProfilePicUrl != _profilePicUrl) {
+        await MediaUploadService().deleteFiles([_profilePicUrl]);
+      }
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -154,7 +161,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   backgroundImage: _profileImageBytes != null
                       ? MemoryImage(_profileImageBytes!) as ImageProvider<Object>?
                       : (_profilePicUrl != null && _profilePicUrl!.isNotEmpty
-                          ? NetworkImage(_profilePicUrl!)
+                          ? networkPhoto(_profilePicUrl!, width: 360)
                           : null),
                   child: _profileImageFile == null && (_profilePicUrl == null || _profilePicUrl!.isEmpty)
                       ? const Icon(Icons.person, size: 60)

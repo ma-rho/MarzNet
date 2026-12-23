@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 
 /// Someone's picture, or the first letter of their name if they have none.
 class UserAvatar extends StatelessWidget {
@@ -15,7 +16,7 @@ class UserAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: radius,
       backgroundColor: scheme.primaryContainer,
-      foregroundImage: hasImage ? NetworkImage(imageUrl!) : null,
+      foregroundImage: hasImage ? networkPhoto(imageUrl!, width: (radius * 6).round()) : null,
       // The letter stays underneath, so a picture that fails still looks right.
       onForegroundImageError: hasImage ? (_, __) {} : null,
       child: Text(

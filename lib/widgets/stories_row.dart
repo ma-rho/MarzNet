@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/services/people.dart';
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/user_avatar.dart';
-
-typedef Person = ({String name, String? imageUrl});
 
 /// The row of stories at the top of Home, starting with the viewer's own.
 class StoriesRow extends StatefulWidget {

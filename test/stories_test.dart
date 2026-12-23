@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/pages/story_viewer_page.dart';
+import 'package:myapp/services/people.dart';
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/widgets/stories_row.dart';
 
@@ -146,7 +147,7 @@ void main() {
         currentUserId: 'me',
         loadPerson: _person,
         onSeen: (_) {},
-        onDelete: (id) async => deleted.add(id),
+        onDelete: (story) async => deleted.add(story.id),
       ),
     );
     await tester.tap(find.byTooltip('Delete story'));

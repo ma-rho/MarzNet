@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:myapp/pages/conversations_page.dart';
+import 'package:flutter/services.dart';
+import 'package:myapp/pages/activity_page.dart';
+import 'package:myapp/pages/discover_page.dart';
 import 'package:myapp/pages/home_page.dart';
 import 'package:myapp/pages/post_page.dart';
 import 'package:myapp/pages/profile_page.dart';
-import 'package:myapp/pages/search_page.dart';
 
 /// The five main tabs. Each keeps its place while another is open.
 class AppShell extends StatefulWidget {
@@ -11,11 +13,12 @@ class AppShell extends StatefulWidget {
     super.key,
     required this.signedIn,
     required this.onSignIn,
+    this.newActivity,
     this.pages = const [
       HomePage(),
-      SearchPage(),
+      DiscoverPage(),
       PostPage(),
-      ConversationsPage(),
+      ActivityPage(),
       ProfilePage(),
     ],
   });
@@ -24,6 +27,9 @@ class AppShell extends StatefulWidget {
 
   /// Called when a guest chooses to sign in.
   final VoidCallback onSignIn;
+
+  /// Puts a dot on the Activity tab.
+  final ValueListenable<bool>? newActivity;
 
   final List<Widget> pages;
 
@@ -62,28 +68,31 @@ class _AppShellState extends State<AppShell> {
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,
-          onDestinationSelected: (index) => setState(() {
-            _index = index;
-            _opened.add(index);
-          }),
-          destinations: const [
-            NavigationDestination(
+          onDestinationSelected: (index) {
+            HapticFeedback.selectionClick();
+            setState(() {
+              _index = index;
+              _opened.add(index);
+            });
+          },
+          destinations: [
+            const NavigationDestination(
               icon: Icon(Icons.home_outlined),
               selectedIcon: Icon(Icons.home),
               label: 'Home',
             ),
-            NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
-            NavigationDestination(
+            const NavigationDestination(icon: Icon(Icons.search), label: 'Discover'),
+            const NavigationDestination(
               icon: Icon(Icons.add_box_outlined),
               selectedIcon: Icon(Icons.add_box),
               label: 'Create',
             ),
             NavigationDestination(
-              icon: Icon(Icons.chat_bubble_outline),
-              selectedIcon: Icon(Icons.chat_bubble),
-              label: 'Inbox',
+              icon: _ActivityIcon(widget.newActivity, Icons.notifications_none),
+              selectedIcon: _ActivityIcon(widget.newActivity, Icons.notifications),
+              label: 'Activity',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person),
               label: 'Profile',
@@ -93,6 +102,26 @@ class _AppShellState extends State<AppShell> {
       ),
     );
   }
+}
+
+class _ActivityIcon extends StatelessWidget {
+  const _ActivityIcon(this.isNew, this.icon);
+
+  final ValueListenable<bool>? isNew;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => isNew == null
+      ? Icon(icon)
+      : ValueListenableBuilder(
+          valueListenable: isNew!,
+          builder: (context, isNew, _) => Badge(
+            isLabelVisible: isNew,
+            smallSize: 8,
+            backgroundColor: Theme.of(context).colorScheme.tertiary,
+            child: Icon(icon, semanticLabel: isNew ? 'New activity' : null),
+          ),
+        );
 }
 
 class _SignInPrompt extends StatelessWidget {
@@ -110,7 +139,7 @@ class _SignInPrompt extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Sign in to post, message and see your profile.',
+                'Sign in to post, see your activity and open your profile.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 16),
               ),
