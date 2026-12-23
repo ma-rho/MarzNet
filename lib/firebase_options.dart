@@ -23,7 +23,10 @@ class DefaultFirebaseOptions {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        return ios;
+        throw UnsupportedError(
+          'DefaultFirebaseOptions have not been configured for ios - '
+          'you can reconfigure this by running the FlutterFire CLI again.',
+        );
       case TargetPlatform.macOS:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for macos - '
@@ -47,31 +50,19 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyD9zN86IxyRiq7DZQZMtqzQiS-DsZo4Aco',
-    appId: '1:330810949415:web:fde3984a4f06f3cd913302',
-    messagingSenderId: '330810949415',
-    projectId: 'marz-net',
-    authDomain: 'marz-net.firebaseapp.com',
-    storageBucket: 'marz-net.firebasestorage.app',
+    apiKey: 'AIzaSyDQVVkfNhDvKvD1mQfzlFXFCr94ZrgFCVI',
+    appId: '1:598672506542:web:f49327d08d67e4dc2f373f',
+    messagingSenderId: '598672506542',
+    projectId: 'marznet-test',
+    authDomain: 'marznet-test.firebaseapp.com',
+    storageBucket: 'marznet-test.firebasestorage.app',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyArZzNKssk6k-HKrD-qeqZjzxzh4Q3JJtw',
-    appId: '1:330810949415:android:5400fb1e6f3eabad913302',
-    messagingSenderId: '330810949415',
-    projectId: 'marz-net',
-    storageBucket: 'marz-net.firebasestorage.app',
+    apiKey: 'AIzaSyCSTnoJ0q_XWAGAtW1k1p8JTiczOGe_V_I',
+    appId: '1:598672506542:android:55a4c611ea91bb562f373f',
+    messagingSenderId: '598672506542',
+    projectId: 'marznet-test',
+    storageBucket: 'marznet-test.firebasestorage.app',
   );
-
-  static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyCYUvVjPvtTn54vkISCfGnROa7zFAukfMA',
-    appId: '1:330810949415:ios:1938b3553d46643c913302',
-    messagingSenderId: '330810949415',
-    projectId: 'marz-net',
-    storageBucket: 'marz-net.firebasestorage.app',
-    androidClientId: '330810949415-b88aqc5ja73f0mbchkga3fme639is6u2.apps.googleusercontent.com',
-    iosClientId: '330810949415-pcjnou8kitfdr39pf397ne8fud8ods3a.apps.googleusercontent.com',
-    iosBundleId: 'com.marzz.marketplace',
-  );
-
 }

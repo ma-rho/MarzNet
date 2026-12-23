@@ -10,17 +10,17 @@
     "platforms": {
       "android": {
         "default": {
-          "projectId": "marz-net",
-          "appId": "1:330810949415:android:5400fb1e6f3eabad913302",
+          "projectId": "marznet-test",
+          "appId": "1:598672506542:android:55a4c611ea91bb562f373f",
           "fileOutput": "android/app/google-services.json"
         }
       },
       "dart": {
         "lib/firebase_options.dart": {
-          "projectId": "marz-net",
+          "projectId": "marznet-test",
           "configurations": {
-            "android": "1:330810949415:android:5400fb1e6f3eabad913302",
-            "web": "1:330810949415:web:fde3984a4f06f3cd913302"
+            "android": "1:598672506542:android:55a4c611ea91bb562f373f",
+            "web": "1:598672506542:web:f49327d08d67e4dc2f373f"
           }
         }
       }

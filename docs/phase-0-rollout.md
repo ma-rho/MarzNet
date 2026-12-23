@@ -19,32 +19,29 @@ migrate. Merging this changes no live project; nothing applies until deployed.
 - **Firebase project:** `.firebaserc` has no default project, so a deploy must
   name one and cannot reach the old `marz-net` project by accident.
 
-## Set up the new Firebase projects
+## Firebase projects
 
-**Android will not build until step 4 is done:** `google-services.json` still
-describes the old app ID, `com.example.myapp`.
+`marznet-test` and `marznet-live` were set up on 23 December 2026 with Firestore
+in London (`europe-west2`), these Firestore rules and indexes, and email and
+Google sign-in. The app in this branch connects to `marznet-test`.
 
-1. Create two projects: one for testing, one for live.
-2. In each, turn on Authentication (Email/Password and Google), Firestore and
-   Storage. Pick the Firestore location with care, as it cannot be changed;
-   `europe-west2` is London. Set a budget alert.
-3. Deploy the rules before anyone signs up:
+Still to do:
 
-       firebase deploy --only firestore:rules,firestore:indexes,storage --project <id>
-
-4. Connect the app to the test project from the repository root:
-
-       flutterfire configure --project=<test-id> --platforms=android,web \
-         --android-package-name=com.marzz.marketplace
-
-   Commit the updated `lib/firebase_options.dart`,
-   `android/app/google-services.json` and `firebase.json`. iOS is added in phase 1.
-5. For Google sign-in on Android, add your signing key's SHA-1 and SHA-256
-   fingerprints to the Android app in the Firebase console, then repeat step 4.
-6. App Check: `lib/main.dart` still has the old project's reCAPTCHA key. Create a
-   new one before turning on enforcement.
-7. For release builds, create a new signing key, copy
+1. **Storage:** upgrade both projects to the Blaze plan, create the default bucket
+   and publish `storage.rules`. Uploads fail until then.
+2. **Google sign-in on Android:** add your signing key's SHA-1 and SHA-256
+   fingerprints to the Android app in the Firebase console, then download the
+   updated `android/app/google-services.json`. The sign-in code itself is
+   finished in phase 1.
+3. **App Check:** `lib/main.dart` still has the old project's reCAPTCHA key. Create
+   a new one before turning on enforcement.
+4. **Release builds:** create a new signing key, copy
    `android/key.properties.example` to `android/key.properties` and fill it in.
+5. **Live app:** register the apps in `marznet-live` before the first release.
+
+To deploy later rule changes:
+
+    firebase deploy --only firestore:rules,firestore:indexes,storage --project <id>
 
 ## Test
 
