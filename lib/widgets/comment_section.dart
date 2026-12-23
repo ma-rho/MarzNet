@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:myapp/services/people.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
@@ -37,7 +38,6 @@ class _CommentSectionState extends State<CommentSection> {
       .collection('comments')
       .orderBy('timestamp', descending: true)
       .snapshots();
-  final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>> _authors = {};
 
   Future<void> _addComment(String text) async {
     final postRef = FirebaseFirestore.instance.collection('posts').doc(widget.postId);
@@ -64,18 +64,12 @@ class _CommentSectionState extends State<CommentSection> {
       return CommentTile(username: 'User', text: comment['text'] as String? ?? '');
     }
     return FutureBuilder(
-      future: _authors.putIfAbsent(
-        authorId,
-        () => FirebaseFirestore.instance.collection('users').doc(authorId).get(),
+      future: People.instance.load(authorId),
+      builder: (context, snapshot) => CommentTile(
+        username: snapshot.data?.name ?? '',
+        imageUrl: snapshot.data?.imageUrl,
+        text: comment['text'] as String? ?? '',
       ),
-      builder: (context, snapshot) {
-        final author = snapshot.data?.data();
-        return CommentTile(
-          username: author?['username'] as String? ?? 'User',
-          imageUrl: author?['profilePicUrl'] as String?,
-          text: comment['text'] as String? ?? '',
-        );
-      },
     );
   }
 

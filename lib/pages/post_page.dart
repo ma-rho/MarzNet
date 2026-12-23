@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -177,6 +178,7 @@ class _PostPageState extends State<PostPage> {
       }
       
       await FirebaseFirestore.instance.collection('posts').add(postData);
+      postAdded.value++;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Post created successfully!')),

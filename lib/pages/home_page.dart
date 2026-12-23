@@ -1,15 +1,28 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/create_story_page.dart';
+import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/story_viewer_page.dart';
+import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/follow_service.dart';
+import 'package:myapp/services/people.dart';
+import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/services/story_service.dart';
+import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/main_logo_widget.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_widget.dart';
+import 'package:myapp/widgets/skeleton.dart';
 import 'package:myapp/widgets/stories_row.dart';
 
+/// Stories, then posts: a mix picked for this person, or only people they
+/// follow.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -18,29 +31,72 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final String? _uid = FirebaseAuth.instance.currentUser?.uid;
-  final Stream<QuerySnapshot<Map<String, dynamic>>> _posts = FirebaseFirestore.instance
+  final String? _me = FirebaseAuth.instance.currentUser?.uid;
+  final _scroll = ScrollController();
+  bool _following = false;
+  Set<String> _followedInFeed = const {};
+
+  // Only the last day, so this stays small however many posts there are.
+  final Stream<QuerySnapshot<Map<String, dynamic>>> _recent = FirebaseFirestore.instance
       .collection('posts')
+      .where('timestamp', isGreaterThan: Timestamp.fromDate(DateTime.now().subtract(Story.lifetime)))
       .orderBy('timestamp', descending: true)
+      .limit(200)
       .snapshots();
 
-  Future<Person> _loadPerson(String uid) async {
-    final user = (await FirebaseFirestore.instance.collection('users').doc(uid).get()).data();
-    return (
-      name: user?['username'] as String? ?? 'MarzNet user',
-      imageUrl: user?['profilePicUrl'] as String?,
-    );
+  late final _forYouFeed = FeedController(
+    () async {
+      if (_me != null) await FollowService.instance.load();
+      return MergedPager(everyone(), pageSize: 20, keep: (post) => !post.isStory);
+    },
+    arrange: (page) => rankForYou(
+      page,
+      following: FollowService.instance.ids,
+      now: DateTime.now(),
+    ),
+  );
+
+  late final _followingFeed = FeedController(() async {
+    _followedInFeed = await FollowService.instance.load();
+    return MergedPager(postsBy(_followedInFeed), keep: (post) => !post.isStory);
+  });
+
+  FeedController get _feed => _following ? _followingFeed : _forYouFeed;
+
+  @override
+  void initState() {
+    super.initState();
+    _forYouFeed.loadMore();
+    postAdded.addListener(_forYouFeed.refresh);
+  }
+
+  @override
+  void dispose() {
+    postAdded.removeListener(_forYouFeed.refresh);
+    _forYouFeed.dispose();
+    _followingFeed.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _show({required bool following}) {
+    if (_following == following) return;
+    HapticFeedback.selectionClick();
+    setState(() => _following = following);
+    if (!following) return;
+    final changed = !setEquals(_followedInFeed, FollowService.instance.ids);
+    if (_followingFeed.isFresh || changed) _followingFeed.refresh();
   }
 
   void _addStory() {
-    final uid = _uid;
-    if (uid == null) {
+    final me = _me;
+    if (me == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Sign in to add a story.')),
       );
       return;
     }
-    createStory(context, uid: uid);
+    createStory(context, uid: me);
   }
 
   void _openStories(List<List<Story>> groups, int start, ValueChanged<String> onSeen) {
@@ -50,8 +106,8 @@ class _HomePageState extends State<HomePage> {
         builder: (_) => StoryViewerPage(
           groups: groups,
           start: start,
-          currentUserId: _uid,
-          loadPerson: _loadPerson,
+          currentUserId: _me,
+          loadPerson: People.instance.load,
           onSeen: onSeen,
           onDelete: StoryService().delete,
         ),
@@ -65,58 +121,216 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const MainLogoWidget(size: 27),
         centerTitle: false,
-        actions: const [CartButton(), SizedBox(width: 4)],
+        actions: [
+          const CartButton(),
+          if (_me != null) const _InboxButton(),
+          const SizedBox(width: 4),
+        ],
       ),
-      body: StreamBuilder(
-        stream: _posts,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const EmptyState(
-              title: 'Something went wrong',
-              message: 'Check your connection, then open MarzNet again.',
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: OrbitLoader(size: 48));
-          }
-          final now = DateTime.now();
-          final docs = snapshot.data!.docs;
-          final posts = [for (final doc in docs) if (doc.data()['type'] != 'story') doc];
-          final stories = Story.byAuthor([
-            for (final doc in docs)
-              if (Story.fromPost(doc.id, doc.data(), now: now) case final story?) story,
-          ]);
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: StoriesRow(
-                  groups: stories,
-                  currentUserId: _uid,
-                  loadPerson: _loadPerson,
-                  onAdd: _addStory,
-                  onOpen: _openStories,
+      body: RefreshIndicator(
+        onRefresh: () {
+          HapticFeedback.lightImpact();
+          return _feed.refresh();
+        },
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(child: _stories()),
+            if (_me != null)
+              PinnedHeaderSliver(
+                child: FeedTabs(
+                  labels: const ['For you', 'Following'],
+                  selected: _following ? 1 : 0,
+                  onSelected: (index) => _show(following: index == 1),
                 ),
               ),
-              if (posts.isEmpty)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: EmptyState(
-                    title: 'Nothing here yet',
-                    message: 'Posts will show up here. Share the first one from Create.',
-                  ),
-                )
-              else
-                SliverList.builder(
-                  itemCount: posts.length,
-                  itemBuilder: (context, index) => PostWidget(
-                    key: ValueKey(posts[index].id),
-                    post: posts[index].data(),
-                    postId: posts[index].id,
-                  ),
-                ),
-            ],
+            ListenableBuilder(listenable: _feed, builder: (context, _) => _posts()),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stories() => StreamBuilder(
+        stream: _recent,
+        builder: (context, snapshot) {
+          final now = DateTime.now();
+          return StoriesRow(
+            groups: Story.byAuthor([
+              for (final doc in snapshot.data?.docs ?? const [])
+                if (Story.fromPost(doc.id, doc.data(), now: now) case final story?) story,
+            ]),
+            currentUserId: _me,
+            loadPerson: People.instance.load,
+            onAdd: _addStory,
+            onOpen: _openStories,
           );
         },
+      );
+
+  Widget _posts() {
+    final feed = _feed;
+    if (feed.isFresh) {
+      return SliverList.builder(itemCount: 2, itemBuilder: (_, __) => const PostSkeleton());
+    }
+    if (feed.posts.isEmpty && (feed.done || feed.failed)) {
+      return SliverFillRemaining(hasScrollBody: false, child: _empty(feed));
+    }
+    final people = _following
+        ? const <String>[]
+        : suggestCreators(feed.posts, following: FollowService.instance.ids, me: _me);
+    // Suggestions sit after the second post, once there are a few to show.
+    final suggestAt = _me != null && people.length >= 2 && feed.posts.length > 2 ? 2 : -1;
+    final extra = suggestAt < 0 ? 0 : 1;
+    return SliverList.builder(
+      itemCount: feed.posts.length + extra + 1,
+      itemBuilder: (context, index) {
+        if (index == suggestAt) return SuggestedCreators(people: people);
+        final position = suggestAt >= 0 && index > suggestAt ? index - 1 : index;
+        if (position >= feed.posts.length) {
+          return FeedEnd(feed: feed, message: 'You\u2019re all caught up.');
+        }
+        final post = feed.posts[position];
+        return PostWidget(
+          key: ValueKey(post.id),
+          post: post.data,
+          postId: post.id,
+          showFollow: !_following,
+        );
+      },
+    );
+  }
+
+  Widget _empty(FeedController feed) {
+    if (feed.failed) {
+      return EmptyState(
+        title: 'Posts could not be loaded',
+        message: 'Check your connection, then try again.',
+        actionLabel: 'Try again',
+        onAction: feed.refresh,
+      );
+    }
+    if (!_following) {
+      return const EmptyState(
+        title: 'Nothing here yet',
+        message: 'Posts will show up here. Share the first one from Create.',
+      );
+    }
+    final people =
+        suggestCreators(_forYouFeed.posts, following: FollowService.instance.ids, me: _me);
+    return Column(
+      children: [
+        Expanded(
+          child: EmptyState(
+            title: 'Your feed starts with people',
+            message: _followedInFeed.isEmpty
+                ? 'Follow someone and their posts appear here.'
+                : 'The people you follow have not posted yet.',
+          ),
+        ),
+        if (people.isNotEmpty) SuggestedCreators(people: people),
+      ],
+    );
+  }
+}
+
+class _InboxButton extends StatelessWidget {
+  const _InboxButton();
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: ReadsService.instance,
+        builder: (context, _) => InboxIcon(
+          unread: ReadsService.instance.unreadChats,
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const ConversationsPage()),
+          ),
+        ),
+      );
+}
+
+/// The Inbox icon, with how many conversations have something new.
+class InboxIcon extends StatelessWidget {
+  const InboxIcon({super.key, required this.unread, required this.onPressed});
+
+  final int unread;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: unread == 0 ? 'Inbox' : 'Inbox, $unread unread',
+      onPressed: onPressed,
+      icon: Badge(
+        isLabelVisible: unread > 0,
+        backgroundColor: scheme.primary,
+        textColor: scheme.onPrimary,
+        label: ExcludeSemantics(child: Text(unread > 9 ? '9+' : '$unread')),
+        child: const Icon(CupertinoIcons.tray, size: 25),
+      ),
+    );
+  }
+}
+
+/// Text tabs with a thin line under the chosen one.
+class FeedTabs extends StatelessWidget {
+  const FeedTabs({
+    super.key,
+    required this.labels,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            for (final (index, label) in labels.indexed)
+              Semantics(
+                button: true,
+                selected: index == selected,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onSelected(index),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    margin: const EdgeInsets.only(right: 24),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          width: 2,
+                          color: index == selected ? scheme.secondary : Colors.transparent,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: index == selected ? FontWeight.w700 : FontWeight.w500,
+                        color: index == selected ? scheme.onSurface : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

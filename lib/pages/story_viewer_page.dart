@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:myapp/services/people.dart';
 import 'package:myapp/services/story_service.dart';
+import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/orbit.dart';
-import 'package:myapp/widgets/stories_row.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
 /// Stories, full screen. Tap the right side for the next, the left side for
@@ -137,13 +138,6 @@ class _StoryViewerPageState extends State<StoryViewerPage> with SingleTickerProv
     if (mounted) _resume();
   }
 
-  static String _age(DateTime time) {
-    final age = DateTime.now().difference(time);
-    if (age.inMinutes < 1) return 'now';
-    if (age.inHours < 1) return '${age.inMinutes}m';
-    return '${age.inHours}h';
-  }
-
   @override
   Widget build(BuildContext context) {
     final story = _story;
@@ -268,7 +262,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> with SingleTickerProv
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      _age(story.postedAt),
+                      shortAge(story.postedAt),
                       style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13),
                     ),
                   ],

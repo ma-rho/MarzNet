@@ -5,6 +5,7 @@ import 'package:myapp/widgets/post_grid.dart';
 import 'package:myapp/pages/follow_listings_page.dart';
 import 'package:myapp/pages/chat_page.dart';
 import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
 class UserProfilePage extends StatefulWidget {
@@ -18,41 +19,6 @@ class UserProfilePage extends StatefulWidget {
 
 class _UserProfilePageState extends State<UserProfilePage> {
   final String currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
-
-  Future<void> _toggleFollow() async {
-    if (currentUserId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('You must be logged in to follow users.')),
-      );
-      return;
-    }
-
-    final followingRef = FirebaseFirestore.instance
-        .collection('users')
-        .doc(currentUserId)
-        .collection('following')
-        .doc(widget.userUid);
-
-    final followersRef = FirebaseFirestore.instance
-        .collection('users')
-        .doc(widget.userUid)
-        .collection('followers')
-        .doc(currentUserId);
-
-    // The transaction no longer needs to update the counts on the main user docs
-    return FirebaseFirestore.instance.runTransaction((transaction) async {
-      final followingDoc = await transaction.get(followingRef);
-      if (followingDoc.exists) {
-        // Unfollow logic
-        transaction.delete(followingRef);
-        transaction.delete(followersRef);
-      } else {
-        // Follow logic
-        transaction.set(followingRef, <String, dynamic>{});
-        transaction.set(followersRef, <String, dynamic>{});
-      }
-    });
-  }
 
   Future<void> _navigateToChat() async {
     final currentUid = FirebaseAuth.instance.currentUser?.uid;
@@ -168,22 +134,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       ),
                       const SizedBox(height: 16),
                       if (!isCurrentUserProfile && currentUserId.isNotEmpty)
-                        StreamBuilder<DocumentSnapshot>(
-                          stream: FirebaseFirestore.instance
-                              .collection('users')
-                              .doc(currentUserId)
-                              .collection('following')
-                              .doc(widget.userUid)
-                              .snapshots(),
-                          builder: (context, snapshot) {
-                            final isFollowing = snapshot.hasData && snapshot.data!.exists;
-                            return Row(
+                        Row(
                               children: [
                                 Expanded(
-                                  child: OutlinedButton(
-                                    onPressed: _toggleFollow,
-                                    child: Text(isFollowing ? 'Following' : 'Follow'),
-                                  ),
+                                  child: FollowButton(uid: widget.userUid),
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
@@ -193,9 +147,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                                   ),
                                 ),
                               ],
-                            );
-                          },
-                        ),
+                            ),
                     ],
                   ),
                 );

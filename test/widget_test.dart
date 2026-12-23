@@ -7,9 +7,9 @@ import 'package:myapp/services/account_service.dart';
 
 const _pages = [
   Text('home page'),
-  Text('search page'),
+  Text('discover page'),
   Text('create page'),
-  Text('inbox page'),
+  Text('activity page'),
   Text('profile page'),
 ];
 
@@ -63,9 +63,9 @@ void main() {
     expect(find.text('home page'), findsOneWidget);
 
     for (final (label, page) in [
-      ('Search', 'search page'),
+      ('Discover', 'discover page'),
       ('Create', 'create page'),
-      ('Inbox', 'inbox page'),
+      ('Activity', 'activity page'),
       ('Profile', 'profile page'),
       ('Home', 'home page'),
     ]) {
@@ -79,20 +79,20 @@ void main() {
     var asked = false;
     await _pumpShell(tester, signedIn: false, onSignIn: () => asked = true);
 
-    await tester.tap(find.text('Search'));
+    await tester.tap(find.text('Discover'));
     await tester.pumpAndSettle();
-    expect(find.text('search page'), findsOneWidget);
+    expect(find.text('discover page'), findsOneWidget);
 
-    await tester.tap(find.text('Inbox'));
+    await tester.tap(find.text('Activity'));
     await tester.pumpAndSettle();
-    expect(find.text('inbox page'), findsNothing);
+    expect(find.text('activity page'), findsNothing);
     await tester.tap(find.text('Sign in or create an account'));
     expect(asked, isTrue);
   });
 
   testWidgets('back returns to Home first', (tester) async {
     await _pumpShell(tester, signedIn: true);
-    await tester.tap(find.text('Search'));
+    await tester.tap(find.text('Discover'));
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

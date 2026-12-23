@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:myapp/services/reads_service.dart';
 
 class ChatPage extends StatefulWidget {
   final String otherUserId;
@@ -16,6 +17,7 @@ class _ChatPageState extends State<ChatPage> {
   final TextEditingController _messageController = TextEditingController();
   final String? _currentUserId = FirebaseAuth.instance.currentUser?.uid;
   String _chatId = '';
+  String? _lastRead;
 
   @override
   void initState() {
@@ -26,6 +28,13 @@ class _ChatPageState extends State<ChatPage> {
   String _generateChatId() {
     final List<String> userIds = [_currentUserId!, widget.otherUserId]..sort();
     return userIds.join('_');
+  }
+
+  /// Once for each new message seen while the chat is open.
+  void _markRead(String newestMessage) {
+    if (_lastRead == newestMessage) return;
+    _lastRead = newestMessage;
+    ReadsService.instance.markChatRead(_chatId);
   }
 
   Future<void> _sendMessage() async {
@@ -83,7 +92,8 @@ class _ChatPageState extends State<ChatPage> {
                   .collection('chats')
                   .doc(_chatId)
                   .collection('messages')
-                  .orderBy('timestamp')
+                  .orderBy('timestamp', descending: true)
+                  .limit(200)
                   .snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
@@ -97,7 +107,10 @@ class _ChatPageState extends State<ChatPage> {
                 }
 
                 final messages = snapshot.data!.docs;
+                _markRead(messages.first.id);
+                // Newest at the bottom, and always in view above the keyboard.
                 return ListView.builder(
+                  reverse: true,
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
                     final message = messages[index].data() as Map<String, dynamic>;

@@ -20,10 +20,10 @@ void main() {
 
     await tester.ensureVisible(find.text('Look around as a guest'));
     await tester.tap(find.text('Look around as a guest'));
-    await _waitFor(tester, find.text('Inbox'));
+    await _waitFor(tester, find.text('Activity'));
     expect(find.text('Something went wrong'), findsNothing);
 
-    await tester.tap(find.text('Inbox'));
+    await tester.tap(find.text('Activity'));
     await _waitFor(tester, find.text('Sign in or create an account'));
   });
 }

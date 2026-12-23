@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:typed_data';
 import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/media_upload_service.dart';
+import 'package:myapp/services/people.dart';
 
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key});
@@ -96,6 +97,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         username: _usernameController.text.trim(),
         profilePicUrl: newProfilePicUrl,
       );
+      People.instance.forget(user.uid);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

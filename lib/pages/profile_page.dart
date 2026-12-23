@@ -1,5 +1,7 @@
 // This is the updated ProfilePage with the "Edit Profile" button functionality.
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:myapp/pages/saved_page.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/services/auth_service.dart';
@@ -102,10 +104,13 @@ class _ProfilePageState extends State<ProfilePage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.history),
-              title: const Text('Your Activity'),
+              leading: const Icon(CupertinoIcons.bookmark),
+              title: const Text('Saved'),
               onTap: () {
                 Navigator.pop(context);
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const SavedPage()),
+                );
               },
             ),
             ListTile(

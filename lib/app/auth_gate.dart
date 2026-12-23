@@ -5,6 +5,7 @@ import 'package:myapp/app/app_shell.dart';
 import 'package:myapp/app/session.dart';
 import 'package:myapp/pages/complete_profile_page.dart';
 import 'package:myapp/pages/login_page.dart';
+import 'package:myapp/services/activity_service.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Shows sign-in, profile set-up or the app, whichever the person needs next.
@@ -70,6 +71,12 @@ class _ProfileGateState extends State<_ProfileGate> {
           .snapshots(includeMetadataChanges: true);
 
   @override
+  void initState() {
+    super.initState();
+    ActivityService.instance.load();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: _profile,
@@ -81,7 +88,11 @@ class _ProfileGateState extends State<_ProfileGate> {
           );
         }
         if (profile != null && profile.exists) {
-          return AppShell(signedIn: true, onSignIn: () {});
+          return AppShell(
+            signedIn: true,
+            onSignIn: () {},
+            newActivity: ActivityService.instance.hasNew,
+          );
         }
         // "Missing" in the offline cache may only mean "not downloaded yet".
         if (profile == null || profile.metadata.isFromCache) {
