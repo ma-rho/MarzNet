@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/pages/user_profile_page.dart'; // We'll create this next!
+import 'package:myapp/widgets/user_avatar.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
@@ -20,19 +21,13 @@ class _SearchPageState extends State<SearchPage> {
         title: const Text('Search'),
         automaticallyImplyLeading: false,
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(50.0),
+          preferredSize: const Size.fromHeight(66.0),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
                 hintText: 'Search for a username...',
-                filled: true,
-                fillColor: Colors.grey[200],
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               ),
               onChanged: (value) {
@@ -68,8 +63,9 @@ class _SearchPageState extends State<SearchPage> {
                   itemBuilder: (context, index) {
                     final userData = users[index].data() as Map<String, dynamic>;
                     return ListTile(
-                      leading: const CircleAvatar(
-                        backgroundImage: NetworkImage('https://picsum.photos/200'),
+                      leading: UserAvatar(
+                        name: userData['username'] as String? ?? '',
+                        imageUrl: userData['profilePicUrl'] as String?,
                       ),
                       title: Text(userData['username']),
                       subtitle: Text(userData['name']),

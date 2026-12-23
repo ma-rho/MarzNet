@@ -1,0 +1,142 @@
+import 'package:flutter/material.dart';
+import 'package:myapp/widgets/orbit.dart';
+
+/// A text field with its label above it, an error below it and, for passwords,
+/// a button that shows what was typed.
+class LabelledField extends StatefulWidget {
+  const LabelledField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.errorText,
+    this.helperText,
+    this.password = false,
+    this.keyboardType,
+    this.textInputAction = TextInputAction.next,
+    this.autofillHints,
+    this.textCapitalization = TextCapitalization.none,
+    this.enabled = true,
+    this.onSubmitted,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String? errorText;
+  final String? helperText;
+  final bool password;
+  final TextInputType? keyboardType;
+  final TextInputAction textInputAction;
+  final Iterable<String>? autofillHints;
+  final TextCapitalization textCapitalization;
+  final bool enabled;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  State<LabelledField> createState() => _LabelledFieldState();
+}
+
+class _LabelledFieldState extends State<LabelledField> {
+  bool _hidden = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Semantics(
+          label: widget.label,
+          child: TextField(
+            controller: widget.controller,
+            enabled: widget.enabled,
+            obscureText: widget.password && _hidden,
+            autocorrect: false,
+            enableSuggestions: !widget.password,
+            keyboardType: widget.keyboardType,
+            textInputAction: widget.textInputAction,
+            autofillHints: widget.autofillHints,
+            textCapitalization: widget.textCapitalization,
+            onSubmitted: widget.onSubmitted,
+            style: const TextStyle(fontSize: 16),
+            decoration: InputDecoration(
+              errorText: widget.errorText,
+              helperText: widget.helperText,
+              suffixIcon: widget.password
+                  ? IconButton(
+                      tooltip: _hidden ? 'Show password' : 'Hide password',
+                      icon: Icon(
+                        _hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      onPressed: () => setState(() => _hidden = !_hidden),
+                    )
+                  : null,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The main action on a screen. Shows the loader while it is working.
+class PrimaryButton extends StatelessWidget {
+  const PrimaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.busy = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(double.infinity, 52),
+        // Keep the brand colour while working, so it does not look switched off.
+        disabledBackgroundColor: busy ? scheme.primary : null,
+      ),
+      onPressed: busy ? null : onPressed,
+      child: busy ? OrbitLoader(size: 24, color: scheme.onPrimary) : Text(label),
+    );
+  }
+}
+
+/// Google's sign-in button, in the light and dark colours Google specifies.
+class GoogleButton extends StatelessWidget {
+  const GoogleButton({super.key, required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(double.infinity, 52),
+        backgroundColor: dark ? const Color(0xFF131314) : Colors.white,
+        foregroundColor: dark ? const Color(0xFFE3E3E3) : const Color(0xFF1F1F1F),
+        side: BorderSide(color: dark ? const Color(0xFF8E918F) : const Color(0xFF747775)),
+      ),
+      icon: Image.asset('assets/google/google.png', width: 18, height: 18, excludeFromSemantics: true),
+      label: const Text('Continue with Google'),
+    );
+  }
+}

@@ -65,6 +65,29 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Which chats and activity this person has seen, for unread badges.
+      match /private/reads {
+        allow read, delete: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(['chats', 'activitySeenAt']) &&
+          request.resource.data.get('chats', {}) is map;
+      }
+
+      // Private lists of post IDs. The post itself stays the only source of a
+      // price, so nobody can save a cheaper one here.
+      match /saved/{postId} {
+        allow read, delete: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(['addedAt']) &&
+          request.resource.data.addedAt == request.time;
+      }
+      match /cart/{postId} {
+        allow read, delete: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(['addedAt']) &&
+          request.resource.data.addedAt == request.time;
+      }
+
       // The two halves of a follow must be written, or removed, together.
       match /following/{targetId} {
         allow read: if true;

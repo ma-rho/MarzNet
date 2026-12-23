@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/pages/post_detail_page.dart';
+import 'package:myapp/services/price.dart';
+import 'package:myapp/widgets/shop_bar.dart';
 
 // This is a simplified version of the PostGrid that focuses only on showing image previews.
 // You can build a more complex widget to handle different post types.
@@ -41,7 +43,7 @@ class PostGrid extends StatelessWidget {
               child: Text(
                 userMessage,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.red),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
           );
@@ -54,8 +56,7 @@ class PostGrid extends StatelessWidget {
 
         final postsWithMedia = posts.where((doc) {
           final postData = (doc.data() as Map?)?.cast<String, dynamic>() ?? {};
-          final mediaUrl = postData['mediaUrl'] as String?;
-          return mediaUrl != null && mediaUrl.isNotEmpty;
+          return postData['type'] != 'story' && postImageUrl(postData) != null;
         }).toList();
 
         if (postsWithMedia.isEmpty) {
@@ -75,7 +76,8 @@ class PostGrid extends StatelessWidget {
           itemBuilder: (context, index) {
             final postData = (postsWithMedia[index].data() as Map?)?.cast<String, dynamic>() ?? {};
             //final postId = postsWithMedia[index].id;
-            final mediaUrl = postData['mediaUrl'] as String;
+            final mediaUrl = postImageUrl(postData)!;
+            final price = Price.of(postData);
 
             return GestureDetector(
               onTap: () {
@@ -92,7 +94,10 @@ class PostGrid extends StatelessWidget {
               },
               child: AspectRatio(
                 aspectRatio: 1.0,
-                child: Image.network(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.network(
                   mediaUrl,
                   fit: BoxFit.cover,
                   loadingBuilder: (context, child, loadingProgress) {
@@ -109,12 +114,16 @@ class PostGrid extends StatelessWidget {
                   },
                   errorBuilder: (context, error, stackTrace) {
                     return Container(
-                      color: Colors.grey[300],
+                      color: Theme.of(context).colorScheme.surfaceContainer,
                       child: const Center(
                         child: Icon(Icons.error_outline),
                       ),
                     );
                   },
+                ),
+                    if (price != null)
+                      Positioned(left: 6, bottom: 6, child: PriceTag(price)),
+                  ],
                 ),
               ),
             );

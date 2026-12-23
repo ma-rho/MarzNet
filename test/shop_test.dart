@@ -1,0 +1,100 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:myapp/app/theme.dart';
+import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/services/price.dart';
+import 'package:myapp/widgets/shop_bar.dart';
+
+Future<void> _pump(WidgetTester tester, Widget child, {double textScale = 1}) async {
+  tester.view.physicalSize = const Size(320, 700);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(),
+      builder: (context, page) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: page!,
+      ),
+      home: Scaffold(body: child),
+    ),
+  );
+}
+
+void main() {
+  test('only posts with a real price are for sale', () {
+    expect(Price.of({'price': 12.5, 'currency': 'GBP'})?.label, '£12.50');
+    expect(Price.of({'price': 1200, 'currency': 'JPY'})?.label, contains('1,200'));
+    expect(Price.of({'price': 5})?.label, '£5.00');
+    for (final price in [null, 0, -3, '12', double.nan, double.infinity]) {
+      expect(Price.of({'price': price, 'currency': 'GBP'}), isNull, reason: '$price');
+    }
+  });
+
+  test('totals keep currencies apart', () {
+    final totals = Price.totals(const [Price(10, 'GBP'), Price(2.5, 'GBP'), Price(4, 'EUR')]);
+    expect(totals.map((t) => t.label), ['£12.50', '€4.00']);
+  });
+
+  testWidgets('a priced post offers the cart and buying', (tester) async {
+    var carts = 0, buys = 0;
+    Widget bar({bool inCart = false, bool isOwn = false}) => ShopBar(
+          title: 'Green work jacket',
+          price: const Price(45, 'GBP'),
+          inCart: inCart,
+          isOwn: isOwn,
+          onCart: () => carts++,
+          onBuy: () => buys++,
+        );
+    await _pump(tester, bar(), textScale: 1.6);
+    expect(tester.takeException(), isNull);
+    expect(find.text('£45.00'), findsOneWidget);
+    await tester.tap(find.text('Add to cart'));
+    await tester.tap(find.text('Buy now'));
+    expect((carts, buys), (1, 1));
+
+    await _pump(tester, bar(inCart: true));
+    expect(find.text('In cart'), findsOneWidget);
+
+    await _pump(tester, bar(isOwn: true));
+    expect(find.text('£45.00'), findsOneWidget);
+    expect(find.text('Buy now'), findsNothing);
+  });
+
+  testWidgets('the cart icon shows how many items there are', (tester) async {
+    await _pump(tester, CartIcon(count: 0, onPressed: () {}));
+    expect(find.text('0'), findsNothing);
+    await _pump(tester, CartIcon(count: 3, onPressed: () {}));
+    expect(find.text('3'), findsOneWidget);
+    expect(find.byTooltip('Cart, 3 items'), findsOneWidget);
+  });
+
+  testWidgets('the cart lists items, adds up and cannot take money yet', (tester) async {
+    String? removed;
+    await _pump(
+      tester,
+      CartView(
+        lines: [
+          CartLine.fromPost('a', {
+            'type': 'product', 'productName': 'Green work jacket', 'price': 45, 'currency': 'GBP',
+          }),
+          CartLine.fromPost('b', {
+            'type': 'product', 'productName': 'Tote bag', 'price': 12.5, 'currency': 'GBP',
+          }),
+          CartLine.fromPost('c', null),
+        ],
+        onRemove: (id) => removed = id,
+      ),
+    );
+    expect(find.text('£57.50'), findsOneWidget);
+    expect(find.text('No longer for sale'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+    await tester.tap(find.byTooltip('Remove Tote bag'));
+    expect(removed, 'b');
+  });
+
+  testWidgets('an empty cart says how to fill it', (tester) async {
+    await _pump(tester, CartView(lines: const [], onRemove: (_) {}));
+    expect(find.text('Your cart is empty'), findsOneWidget);
+  });
+}

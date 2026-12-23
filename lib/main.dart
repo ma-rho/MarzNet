@@ -34,6 +34,7 @@ class MainApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'MarzNet',
       theme: buildAppTheme(),
+      darkTheme: buildAppTheme(Brightness.dark),
       home: const AuthGate(),
     );
   }

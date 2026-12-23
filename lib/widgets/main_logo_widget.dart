@@ -1,20 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/app/theme.dart';
 
-/// The MarzNet name, standing in until there is a logo.
+/// The MarzNet wordmark.
 class MainLogoWidget extends StatelessWidget {
-  const MainLogoWidget({super.key});
+  const MainLogoWidget({super.key, this.size = 46});
+
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    return const Text(
+    return Text(
       'MarzNet',
-      style: TextStyle(
-        color: AppColors.brandDark,
-        fontSize: 36,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -1,
-      ),
+      style: AppText.display(
+        size: size,
+        weight: 800,
+        color: Theme.of(context).colorScheme.primary,
+      ).copyWith(letterSpacing: size * -0.03),
     );
   }
 }

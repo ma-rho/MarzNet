@@ -6,6 +6,8 @@ import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/widgets/post_grid.dart';
 import 'package:myapp/pages/follow_listings_page.dart';
 import 'package:myapp/pages/edit_profile_page.dart'; // Import the new edit profile page
+import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/widgets/user_avatar.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -73,7 +75,9 @@ class _ProfilePageState extends State<ProfilePage> {
       appBar: AppBar(
         title: const Text('Profile'),
         actions: [
+          const CartButton(),
           IconButton(
+            tooltip: 'Menu',
             icon: const Icon(Icons.menu),
             onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
           ),
@@ -83,11 +87,11 @@ class _ProfilePageState extends State<ProfilePage> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: <Widget>[
-            const DrawerHeader(
-              decoration: BoxDecoration(color: Colors.teal),
+            DrawerHeader(
+              decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary),
               child: Text(
                 'Menu',
-                style: TextStyle(color: Colors.white, fontSize: 24),
+                style: TextStyle(color: Theme.of(context).colorScheme.onPrimary, fontSize: 24),
               ),
             ),
             ListTile(
@@ -129,7 +133,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
                 final username = userData['username'] ?? 'User';
                 final name = userData['name'] ?? 'Guest';
-                final profilePicUrl = userData['profilePicUrl'] ?? 'https://picsum.photos/200';
+                final profilePicUrl = userData['profilePicUrl'] as String?;
 
                 return Padding(
                   padding: const EdgeInsets.all(16.0),
@@ -137,9 +141,10 @@ class _ProfilePageState extends State<ProfilePage> {
                     children: [
                       Row(
                         children: [
-                          CircleAvatar(
+                          UserAvatar(
                             radius: 40,
-                            backgroundImage: NetworkImage(profilePicUrl),
+                            name: username,
+                            imageUrl: profilePicUrl,
                           ),
                           Expanded(
                             child: Row(
@@ -151,7 +156,10 @@ class _ProfilePageState extends State<ProfilePage> {
                                       .where('authorId', isEqualTo: currentUserId)
                                       .snapshots(),
                                   builder: (context, postSnapshot) {
-                                    final count = postSnapshot.data?.docs.length ?? 0;
+                                    final count = postSnapshot.data?.docs
+                                            .where((doc) => (doc.data() as Map?)?['type'] != 'story')
+                                            .length ??
+                                        0;
                                     return _buildStatColumn('Posts', count.toString());
                                   },
                                 ),

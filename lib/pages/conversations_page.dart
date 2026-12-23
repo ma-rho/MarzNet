@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:myapp/pages/chat_page.dart';
 import 'package:intl/intl.dart';
+import 'package:myapp/widgets/user_avatar.dart';
 
 class ConversationsPage extends StatelessWidget {
   const ConversationsPage({super.key});
@@ -72,15 +73,15 @@ class ConversationsPage extends StatelessWidget {
                   final otherUsername = otherUserData['username'] ?? 'User';
 
                   return ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: Colors.teal,
-                      child: Text(otherUsername[0].toUpperCase()),
+                    leading: UserAvatar(
+                      name: otherUsername,
+                      imageUrl: otherUserData['profilePicUrl'] as String?,
                     ),
                     title: Text(otherUsername),
                     subtitle: Text(chatData['lastMessageText'] ?? ''),
                     trailing: Text(
                       _formatTimestamp(chatData['lastMessageTimestamp'] as Timestamp?),
-                      style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
                     ),
                     onTap: () {
                       Navigator.push(

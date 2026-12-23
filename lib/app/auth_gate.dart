@@ -5,6 +5,7 @@ import 'package:myapp/app/app_shell.dart';
 import 'package:myapp/app/session.dart';
 import 'package:myapp/pages/complete_profile_page.dart';
 import 'package:myapp/pages/login_page.dart';
+import 'package:myapp/widgets/orbit.dart';
 
 /// Shows sign-in, profile set-up or the app, whichever the person needs next.
 class AuthGate extends StatefulWidget {
@@ -97,5 +98,5 @@ class _Loading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      const Scaffold(body: Center(child: CircularProgressIndicator()));
+      const Scaffold(body: Center(child: OrbitLoader(size: 48)));
 }

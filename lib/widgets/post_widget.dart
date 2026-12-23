@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:myapp/pages/cart_page.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:myapp/pages/profile_page.dart'; // Ensure you have this import for navigation
+import 'package:myapp/pages/profile_page.dart';
 import 'package:myapp/pages/user_profile_page.dart';
+import 'package:myapp/services/cart_service.dart';
+import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/comment_section.dart';
+import 'package:myapp/widgets/shop_bar.dart';
+import 'package:myapp/widgets/user_avatar.dart';
 
 class PostWidget extends StatefulWidget {
   final Map<String, dynamic> post;
@@ -86,7 +92,7 @@ class _PostWidgetState extends State<PostWidget> {
         _isLiked = isCurrentlyLiked;
         _likeCount = currentLikes;
       });
-      print("Failed to like post: $e");
+      debugPrint("Failed to like post: $e");
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Failed to update like status. Please try again.')),
       );
@@ -101,16 +107,13 @@ class _PostWidgetState extends State<PostWidget> {
       );
       return;
     }
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true, // Allows the bottom sheet to take full height
-      builder: (BuildContext context) {
-        return CommentSection(
-          postId: widget.postId,
-          postAuthorId: widget.post['authorId'],
-          currentUserId: _currentUserId,
-        );
-      },
+    showComments(
+      context,
+      CommentSection(
+        postId: widget.postId,
+        postAuthorId: widget.post['authorId'],
+        currentUserId: _currentUserId,
+      ),
     );
   }
 
@@ -143,8 +146,8 @@ class _PostWidgetState extends State<PostWidget> {
         errorBuilder: (context, error, stackTrace) {
           return Container(
             height: 300,
-            color: Colors.grey[200],
-            child: const Center(child: Text('Media not found')),
+            color: Theme.of(context).colorScheme.surfaceContainer,
+            child: const Center(child: Text('This picture could not be loaded')),
           );
         },
       );
@@ -152,67 +155,96 @@ class _PostWidgetState extends State<PostWidget> {
     return const SizedBox.shrink();
   }
 
-  Widget _buildPostContent(String postType) {
-    switch (postType) {
-      case 'music':
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.post['title'] ?? '',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+  // Playing music comes with the social features; until then, name the track.
+  Widget _buildMusicTile(String title) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      color: scheme.surfaceContainer,
+      padding: const EdgeInsets.all(24),
+      child: Row(
+        children: [
+          Icon(Icons.music_note, size: 32, color: scheme.secondary),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              title.isEmpty ? 'Untitled track' : title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
-            Text(
-              'Artist: ${widget.post['artist'] ?? ''}',
-              style: const TextStyle(color: Colors.grey),
-            ),
-            const SizedBox(height: 8),
-            Text(widget.post['caption'] ?? ''),
-          ],
-        );
-      case 'product':
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.post['productName'] ?? '',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-            Text(
-              'Price: ${widget.post['currency'] ?? ''} ${widget.post['price']?.toStringAsFixed(2) ?? '0.00'}',
-              style: const TextStyle(color: Colors.green),
-            ),
-            const SizedBox(height: 8),
-            Text(widget.post['description'] ?? ''),
-          ],
-        );
-      case 'main_post':
-      case 'story':
-      default:
-        return Text(widget.post['caption'] ?? '');
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Runs [action] for a signed-in person, and says so if it fails.
+  Future<bool> _withCart(Future<void> Function(CartService cart) action) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (_currentUserId == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Sign in to add things to your cart.')),
+      );
+      return false;
     }
+    HapticFeedback.selectionClick();
+    try {
+      await action(CartService.instance);
+      return true;
+    } catch (e) {
+      debugPrint('Cart change failed: $e');
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not update your cart. Please try again.')),
+      );
+      return false;
+    }
+  }
+
+  Future<void> _tapCart() async {
+    if (CartService.instance.contains(widget.postId)) {
+      await openCart(context);
+    } else {
+      await _withCart((cart) => cart.add(widget.postId));
+    }
+  }
+
+  // Payments are not built yet, so buying leads to the cart, which says so.
+  Future<void> _buy() async {
+    final ready = CartService.instance.contains(widget.postId) ||
+        await _withCart((cart) => cart.add(widget.postId));
+    if (ready && mounted) await openCart(context);
+  }
+
+  Widget _buildShopBar(Price price) => ListenableBuilder(
+        listenable: CartService.instance,
+        builder: (context, _) => ShopBar(
+          title: _text('productName').isEmpty ? 'Item for sale' : _text('productName'),
+          price: price,
+          inCart: CartService.instance.contains(widget.postId),
+          isOwn: _currentUserId != null && _currentUserId == widget.post['authorId'],
+          onCart: _tapCart,
+          onBuy: _buy,
+        ),
+      );
+
+  String _text(String field) {
+    final value = widget.post[field];
+    return value is String ? value.trim() : '';
   }
 
   @override
   Widget build(BuildContext context) {
     final String postType = widget.post['type'] ?? 'main_post';
-    String? mediaUrl;
-
-    switch (postType) {
-      case 'main_post':
-      case 'story':
-        mediaUrl = widget.post['mediaUrl'];
-        break;
-      case 'music':
-        mediaUrl = widget.post['musicUrl'];
-        break;
-      case 'product':
-        mediaUrl = widget.post['productImageUrl'];
-        break;
-    }
+    final price = Price.of(widget.post);
+    final scheme = Theme.of(context).colorScheme;
+    // Products describe themselves in "description", other posts in "caption".
+    final words = [
+      if (price == null) _text('productName'),
+      _text('caption').isEmpty ? _text('description') : _text('caption'),
+    ].where((t) => t.isNotEmpty).join('\n');
+    final musicTitle = [_text('title'), _text('artist')].where((t) => t.isNotEmpty).join(' · ');
 
     return Container(
-      color: Colors.white, // Ensure background blends in
+      color: scheme.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -220,18 +252,14 @@ class _PostWidgetState extends State<PostWidget> {
           FutureBuilder<DocumentSnapshot>(
             future: FirebaseFirestore.instance.collection('users').doc(widget.post['authorId']).get(),
             builder: (context, snapshot) {
-              String username = 'Unknown User';
-              if (snapshot.connectionState == ConnectionState.done && snapshot.hasData) {
-                username = snapshot.data?.get('username') ?? 'Unknown User';
-              }
+              final author = snapshot.data?.data() as Map<String, dynamic>?;
+              final username = author?['username'] as String? ?? 'MarzNet user';
               return ListTile(
                 onTap: _onTapUsername,
-                leading: CircleAvatar(
-                  backgroundColor: Colors.teal,
-                  child: Text(
-                    username.isNotEmpty ? username[0].toUpperCase() : '?',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
+                leading: UserAvatar(
+                  name: username,
+                  imageUrl: author?['profilePicUrl'] as String?,
+                  radius: 18,
                 ),
                 title: Text(
                   username,
@@ -243,7 +271,12 @@ class _PostWidgetState extends State<PostWidget> {
           ),
 
           // Post media (image/video)
-          _buildPostMedia(mediaUrl),
+          if (postType == 'music')
+            _buildMusicTile(musicTitle)
+          else
+            _buildPostMedia(postImageUrl(widget.post)),
+
+          if (price != null) _buildShopBar(price),
 
           // Action bar and post content
           Padding(
@@ -256,7 +289,7 @@ class _PostWidgetState extends State<PostWidget> {
                     IconButton(
                       icon: Icon(
                         _isLiked ? Icons.favorite : Icons.favorite_border,
-                        color: _isLiked ? Colors.red : Colors.grey,
+                        color: _isLiked ? scheme.tertiary : scheme.onSurface,
                       ),
                       onPressed: _likePost,
                     ),
@@ -274,39 +307,19 @@ class _PostWidgetState extends State<PostWidget> {
                     ),
                   ],
                 ),
-                if (postType == "product")
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.teal,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      "Buy: ${widget.post['currency'] ?? ''} ${widget.post['price']?.toStringAsFixed(2) ?? '0.00'}",
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  ),
               ],
             ),
           ),
 
           // Caption
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-            child: RichText(
-              text: TextSpan(
-                style: DefaultTextStyle.of(context).style,
-                children: <TextSpan>[
-                  TextSpan(
-                    text: '${widget.post['caption'] ?? ''}',
-                  ),
-                ],
-              ),
+          if (words.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(words, style: const TextStyle(fontSize: 15, height: 1.4)),
             ),
-          ),
 
           // A small separator for the next post
-          const Divider(height: 1, color: Colors.grey),
+          const Divider(),
         ],
       ),
     );
