@@ -31,7 +31,7 @@ class FakePlayer extends VideoPlayerPlatform {
 
   @override
   Stream<VideoEvent> videoEventsFor(int playerId) {
-    if (broken) return Stream.error(PlatformException(code: 'cannot play'));
+    if (broken) return Stream.error(PlatformException(code: 'error', message: 'cannot play'));
     _events[playerId]!.add(
       VideoEvent(
         eventType: VideoEventType.initialized,
