@@ -34,8 +34,8 @@ Future<void> createStory(BuildContext context, {required String uid}) async {
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
   try {
-    // Phone photos are far larger than a screen needs, so shrink them here.
-    final photo = await ImagePicker().pickImage(source: source, maxWidth: 1440, imageQuality: 85);
+    // Uploading shrinks it, once, so do not lose quality here as well.
+    final photo = await ImagePicker().pickImage(source: source);
     if (photo == null) return;
     final bytes = await photo.readAsBytes();
     final shared = await navigator.push<bool>(
@@ -142,6 +142,8 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
                       child: Image.memory(
                         widget.image,
                         fit: BoxFit.contain,
+                        // Camera photos are far larger than the screen.
+                        cacheWidth: 1440,
                         semanticLabel: 'The photo you chose',
                         errorBuilder: (_, __, ___) =>
                             const Center(child: Text('This photo cannot be previewed.')),

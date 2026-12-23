@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/shop_bar.dart';
@@ -31,10 +32,9 @@ class PostTile extends StatelessWidget {
             ColoredBox(
               color: scheme.surfaceContainer,
               child: url != null
-                  ? Image.network(
-                      url,
+                  ? Image(
+                      image: networkPhoto(url, width: 500),
                       fit: BoxFit.cover,
-                      cacheWidth: 500,
                       errorBuilder: (_, __, ___) =>
                           Icon(Icons.broken_image_outlined, color: scheme.onSurfaceVariant),
                     )

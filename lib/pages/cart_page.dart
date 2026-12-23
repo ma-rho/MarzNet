@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/price.dart';
@@ -222,8 +223,8 @@ class _CartRow extends StatelessWidget {
               dimension: 72,
               child: line.imageUrl == null
                   ? placeholder
-                  : Image.network(
-                      line.imageUrl!,
+                  : Image(
+                      image: networkPhoto(line.imageUrl!, width: 216),
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => placeholder,
                     ),

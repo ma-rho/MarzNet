@@ -1,8 +1,10 @@
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/price.dart';
+import 'package:path/path.dart' as path;
 import 'package:share_plus/share_plus.dart';
 
 /// Opens the phone's share sheet with a post's picture and words.
@@ -17,9 +19,12 @@ Future<void> sharePost(BuildContext context, Map<String, dynamic> post) async {
   final url = postImageUrl(post);
 
   Uint8List? picture;
+  var name = 'marznet.jpg';
   if (url != null) {
     try {
-      picture = await FirebaseStorage.instance.refFromURL(url).getData(12 * 1024 * 1024);
+      final file = FirebaseStorage.instance.refFromURL(url);
+      name = file.name;
+      picture = await file.getData(12 * 1024 * 1024);
     } catch (e) {
       debugPrint('Sharing without the picture: $e');
     }
@@ -27,8 +32,8 @@ Future<void> sharePost(BuildContext context, Map<String, dynamic> post) async {
   await SharePlus.instance.share(
     ShareParams(
       text: text,
-      files: picture == null ? null : [XFile.fromData(picture, mimeType: 'image/jpeg')],
-      fileNameOverrides: picture == null ? null : ['marznet.jpg'],
+      files: picture == null ? null : [XFile.fromData(picture, mimeType: MediaUploadService.contentTypeFor(name) ?? 'image/jpeg')],
+      fileNameOverrides: picture == null ? null : ['marznet${path.extension(name)}'],
       sharePositionOrigin: origin,
     ),
   );

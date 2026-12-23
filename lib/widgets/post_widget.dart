@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
@@ -5,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/pages/cart_page.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/price.dart';
@@ -226,6 +229,7 @@ class _PostWidgetState extends State<PostWidget> {
     if (sure != true) return;
     try {
       await _ref.delete();
+      unawaited(MediaUploadService().deleteFiles(postFiles(_post)));
       if (mounted) _say('Post deleted.');
       postRemoved.value = widget.postId;
       widget.onDeleted?.call();

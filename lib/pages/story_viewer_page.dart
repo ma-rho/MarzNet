@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/story_service.dart';
@@ -24,7 +25,7 @@ class StoryViewerPage extends StatefulWidget {
   final String? currentUserId;
   final Future<Person> Function(String uid) loadPerson;
   final ValueChanged<String> onSeen;
-  final Future<void> Function(String storyId) onDelete;
+  final Future<void> Function(Story story) onDelete;
 
   @override
   State<StoryViewerPage> createState() => _StoryViewerPageState();
@@ -60,7 +61,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> with SingleTickerProv
     final story = _story;
     _timer.reset();
     widget.onSeen(story.id);
-    await precacheImage(NetworkImage(story.imageUrl), context, onError: (_, __) {});
+    await precacheImage(networkPhoto(story.imageUrl), context, onError: (_, __) {});
     if (!mounted || story != _story) return;
     setState(() => _loading = false);
     _resume();
@@ -106,7 +107,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> with SingleTickerProv
     _timer.stop();
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final storyId = _story.id;
+    final story = _story;
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -124,7 +125,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> with SingleTickerProv
     );
     if (sure == true) {
       try {
-        await widget.onDelete(storyId);
+        await widget.onDelete(story);
         if (mounted) navigator.pop();
         return;
       } catch (e) {
@@ -166,8 +167,8 @@ class _StoryViewerPageState extends State<StoryViewerPage> with SingleTickerProv
                 },
                 child: _loading
                     ? const Center(child: OrbitLoader(size: 48, color: Colors.white))
-                    : Image.network(
-                        story.imageUrl,
+                    : Image(
+                        image: networkPhoto(story.imageUrl),
                         key: ValueKey(story.id),
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => const Center(

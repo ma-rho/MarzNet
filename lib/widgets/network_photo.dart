@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 
 /// A photo at its own shape, across the full width.
 ///
@@ -42,11 +43,7 @@ class _NetworkPhotoState extends State<NetworkPhoto> {
 
   void _load() {
     final width = MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context);
-    _photo = ResizeImage(
-      NetworkImage(widget.url),
-      width: width.round().clamp(1, 1600),
-      policy: ResizeImagePolicy.fit,
-    );
+    _photo = networkPhoto(widget.url, width: width.round().clamp(1, 1600));
     _stream?.removeListener(_listener);
     _stream = _photo!.resolve(createLocalImageConfiguration(context))..addListener(_listener);
   }

@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/activity_service.dart';
 import 'package:myapp/services/feed.dart';
@@ -236,10 +237,9 @@ class _Row extends StatelessWidget {
                           color: scheme.secondary,
                         ),
                       )
-                    : Image.network(
-                        url,
+                    : Image(
+                        image: networkPhoto(url, width: 132),
                         fit: BoxFit.cover,
-                        cacheWidth: 132,
                         errorBuilder: (_, __, ___) => ColoredBox(color: scheme.surfaceContainer),
                       ),
               ),

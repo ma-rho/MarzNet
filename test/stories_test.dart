@@ -147,7 +147,7 @@ void main() {
         currentUserId: 'me',
         loadPerson: _person,
         onSeen: (_) {},
-        onDelete: (id) async => deleted.add(id),
+        onDelete: (story) async => deleted.add(story.id),
       ),
     );
     await tester.tap(find.byTooltip('Delete story'));

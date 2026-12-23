@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/services/photos.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
@@ -177,7 +178,13 @@ class _PostPageState extends State<PostPage> {
           break;
       }
       
-      await FirebaseFirestore.instance.collection('posts').add(postData);
+      try {
+        await FirebaseFirestore.instance.collection('posts').add(postData);
+      } catch (_) {
+        // Nothing shows this file, so do not keep paying for it.
+        await MediaUploadService().deleteFiles([mediaUrl]);
+        rethrow;
+      }
       postAdded.value++;
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -186,7 +193,11 @@ class _PostPageState extends State<PostPage> {
       _clearFields();
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to create post: $e')),
+        SnackBar(
+          content: Text(
+            e is PhotoException ? '$e' : 'Your post could not be shared. Please try again.',
+          ),
+        ),
       );
     } finally {
       setState(() {
@@ -236,7 +247,7 @@ class _PostPageState extends State<PostPage> {
             color: Theme.of(context).colorScheme.surfaceContainer,
             child: _imageBytes == null
                 ? const Center(child: Text('Tap to select image/video'))
-                : Image.memory(_imageBytes!, fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover, cacheWidth: 1200),
           ),
         ),
         const SizedBox(height: 16),
@@ -263,7 +274,7 @@ class _PostPageState extends State<PostPage> {
             color: Theme.of(context).colorScheme.surfaceContainer,
             child: _imageBytes == null
                 ? const Center(child: Text('Tap to select image/video'))
-                : Image.memory(_imageBytes!, fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover, cacheWidth: 1200),
           ),
         ),
         const SizedBox(height: 16),
@@ -331,7 +342,7 @@ class _PostPageState extends State<PostPage> {
             color: Theme.of(context).colorScheme.surfaceContainer,
             child: _imageBytes == null
                 ? const Center(child: Text('Tap to select product image'))
-                : Image.memory(_imageBytes!, fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover, cacheWidth: 1200),
           ),
         ),
         const SizedBox(height: 16),
