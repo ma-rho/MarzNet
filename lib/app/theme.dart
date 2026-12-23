@@ -98,10 +98,13 @@ abstract final class AppText {
         fontFamily: displayFamily,
         fontSize: size,
         height: 1.15,
-        letterSpacing: size * -0.03,
+        letterSpacing: size * -0.018,
         fontWeight: weight >= 800 ? FontWeight.w800 : FontWeight.w700,
-        // The font is variable, so its weight has to be asked for by axis.
-        fontVariations: [FontVariation('wght', weight)],
+        // The font is variable: ask for its weight, and its cut for this size.
+        fontVariations: [
+          FontVariation('wght', weight),
+          FontVariation('opsz', size.clamp(12, 96).toDouble()),
+        ],
         color: color,
       );
 }
@@ -111,7 +114,17 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
   final controlShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(AppRadius.control),
   );
-  const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0);
+  final base = ThemeData(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: scheme.surface,
+    splashFactory: InkSparkle.splashFactory,
+  );
+  // Built on the theme's own style, so buttons use the phone's font too.
+  final buttonText = base.textTheme.labelLarge!.copyWith(
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+  );
   OutlineInputBorder fieldBorder(Color color, [double width = 1]) => OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.control),
         borderSide: BorderSide(color: color, width: width),
@@ -120,18 +133,13 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
     elevation: const WidgetStatePropertyAll(0),
     minimumSize: const WidgetStatePropertyAll(Size(64, 44)),
     shape: WidgetStatePropertyAll(controlShape),
-    textStyle: const WidgetStatePropertyAll(buttonText),
+    textStyle: WidgetStatePropertyAll(buttonText),
     backgroundColor: WidgetStateProperty.resolveWith((states) =>
         states.contains(WidgetState.disabled) ? scheme.surfaceContainerHighest : scheme.primary),
     foregroundColor: WidgetStateProperty.resolveWith((states) =>
         states.contains(WidgetState.disabled) ? scheme.onSurfaceVariant : scheme.onPrimary),
   );
 
-  final base = ThemeData(
-    colorScheme: scheme,
-    scaffoldBackgroundColor: scheme.surface,
-    splashFactory: InkSparkle.splashFactory,
-  );
   return base.copyWith(
     // Material adds letter spacing meant for its own font; the phone's font
     // looks loose with it.

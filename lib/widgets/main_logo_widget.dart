@@ -15,7 +15,7 @@ class MainLogoWidget extends StatelessWidget {
         size: size,
         weight: 800,
         color: Theme.of(context).colorScheme.primary,
-      ).copyWith(letterSpacing: size * -0.043),
+      ).copyWith(letterSpacing: size * -0.03),
     );
   }
 }
