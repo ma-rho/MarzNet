@@ -56,7 +56,6 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: git diff pubspec.lock
       - name: Start an iPhone simulator
         run: |
           xcodebuild -version
@@ -66,4 +65,3 @@ jobs:
           echo "UDID=$udid" >> "$GITHUB_ENV"
       - run: flutter test integration_test -d "$UDID"
       - run: flutter build ios --release --no-codesign
-      - run: git status --short && git diff ios
