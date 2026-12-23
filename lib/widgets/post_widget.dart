@@ -107,16 +107,13 @@ class _PostWidgetState extends State<PostWidget> {
       );
       return;
     }
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true, // Allows the bottom sheet to take full height
-      builder: (BuildContext context) {
-        return CommentSection(
-          postId: widget.postId,
-          postAuthorId: widget.post['authorId'],
-          currentUserId: _currentUserId,
-        );
-      },
+    showComments(
+      context,
+      CommentSection(
+        postId: widget.postId,
+        postAuthorId: widget.post['authorId'],
+        currentUserId: _currentUserId,
+      ),
     );
   }
 
