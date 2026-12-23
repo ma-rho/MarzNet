@@ -1,10 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:myapp/services/account_service.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   // Method for standard email & password sign-in
   Future<User?> signInWithEmailAndPassword(String email, String password) async {
@@ -32,14 +31,13 @@ class AuthService {
 
       // If user is created, store additional info in Firestore
       if (user != null) {
-        await _firestore.collection('users').doc(user.uid).set({
-          'name': name,
-          'username': username,
-          'age': age,
-          'email': email,
-          'uid': user.uid,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+        await AccountService().createAccount(
+          uid: user.uid,
+          name: name,
+          username: username,
+          age: age,
+          email: email,
+        );
         // Update Firebase Auth user's display name
         await user.updateDisplayName(name);
       }

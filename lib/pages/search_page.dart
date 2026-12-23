@@ -1,7 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/pages/car_page.dart';
+import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/user_profile_page.dart'; // We'll create this next!
 import 'package:myapp/pages/home_page.dart';
 import 'package:myapp/pages/post_page.dart';
@@ -40,7 +40,7 @@ class _SearchPageState extends State<SearchPage> {
       case 3:
         Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const CarPage()),
+            MaterialPageRoute(builder: (context) => const ConversationsPage()),
           );
         break;
       case 4:
@@ -145,7 +145,7 @@ class _SearchPageState extends State<SearchPage> {
           BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
           BottomNavigationBarItem(icon: Icon(Icons.search), label: "Search"),
           BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Post"),
-          BottomNavigationBarItem(icon: Icon(Icons.directions_car), label: "Car"),
+          BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: "Inbox"),
           BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
         ],
       ),

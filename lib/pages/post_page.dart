@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:io';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/pages/car_page.dart';
+import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/home_page.dart';
 import 'package:myapp/pages/profile_page.dart';
 import 'package:myapp/pages/search_page.dart';
-import 'package:uuid/uuid.dart';
+import 'package:myapp/services/media_upload_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class PostPage extends StatefulWidget {
@@ -57,7 +56,7 @@ class _PostPageState extends State<PostPage> {
       case 3:
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const CarPage()),
+          MaterialPageRoute(builder: (context) => const ConversationsPage()),
         );
         break;
       case 4:
@@ -74,19 +73,6 @@ class _PostPageState extends State<PostPage> {
           );
         }
         break;
-    }
-  }
-
-  Future<String?> _uploadFileToFirebase(String filePath, String folderName, String fileExtension) async {
-    try {
-      final file = File(filePath);
-      final storageRef = FirebaseStorage.instance.ref().child('$folderName/${const Uuid().v4()}.$fileExtension');
-      final uploadTask = storageRef.putFile(file);
-      final snapshot = await uploadTask.whenComplete(() {});
-      return await snapshot.ref.getDownloadURL();
-    } catch (e) {
-      print("File upload failed: $e");
-      return null;
     }
   }
 
@@ -132,7 +118,8 @@ class _PostPageState extends State<PostPage> {
 
   void _selectMusicFile() async {
     final result = await FilePicker.platform.pickFiles(
-      type: FileType.audio,
+      // allowedExtensions is only valid with FileType.custom.
+      type: FileType.custom,
       allowedExtensions: ['mp3', 'wav'],
     );
     if (result != null) {
@@ -154,30 +141,21 @@ class _PostPageState extends State<PostPage> {
       _isPosting = true;
     });
 
-    String? mediaUrl;
     Map<String, dynamic> postData = {};
 
     try {
-      if (_imageFile != null) {
-        mediaUrl = await _uploadFileToFirebase(
-          _imageFile!.path,
-          'posts',
-          _imageFile!.path.split('.').last,
-        );
-      } else if (_musicFile != null) {
-        mediaUrl = await _uploadFileToFirebase(
-          _musicFile!.path!,
-          'music',
-          _musicFile!.extension!,
-        );
-      }
-
-      if (mediaUrl == null) {
+      final filePath = _selectedPostType == 'Music' ? _musicFile?.path : _imageFile?.path;
+      if (filePath == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to upload media.')),
+          const SnackBar(content: Text('Please choose a file first.')),
         );
         return;
       }
+
+      final mediaUrl = await MediaUploadService().upload(
+        uid: FirebaseAuth.instance.currentUser!.uid,
+        filePath: filePath,
+      );
 
       switch (_selectedPostType) {
         case 'Story':
@@ -494,7 +472,7 @@ class _PostPageState extends State<PostPage> {
           BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
           BottomNavigationBarItem(icon: Icon(Icons.search), label: "Search"),
           BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Post"),
-          BottomNavigationBarItem(icon: Icon(Icons.directions_car), label: "Car"),
+          BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: "Inbox"),
           BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
         ],
       ),

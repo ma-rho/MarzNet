@@ -1,9 +1,9 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:myapp/pages/home_page.dart';
+import 'package:myapp/services/account_service.dart';
 import '../widgets/main_logo_widget.dart';
 
 class LoginPage extends StatefulWidget {
@@ -66,23 +66,19 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
 
   Future<void> _handleCreateAccount() async {
     final username = _usernameCreateController.text.trim();
-    if (username.isEmpty || username.length > 6) {
-      setState(() { _errorMessage = 'Username must be 1-6 characters long.'; });
-      return;
-    }
-    final validUsernameRegex = RegExp(r'^[a-zA-Z0-9._]+$');
-    if (!validUsernameRegex.hasMatch(username)) {
-      setState(() { _errorMessage = 'Username can only contain alphanumeric characters, underscores, and periods.'; });
+    final usernameError = AccountService.validateUsername(username);
+    if (usernameError != null) {
+      setState(() { _errorMessage = usernameError; });
       return;
     }
 
-    final usernameCheck = await FirebaseFirestore.instance.collection('users').where('username', isEqualTo: username).limit(1).get();
-    if (usernameCheck.docs.isNotEmpty) {
-      setState(() { _errorMessage = 'This username is already taken. Please choose another one.'; });
-      return;
-    }
-
+    final accounts = AccountService();
     try {
+      if (await accounts.isUsernameTaken(username)) {
+        setState(() { _errorMessage = 'This username is already taken. Please choose another one.'; });
+        return;
+      }
+
       UserCredential userCredential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: _emailCreateController.text.trim(),
         password: _passwordCreateController.text.trim(),
@@ -90,15 +86,20 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
 
       User? user = userCredential.user;
       if (user != null) {
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-          'name': _nameCreateController.text.trim(),
-          'age': int.tryParse(_ageCreateController.text.trim()) ?? 0,
-          'email': _emailCreateController.text.trim(),
-          'username': username,
-          'uid': user.uid,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        
+        try {
+          await accounts.createAccount(
+            uid: user.uid,
+            name: _nameCreateController.text.trim(),
+            username: username,
+            age: int.tryParse(_ageCreateController.text.trim()) ?? 0,
+            email: _emailCreateController.text.trim(),
+          );
+        } catch (_) {
+          // Do not leave a sign-in behind that has no profile.
+          await user.delete();
+          rethrow;
+        }
+
         await user.updateDisplayName(_nameCreateController.text.trim());
 
         if (mounted) {
@@ -109,8 +110,13 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
         }
       }
     } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
       setState(() { _errorMessage = e.message ?? 'An unknown error occurred.'; });
+    } on UsernameTakenException {
+      if (!mounted) return;
+      setState(() { _errorMessage = 'This username is already taken. Please choose another one.'; });
     } catch (e) {
+      if (!mounted) return;
       setState(() { _errorMessage = 'An unexpected error occurred: $e'; });
     }
   }
@@ -385,7 +391,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
             const SizedBox(height: 16),
             TextFormField(
               controller: _usernameCreateController,
-              decoration: const InputDecoration(labelText: 'Username (1-6 chars, a-z, 0-9, _, .)',),
+              decoration: const InputDecoration(labelText: 'Username (up to 20: a-z, 0-9, _, .)',),
               keyboardType: TextInputType.text,
             ),
             const SizedBox(height: 16),
