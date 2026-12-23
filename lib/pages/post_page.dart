@@ -552,7 +552,7 @@ class PhotoStrip extends StatelessWidget {
       return _Choice(
         note: 'Up to $limit photos. The first one is the cover.',
         actions: [
-          ('Take a photo', Icons.photo_camera_outlined, onCamera),
+          ('Camera', Icons.photo_camera_outlined, onCamera),
           ('Choose photos', Icons.photo_library_outlined, onGallery),
         ],
       );
