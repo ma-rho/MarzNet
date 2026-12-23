@@ -56,7 +56,7 @@ class PostGrid extends StatelessWidget {
 
         final postsWithMedia = posts.where((doc) {
           final postData = (doc.data() as Map?)?.cast<String, dynamic>() ?? {};
-          return postImageUrl(postData) != null;
+          return postData['type'] != 'story' && postImageUrl(postData) != null;
         }).toList();
 
         if (postsWithMedia.isEmpty) {

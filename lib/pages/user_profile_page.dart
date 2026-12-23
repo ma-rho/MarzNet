@@ -215,7 +215,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
       stream: stream,
       builder: (context, snapshot) {
         // Determine the count, defaulting to 0 if no data
-        final count = snapshot.hasData ? snapshot.data!.docs.length : 0;
+        // Stories are not posts; follower records have no type at all.
+        final count = (snapshot.data?.docs ?? [])
+            .where((doc) => (doc.data() as Map?)?['type'] != 'story')
+            .length;
 
         return InkWell(
           onTap: () {

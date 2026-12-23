@@ -44,7 +44,10 @@ class PostDetailPage extends StatelessWidget {
               ),
             );
           }
-          final posts = snapshot.data?.docs ?? [];
+          final posts = [
+            for (final doc in snapshot.data?.docs ?? [])
+              if ((doc.data() as Map?)?['type'] != 'story') doc,
+          ];
           if (posts.isEmpty) {
             return const Center(child: Text('No posts yet.'));
           }

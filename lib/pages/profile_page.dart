@@ -156,7 +156,10 @@ class _ProfilePageState extends State<ProfilePage> {
                                       .where('authorId', isEqualTo: currentUserId)
                                       .snapshots(),
                                   builder: (context, postSnapshot) {
-                                    final count = postSnapshot.data?.docs.length ?? 0;
+                                    final count = postSnapshot.data?.docs
+                                            .where((doc) => (doc.data() as Map?)?['type'] != 'story')
+                                            .length ??
+                                        0;
                                     return _buildStatColumn('Posts', count.toString());
                                   },
                                 ),
