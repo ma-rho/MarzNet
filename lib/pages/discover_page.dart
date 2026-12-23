@@ -292,7 +292,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
 }
 
 /// The kinds of post, in one row that scrolls sideways.
-class CategoryBar extends StatelessWidget {
+class CategoryBar extends StatefulWidget {
   const CategoryBar({
     super.key,
     required this.selected,
@@ -309,6 +309,37 @@ class CategoryBar extends StatelessWidget {
   final VoidCallback? onFilter;
 
   @override
+  State<CategoryBar> createState() => _CategoryBarState();
+}
+
+class _CategoryBarState extends State<CategoryBar> {
+  final _chips = {for (final category in DiscoverCategory.values) category: GlobalKey()};
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal();
+  }
+
+  @override
+  void didUpdateWidget(CategoryBar old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _reveal();
+  }
+
+  /// Keeps the chosen kind in view, once the filter button has made room.
+  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final chip = _chips[widget.selected]!.currentContext;
+        if (!mounted || chip == null) return;
+        Scrollable.ensureVisible(
+          chip,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      });
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Row(
@@ -321,16 +352,17 @@ class CategoryBar extends StatelessWidget {
               children: [
                 for (final category in DiscoverCategory.values)
                   Padding(
+                    key: _chips[category],
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
                       label: Text(category.label),
-                      selected: category == selected,
-                      onSelected: (_) => onSelected(category),
+                      selected: category == widget.selected,
+                      onSelected: (_) => widget.onSelected(category),
                       showCheckmark: false,
                       labelStyle: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: category == selected ? scheme.onPrimary : scheme.onSurface,
+                        color: category == widget.selected ? scheme.onPrimary : scheme.onSurface,
                       ),
                       selectedColor: scheme.primary,
                       backgroundColor: scheme.surfaceContainer,
@@ -342,12 +374,12 @@ class CategoryBar extends StatelessWidget {
             ),
           ),
         ),
-        if (onFilter != null)
+        if (widget.onFilter != null)
           IconButton(
             tooltip: 'Filter products',
-            onPressed: onFilter,
+            onPressed: widget.onFilter,
             icon: Badge(
-              isLabelVisible: filtering,
+              isLabelVisible: widget.filtering,
               smallSize: 8,
               backgroundColor: scheme.secondary,
               child: const Icon(Icons.tune),

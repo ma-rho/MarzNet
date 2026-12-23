@@ -363,6 +363,7 @@ class _PostWidgetState extends State<PostWidget> {
           if (_likeCount > 0) Text('$_likeCount', style: count),
           IconButton(
             tooltip: 'Comments',
+            color: scheme.onSurface,
             icon: const Icon(CupertinoIcons.chat_bubble, size: 24),
             onPressed: _openComments,
           ),
@@ -370,6 +371,7 @@ class _PostWidgetState extends State<PostWidget> {
           Builder(
             builder: (button) => IconButton(
               tooltip: 'Share',
+              color: scheme.onSurface,
               icon: const Icon(CupertinoIcons.paperplane, size: 23),
               onPressed: _sharing ? null : () => _share(button),
             ),

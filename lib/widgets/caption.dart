@@ -42,6 +42,7 @@ class _CaptionState extends State<Caption> {
           behavior: HitTestBehavior.opaque,
           onTap: long ? () => setState(() => _open = !_open) : null,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text.rich(
