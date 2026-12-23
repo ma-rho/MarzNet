@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
@@ -14,11 +15,12 @@ void main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
   
-  // Activate Firebase App Check.
-  await FirebaseAppCheck.instance.activate(
-    webProvider: ReCaptchaV3Provider('6LfBsNwrAAAAAD0IYM0eAWOWoncWiTe-tksIILI9'),
-  );
-  
+  // App Check on the web needs a reCAPTCHA key made for the new Firebase
+  // project, so for now it runs on phones only.
+  if (!kIsWeb) {
+    await FirebaseAppCheck.instance.activate();
+  }
+
   // Run the application.
   runApp(const MainApp());
 }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -17,6 +17,7 @@ class _PostPageState extends State<PostPage> {
   String _selectedPostType = 'Main Post';
   final ImagePicker _picker = ImagePicker();
   XFile? _imageFile;
+  Uint8List? _imageBytes;
   PlatformFile? _musicFile;
   bool _isPosting = false;
 
@@ -62,8 +63,11 @@ class _PostPageState extends State<PostPage> {
   void _pickImage(ImageSource source) async {
     final XFile? image = await _picker.pickImage(source: source);
     if (image != null) {
+      final bytes = await image.readAsBytes();
+      if (!mounted) return;
       setState(() {
         _imageFile = image;
+        _imageBytes = bytes;
       });
     }
   }
@@ -73,6 +77,7 @@ class _PostPageState extends State<PostPage> {
       // allowedExtensions is only valid with FileType.custom.
       type: FileType.custom,
       allowedExtensions: ['mp3', 'wav'],
+      withData: true,
     );
     if (result != null) {
       setState(() {
@@ -96,8 +101,10 @@ class _PostPageState extends State<PostPage> {
     Map<String, dynamic> postData = {};
 
     try {
-      final filePath = _selectedPostType == 'Music' ? _musicFile?.path : _imageFile?.path;
-      if (filePath == null) {
+      final isMusic = _selectedPostType == 'Music';
+      final fileName = isMusic ? _musicFile?.name : _imageFile?.name;
+      final bytes = isMusic ? _musicFile?.bytes : _imageBytes;
+      if (fileName == null || bytes == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Please choose a file first.')),
         );
@@ -106,7 +113,8 @@ class _PostPageState extends State<PostPage> {
 
       final mediaUrl = await MediaUploadService().upload(
         uid: FirebaseAuth.instance.currentUser!.uid,
-        filePath: filePath,
+        fileName: fileName,
+        bytes: bytes,
       );
 
       switch (_selectedPostType) {
@@ -187,6 +195,7 @@ class _PostPageState extends State<PostPage> {
     _productPriceController.clear();
     setState(() {
       _imageFile = null;
+      _imageBytes = null;
       _musicFile = null;
       _selectedPostType = 'Main Post';
     });
@@ -216,9 +225,9 @@ class _PostPageState extends State<PostPage> {
           child: Container(
             height: 200,
             color: Colors.grey[300],
-            child: _imageFile == null
+            child: _imageBytes == null
                 ? const Center(child: Text('Tap to select image/video'))
-                : Image.file(File(_imageFile!.path), fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover),
           ),
         ),
         const SizedBox(height: 16),
@@ -243,9 +252,9 @@ class _PostPageState extends State<PostPage> {
           child: Container(
             height: 200,
             color: Colors.grey[300],
-            child: _imageFile == null
+            child: _imageBytes == null
                 ? const Center(child: Text('Tap to select image/video'))
-                : Image.file(File(_imageFile!.path), fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover),
           ),
         ),
         const SizedBox(height: 16),
@@ -311,9 +320,9 @@ class _PostPageState extends State<PostPage> {
           child: Container(
             height: 200,
             color: Colors.grey[300],
-            child: _imageFile == null
+            child: _imageBytes == null
                 ? const Center(child: Text('Tap to select product image'))
-                : Image.file(File(_imageFile!.path), fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover),
           ),
         ),
         const SizedBox(height: 16),
