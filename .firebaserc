@@ -1,7 +1,5 @@
 {
-  "projects": {
-    "default": "marz-net"
-  },
+  "projects": {},
   "targets": {},
   "etags": {}
 }
