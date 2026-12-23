@@ -9,7 +9,7 @@ import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/services/video_prep.dart';
 
-typedef PickedFile = ({String name, Uint8List bytes});
+typedef ChosenFile = ({String name, Uint8List bytes});
 
 /// What someone wants to share.
 sealed class PostDraft {
@@ -19,7 +19,7 @@ sealed class PostDraft {
 class PhotoDraft extends PostDraft {
   const PhotoDraft({required this.photos, required this.caption});
 
-  final List<PickedFile> photos;
+  final List<ChosenFile> photos;
   final String caption;
 }
 
@@ -38,7 +38,7 @@ class MusicDraft extends PostDraft {
     required this.caption,
   });
 
-  final PickedFile file;
+  final ChosenFile file;
   final String title;
   final String artist;
   final String caption;
@@ -52,7 +52,7 @@ class ProductDraft extends PostDraft {
     required this.price,
   });
 
-  final List<PickedFile> photos;
+  final List<ChosenFile> photos;
   final String name;
   final String description;
   final Price price;
@@ -143,7 +143,7 @@ class PostService {
 
   Future<List<PostMedia>> _photos(
     String uid,
-    List<PickedFile> photos,
+    List<ChosenFile> photos,
     ShareProgress onProgress,
     ValueChanged<List<Map<String, dynamic>>> onUploaded,
   ) async {

@@ -47,10 +47,10 @@ class _PostPageState extends State<PostPage> {
   final _price = TextEditingController();
 
   PostKind _kind = PostKind.photos;
-  List<PickedFile> _photos = const [];
+  List<ChosenFile> _photos = const [];
   XFile? _video;
   VideoDetails? _videoDetails;
-  PickedFile? _music;
+  ChosenFile? _music;
   String _currency = 'GBP';
   String? _nameError;
   String? _priceError;
