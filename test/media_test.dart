@@ -259,6 +259,7 @@ void main() {
     expect(player.isPlaying(_video.url), isTrue);
 
     await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     expect(player.disposed, hasLength(player.urls.length));
   });
@@ -271,7 +272,9 @@ void main() {
     await settle(tester);
     for (var i = 0; i < 3; i++) {
       expect(player.isPlaying(_video.url), isTrue, reason: 'play ${i + 1}');
-      player.finish(_video.url);
+      player.moveTo(_video.url, 9);
+      await settle(tester);
+      player.moveTo(_video.url, 0);
       await settle(tester);
     }
     expect(player.isPlaying(_video.url), isFalse);

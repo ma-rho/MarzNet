@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -10,12 +11,12 @@ class FakePlayer extends VideoPlayerPlatform {
   final Set<int> playing = {};
   final Set<int> disposed = {};
   final Map<int, double> volume = {};
+  final Map<int, Duration> positions = {};
   bool broken = false;
 
   int idOf(String url) => urls.entries.lastWhere((entry) => entry.value == url).key;
   bool isPlaying(String url) => urls.containsValue(url) && playing.contains(idOf(url));
-  void finish(String url) =>
-      _events[idOf(url)]!.add(VideoEvent(eventType: VideoEventType.completed));
+  void moveTo(String url, int seconds) => positions[idOf(url)] = Duration(seconds: seconds);
 
   @override
   Future<void> init() async {}
@@ -30,7 +31,7 @@ class FakePlayer extends VideoPlayerPlatform {
 
   @override
   Stream<VideoEvent> videoEventsFor(int playerId) {
-    if (broken) return Stream.error(Exception('cannot play'));
+    if (broken) return Stream.error(PlatformException(code: 'cannot play'));
     _events[playerId]!.add(
       VideoEvent(
         eventType: VideoEventType.initialized,
@@ -60,7 +61,7 @@ class FakePlayer extends VideoPlayerPlatform {
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
   @override
-  Future<Duration> getPosition(int playerId) async => Duration.zero;
+  Future<Duration> getPosition(int playerId) async => positions[playerId] ?? Duration.zero;
   @override
   Future<void> setMixWithOthers(bool mixWithOthers) async {}
   @override

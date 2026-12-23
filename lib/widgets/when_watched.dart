@@ -17,6 +17,7 @@ class _WhenWatchedState extends State<WhenWatched> with WidgetsBindingObserver {
   bool _pageShown = true;
   bool _appShown = true;
   bool _watched = false;
+  bool _checking = false;
 
   @override
   void initState() {
@@ -33,14 +34,24 @@ class _WhenWatchedState extends State<WhenWatched> with WidgetsBindingObserver {
     _pageShown = TickerMode.valuesOf(context).enabled;
     final scroll = Scrollable.maybeOf(context)?.position;
     if (scroll != _scroll) {
-      _scroll?.removeListener(_check);
-      _scroll = scroll?..addListener(_check);
+      _scroll?.removeListener(_checkSoon);
+      _scroll = scroll?..addListener(_checkSoon);
     }
     if (!_pageShown) {
       _set(false);
     } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+      _checkSoon();
     }
+  }
+
+  /// Scrolling is announced before anything has moved, so look once it has.
+  void _checkSoon() {
+    if (_checking) return;
+    _checking = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checking = false;
+      _check();
+    });
   }
 
   @override
@@ -52,7 +63,7 @@ class _WhenWatchedState extends State<WhenWatched> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _scroll?.removeListener(_check);
+    _scroll?.removeListener(_checkSoon);
     super.dispose();
   }
 

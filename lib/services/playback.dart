@@ -45,8 +45,8 @@ class ClipController extends ChangeNotifier {
   bool _failed = false;
   bool _ended = false;
   bool _disposed = false;
-  bool _restarting = false;
   int _plays = 0;
+  Duration _lastPosition = Duration.zero;
 
   /// The player, once it can show something.
   VideoPlayerController? get player => ready ? _player : null;
@@ -79,6 +79,8 @@ class ClipController extends ChangeNotifier {
       await player.initialize();
       if (_disposed) return;
       player.addListener(_follow);
+      // The phone repeats it without a gap; _follow counts how often.
+      await player.setLooping(maxPlays > 1);
       await player.setVolume(_audible ? 1 : 0);
     } catch (e) {
       debugPrint('Could not play a file: $e');
@@ -105,6 +107,7 @@ class ClipController extends ChangeNotifier {
     if (_ended) {
       _ended = false;
       _plays = 0;
+      _lastPosition = Duration.zero;
       _player?.seekTo(Duration.zero);
     }
     load();
@@ -149,19 +152,18 @@ class ClipController extends ChangeNotifier {
     if (value.hasError && !_failed) {
       _failed = true;
       Playback._release(this);
-    } else if (value.isCompleted && !_ended && !_restarting) {
-      _plays++;
-      if (_plays >= maxPlays) {
+    } else if (!_ended) {
+      // Jumping back by more than half means it started over.
+      final restarted =
+          maxPlays > 1 && _lastPosition - value.position > value.duration * 0.5;
+      if (restarted) _plays++;
+      if (value.isCompleted || _plays >= maxPlays) {
         _ended = true;
+        _player!.pause();
         Playback._release(this);
-      } else {
-        _restarting = true;
-        unawaited(_player!.seekTo(Duration.zero).whenComplete(() {
-          _restarting = false;
-          _apply();
-        }));
       }
     }
+    _lastPosition = value.position;
     _notify();
   }
 
