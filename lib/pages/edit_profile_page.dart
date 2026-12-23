@@ -4,8 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:path/path.dart' as path;
+import 'package:myapp/services/account_service.dart';
+import 'package:myapp/services/media_upload_service.dart';
 
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key});
@@ -19,6 +19,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   final TextEditingController _usernameController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   String? _profilePicUrl;
+  String _savedUsername = '';
   File? _profileImageFile;
   bool _isLoading = false;
 
@@ -38,7 +39,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
       if (userData.exists) {
         final data = userData.data() as Map<String, dynamic>;
         _nameController.text = data['name'] ?? '';
-        _usernameController.text = data['username'] ?? '';
+        _savedUsername = data['username'] ?? '';
+        _usernameController.text = _savedUsername;
         setState(() {
           _profilePicUrl = data['profilePicUrl'];
         });
@@ -67,32 +69,49 @@ class _EditProfilePageState extends State<EditProfilePage> {
     });
 
     final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      String newProfilePicUrl = _profilePicUrl ?? '';
+    if (user == null) {
+      setState(() {
+        _isLoading = false;
+      });
+      return;
+    }
 
+    try {
+      String newProfilePicUrl = _profilePicUrl ?? '';
       if (_profileImageFile != null) {
-        final storageRef = FirebaseStorage.instance
-            .ref()
-            .child('profile_pictures/${user.uid}/${path.basename(_profileImageFile!.path)}');
-        final uploadTask = storageRef.putFile(_profileImageFile!);
-        final snapshot = await uploadTask.whenComplete(() {});
-        newProfilePicUrl = await snapshot.ref.getDownloadURL();
+        newProfilePicUrl = await MediaUploadService().upload(
+          uid: user.uid,
+          filePath: _profileImageFile!.path,
+        );
       }
 
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-        'name': _nameController.text,
-        'username': _usernameController.text,
-        'profilePicUrl': newProfilePicUrl,
-      });
+      await AccountService().updateProfile(
+        uid: user.uid,
+        name: _nameController.text.trim(),
+        username: _usernameController.text.trim(),
+        profilePicUrl: newProfilePicUrl,
+      );
 
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile updated successfully!')),
+      );
+      Navigator.of(context).pop();
+    } on UsernameTakenException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This username is already taken.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update profile: $e')),
+      );
+    } finally {
       if (mounted) {
         setState(() {
           _isLoading = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Profile updated successfully!')),
-        );
-        Navigator.of(context).pop();
       }
     }
   }
@@ -167,7 +186,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   if (value == null || value.isEmpty) {
                     return 'Please enter a username';
                   }
-                  return null;
+                  // An unchanged older username stays valid.
+                  if (value.trim() == _savedUsername) {
+                    return null;
+                  }
+                  return AccountService.validateUsername(value.trim());
                 },
               ),
               const SizedBox(height: 24),

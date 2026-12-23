@@ -40,7 +40,7 @@ class _ChatPageState extends State<ChatPage> {
     final messagesRef = chatRef.collection('messages');
 
     await chatRef.set({
-      'participants': [_currentUserId, widget.otherUserId],
+      'participants': [_currentUserId!, widget.otherUserId]..sort(),
       'lastMessageText': text,
       'lastMessageTimestamp': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));

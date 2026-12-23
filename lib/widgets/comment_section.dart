@@ -39,7 +39,10 @@ class _CommentSectionState extends State<CommentSection> {
         .collection('comments')
         .doc();
 
-    await commentRef.set({
+    // The comment and the count must be written together: the security rules
+    // reject a count change that has no matching comment.
+    final batch = FirebaseFirestore.instance.batch();
+    batch.set(commentRef, {
       'text': commentText,
       'authorId': widget.currentUserId,
       'timestamp': FieldValue.serverTimestamp(),
@@ -47,7 +50,11 @@ class _CommentSectionState extends State<CommentSection> {
 
     // Update the comment count on the post document
     final postRef = FirebaseFirestore.instance.collection('posts').doc(widget.postId);
-    await postRef.update({'commentCount': FieldValue.increment(1)});
+    batch.update(postRef, {
+      'commentCount': FieldValue.increment(1),
+      'lastCommentId': commentRef.id,
+    });
+    await batch.commit();
   }
 
   @override

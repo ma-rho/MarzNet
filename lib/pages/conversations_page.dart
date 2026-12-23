@@ -23,7 +23,10 @@ class ConversationsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
-      return const Center(child: Text('Please log in to see your messages.'));
+      return Scaffold(
+        appBar: AppBar(title: const Text('Messages')),
+        body: const Center(child: Text('Please log in to see your messages.')),
+      );
     }
 
     return Scaffold(

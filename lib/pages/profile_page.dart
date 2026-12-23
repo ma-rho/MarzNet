@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/pages/car_page.dart';
+import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/login_page.dart';
 import 'package:myapp/widgets/post_grid.dart';
 import 'package:myapp/pages/home_page.dart';
@@ -57,7 +57,7 @@ class _ProfilePageState extends State<ProfilePage> {
       case 3:
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const CarPage()),
+          MaterialPageRoute(builder: (context) => const ConversationsPage()),
         );
         break;
       case 4:
@@ -294,7 +294,7 @@ class _ProfilePageState extends State<ProfilePage> {
           BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
           BottomNavigationBarItem(icon: Icon(Icons.search), label: "Search"),
           BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Post"),
-          BottomNavigationBarItem(icon: Icon(Icons.directions_car), label: "Car"),
+          BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: "Inbox"),
           BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
         ],
       ),
