@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/app_shell.dart';
 import 'package:myapp/app/theme.dart';
+import 'package:myapp/pages/login_page.dart';
 import 'package:myapp/services/account_service.dart';
 
 const _pages = [
@@ -89,10 +90,12 @@ void main() {
     }
   });
 
-  test('age must be a sensible whole number', () {
-    expect(AccountService.validateAge('30'), isNull);
-    for (final age in ['', 'abc', '0', '121', '1.5']) {
-      expect(AccountService.validateAge(age), isNotNull, reason: age);
-    }
+  testWidgets('creating an account does not ask for an age', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: LoginPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Tab).last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextFormField, 'Name'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Age'), findsNothing);
   });
 }

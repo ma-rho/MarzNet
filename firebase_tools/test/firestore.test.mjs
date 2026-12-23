@@ -38,7 +38,7 @@ const newUser = (db, uid, username, extra = {}) => {
   const batch = writeBatch(db);
   batch.set(doc(db, `usernames/${username.toLowerCase()}`), { uid });
   batch.set(doc(db, `users/${uid}`), { uid, name: 'N', username, createdAt: serverTimestamp(), ...extra });
-  batch.set(doc(db, `users/${uid}/private/account`), { email: 'e@x.test', age: 20, createdAt: serverTimestamp() });
+  batch.set(doc(db, `users/${uid}/private/account`), { email: 'e@x.test', createdAt: serverTimestamp() });
   return batch.commit();
 };
 const post = (uid) => ({ type: 'main_post', mediaUrl: 'u', caption: 'c', timestamp: serverTimestamp(), authorId: uid, likes: [], commentCount: 0 });

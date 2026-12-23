@@ -21,7 +21,6 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   final _emailCreateController = TextEditingController();
   final _passwordCreateController = TextEditingController();
   final _nameCreateController = TextEditingController();
-  final _ageCreateController = TextEditingController();
   final _usernameCreateController = TextEditingController();
   String _errorMessage = '';
   String _infoMessage = '';
@@ -41,7 +40,6 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     _emailCreateController.dispose();
     _passwordCreateController.dispose();
     _nameCreateController.dispose();
-    _ageCreateController.dispose();
     _usernameCreateController.dispose();
     super.dispose();
   }
@@ -87,8 +85,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     final name = _nameCreateController.text.trim();
     final username = _usernameCreateController.text.trim();
     final problem = AccountService.validateName(name) ??
-        AccountService.validateUsername(username) ??
-        AccountService.validateAge(_ageCreateController.text);
+        AccountService.validateUsername(username);
     if (problem != null) {
       setState(() => _errorMessage = problem);
       return;
@@ -97,7 +94,6 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       () => AuthService().signUp(
         name: name,
         username: username,
-        age: int.parse(_ageCreateController.text.trim()),
         email: _emailCreateController.text.trim(),
         password: _passwordCreateController.text,
       ),
@@ -322,12 +318,6 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
               controller: _usernameCreateController,
               decoration: const InputDecoration(labelText: 'Username (up to 20: a-z, 0-9, _, .)',),
               keyboardType: TextInputType.text,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _ageCreateController,
-              decoration: const InputDecoration(labelText: 'Age'),
-              keyboardType: TextInputType.number,
             ),
             const SizedBox(height: 16),
             TextFormField(

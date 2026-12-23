@@ -17,7 +17,6 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
   final _formKey = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.user.displayName ?? '');
   final _username = TextEditingController();
-  final _age = TextEditingController();
   bool _saving = false;
   String? _error;
 
@@ -25,7 +24,6 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
   void dispose() {
     _name.dispose();
     _username.dispose();
-    _age.dispose();
     super.dispose();
   }
 
@@ -40,7 +38,6 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
         uid: widget.user.uid,
         name: _name.text.trim(),
         username: _username.text.trim(),
-        age: int.parse(_age.text.trim()),
         email: widget.user.email ?? '',
       );
       // AuthGate opens the app once the profile exists.
@@ -84,16 +81,6 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
                 autocorrect: false,
                 validator: (value) =>
                     AccountService.validateUsername((value ?? '').trim()),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _age,
-                decoration: const InputDecoration(
-                  labelText: 'Age',
-                  helperText: 'Only you can see this.',
-                ),
-                keyboardType: TextInputType.number,
-                validator: AccountService.validateAge,
               ),
               if (_error != null) ...[
                 const SizedBox(height: 16),

@@ -12,6 +12,7 @@ class UsernameTakenException implements Exception {
 ///
 /// * `users/{uid}` is PUBLIC. Never store email, age or address here.
 /// * `users/{uid}/private/account` can only be read by its owner.
+/// * Age is not asked for here. It is checked when someone signs up to sell.
 /// * `usernames/{lower-cased name}` reserves a username for one account.
 class AccountService {
   AccountService({FirebaseFirestore? firestore})
@@ -39,12 +40,6 @@ class AccountService {
     return null;
   }
 
-  static String? validateAge(String? value) {
-    final age = int.tryParse((value ?? '').trim());
-    if (age == null || age < 1 || age > 120) return 'Please enter your age.';
-    return null;
-  }
-
   DocumentReference<Map<String, dynamic>> _user(String uid) =>
       _firestore.collection('users').doc(uid);
 
@@ -58,7 +53,6 @@ class AccountService {
     required String uid,
     required String name,
     required String username,
-    required int age,
     required String email,
   }) {
     return _firestore.runTransaction<void>((transaction) async {
@@ -77,7 +71,6 @@ class AccountService {
         _user(uid).collection('private').doc('account'),
         <String, dynamic>{
           'email': email,
-          'age': age,
           'createdAt': FieldValue.serverTimestamp(),
         },
       );
