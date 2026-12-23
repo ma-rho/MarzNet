@@ -26,11 +26,11 @@
       enable = true;
       previews = {
         web = {
-          command = ["flutter" "run" "--machine" "-d" "web-server" "--web-hostname" "0.0.0.0" "--web-port" "$PORT" "--dart-define=MAPS_API_KEY=AIzaSyCjEvnzcYKdbirIozBQx95YHVnR9R18klo"];
+          command = ["flutter" "run" "--machine" "-d" "web-server" "--web-hostname" "0.0.0.0" "--web-port" "$PORT" "--dart-define=MAPS_API_KEY=REPLACE_WITH_MAPS_KEY"];
           manager = "flutter";
         };
         android = {
-          command = ["flutter" "run" "--machine" "-d" "android" "-d" "localhost:5555" "--dart-define=MAPS_API_KEY=AIzaSyCjEvnzcYKdbirIozBQx95YHVnR9R18klo"];
+          command = ["flutter" "run" "--machine" "-d" "android" "-d" "localhost:5555" "--dart-define=MAPS_API_KEY=REPLACE_WITH_MAPS_KEY"];
           manager = "flutter";
         };
       };
