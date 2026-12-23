@@ -27,7 +27,6 @@ class AuthService {
   Future<void> signUp({
     required String name,
     required String username,
-    required int age,
     required String email,
     required String password,
   }) async {
@@ -46,7 +45,6 @@ class AuthService {
           uid: user.uid,
           name: name,
           username: username,
-          age: age,
           email: email,
         );
       } catch (_) {
