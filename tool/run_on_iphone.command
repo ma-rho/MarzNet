@@ -9,6 +9,30 @@ flutter_home="$HOME/development"
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 stop() { printf '\n%s\n' "$1"; read -r -p "Press Return to close."; exit 1; }
 
+# macOS asks before the signing tool may use your certificate, once for each of
+# the app's parts. Signing a throwaway file first settles it in one go.
+allow_signing() {
+  local identity sample output
+  identity=$(security find-identity -v -p codesigning | grep 'Apple Development' | head -1 | awk '{print $2}')
+  [ -n "$identity" ] || stop "No signing certificate found. In Xcode, check that a team is selected under Signing & Capabilities."
+  cat <<'TEXT'
+
+macOS may now ask to let "codesign" use a key in your keychain.
+Type your Mac login password and click ALWAYS ALLOW, not Allow.
+TEXT
+  sample=$(mktemp -t marznet-signing) || stop "Could not create a test file."
+  cp /usr/bin/true "$sample"
+  if ! output=$(codesign --force --sign "$identity" "$sample" 2>&1); then
+    echo "$output"
+    echo "That was refused. Unlocking your keychain, then trying once more."
+    echo "Type your Mac login password. Nothing shows as you type."
+    security unlock-keychain "$HOME/Library/Keychains/login.keychain-db"
+    output=$(codesign --force --sign "$identity" "$sample" 2>&1) || { echo "$output"; stop "Signing is still blocked. Send Claude a picture of this window."; }
+  fi
+  rm -f "$sample"
+  echo "Signing works."
+}
+
 say "1 of 4: Checking Xcode"
 [ -d /Applications/Xcode.app ] || stop "Xcode is not in your Applications folder. Install it from the App Store, then run this again."
 if [ "$(xcode-select -p 2>/dev/null)" != "/Applications/Xcode.app/Contents/Developer" ]; then
@@ -80,7 +104,17 @@ for d in json.loads(text[text.index("["):]):
         break
 ')
   [ -n "$device" ] || stop "No iPhone found. Check the cable, unlock the phone, then run this again."
-  flutter run --release -d "$device"
+  allow_signing
+  # A build that stopped while signing leaves a half-signed app behind.
+  rm -rf "$project/build/ios/Release-iphoneos/Runner.app"
+  if ! flutter run --release -d "$device"; then
+    log="$project/../iphone-build-log.txt"
+    echo
+    echo "That did not work. Building once more to record the exact reason..."
+    flutter build ios --release --verbose >"$log" 2>&1
+    grep -E 'errSec|error:|not allowed|no identity|unable to' "$log" | sort -u | head -15
+    stop "The full details are in iphone-build-log.txt in your MarzNet folder. Tell Claude it is there."
+  fi
   echo
   echo "If the iPhone says the developer is not trusted, open"
   echo "Settings > General > VPN & Device Management and trust your account."
