@@ -1,0 +1,427 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:myapp/app/theme.dart';
+import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/people.dart';
+import 'package:myapp/services/playback.dart';
+import 'package:myapp/services/post_list.dart';
+import 'package:myapp/services/post_media.dart';
+import 'package:myapp/widgets/caption.dart';
+import 'package:myapp/widgets/creators.dart';
+import 'package:myapp/widgets/feed_video.dart';
+import 'package:myapp/widgets/post_actions.dart';
+import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
+import 'package:myapp/widgets/user_avatar.dart';
+import 'package:myapp/widgets/when_watched.dart';
+
+/// Opens the full-screen videos, starting with [post].
+Future<void> openVideos(BuildContext context, FeedPost post) async {
+  final wasMuted = Playback.muted.value;
+  // Opening a video is asking to watch it, so it has sound.
+  Playback.muted.value = false;
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => VideoFeedPage(first: post)),
+  );
+  Playback.muted.value = wasMuted;
+}
+
+/// Videos one at a time, full screen. Swipe up for the next.
+class VideoFeedPage extends StatefulWidget {
+  const VideoFeedPage({super.key, required this.first, this.more});
+
+  final FeedPost first;
+
+  /// Where the videos after the first come from. Everyone's, newest first,
+  /// unless given.
+  final FeedController? more;
+
+  @override
+  State<VideoFeedPage> createState() => _VideoFeedPageState();
+}
+
+class _VideoFeedPageState extends State<VideoFeedPage> {
+  late final _more = widget.more ??
+      FeedController(() async => MergedPager(ofType('video'), pageSize: 8));
+
+  /// The video on screen and the ones either side of it. Nothing else is
+  /// downloaded or kept in memory.
+  final Map<String, ClipController> _clips = {};
+  int _index = 0;
+  bool _watched = false;
+
+  List<FeedPost> get _posts => [
+        if (postRemoved.value != widget.first.id) widget.first,
+        for (final post in _more.posts)
+          if (post.id != widget.first.id && _video(post) != null) post,
+      ];
+
+  static PostMedia? _video(FeedPost post) {
+    final media = PostMedia.of(post.data).firstOrNull;
+    return media != null && media.isVideo ? media : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _more
+      ..addListener(_changed)
+      ..loadMore();
+    _tend();
+  }
+
+  @override
+  void dispose() {
+    _more.removeListener(_changed);
+    if (widget.more == null) _more.dispose();
+    for (final clip in _clips.values) {
+      clip.dispose();
+    }
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    if (_posts.isEmpty) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    setState(_tend);
+  }
+
+  ClipController _clip(FeedPost post) =>
+      _clips.putIfAbsent(post.id, () => ClipController(_video(post)!.url));
+
+  /// Plays the video on screen, readies the next and lets go of the rest.
+  void _tend() {
+    final posts = _posts;
+    if (posts.isEmpty) return;
+    _index = _index.clamp(0, posts.length - 1);
+    final near = {
+      for (var i = _index - 1; i <= _index + 1; i++)
+        if (i >= 0 && i < posts.length) posts[i].id,
+    };
+    for (final id in _clips.keys.toList()) {
+      if (!near.contains(id)) _clips.remove(id)!.dispose();
+    }
+    for (final (i, post) in posts.indexed) {
+      if (near.contains(post.id)) _clip(post).active = _watched && i == _index;
+    }
+    final current = _clip(posts[_index]);
+    // The next one waits its turn, so it does not slow this one down.
+    void ready() {
+      if (!current.ready) return;
+      current.removeListener(ready);
+      final now = _posts;
+      if (mounted && _index + 1 < now.length && now[_index].id == posts[_index].id) {
+        _clip(now[_index + 1]).load();
+      }
+    }
+
+    if (_index + 1 < posts.length) {
+      current.ready ? _clip(posts[_index + 1]).load() : current.addListener(ready);
+    }
+    if (_index >= posts.length - 3) _more.loadMore();
+  }
+
+  void _turned(int index) {
+    HapticFeedback.selectionClick();
+    // Coming back to a paused video should play it.
+    final post = _posts.elementAtOrNull(index);
+    if (post != null) _clip(post).play();
+    setState(() {
+      _index = index;
+      _tend();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final posts = _posts;
+    // Always dark: the video is the screen.
+    return Theme(
+      data: buildAppTheme(Brightness.dark),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: WhenWatched(
+            onChanged: (watched) {
+              _watched = watched;
+              _tend();
+            },
+            child: Stack(
+              children: [
+                PageView.builder(
+                  scrollDirection: Axis.vertical,
+                  itemCount: posts.length,
+                  onPageChanged: _turned,
+                  itemBuilder: (context, index) => VideoScreen(
+                    key: ValueKey(posts[index].id),
+                    post: posts[index],
+                    media: _video(posts[index])!,
+                    clip: _clip(posts[index]),
+                  ),
+                ),
+                SafeArea(
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Close videos',
+                        color: Colors.white,
+                        icon: const Icon(Icons.close, shadows: _shadow),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
+                      const Spacer(),
+                      const MuteButton(size: 22),
+                      const SizedBox(width: 8),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _shadow = [Shadow(blurRadius: 8, color: Color(0x99000000))];
+
+/// One full-screen video with its author, words and actions.
+class VideoScreen extends StatefulWidget {
+  const VideoScreen({super.key, required this.post, required this.media, required this.clip});
+
+  final FeedPost post;
+  final PostMedia media;
+  final ClipController clip;
+
+  @override
+  State<VideoScreen> createState() => _VideoScreenState();
+}
+
+class _VideoScreenState extends State<VideoScreen> with PostActions {
+  @override
+  String get postId => widget.post.id;
+  @override
+  Map<String, dynamic> get givenPost => widget.post.data;
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = postText('caption');
+    final comments = post['commentCount'] is num ? (post['commentCount'] as num).toInt() : 0;
+    // Tall videos fill the screen; wide ones are shown whole.
+    final fit = (widget.media.shape ?? 0.56) < 0.7 ? BoxFit.cover : BoxFit.contain;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Semantics(
+          button: true,
+          label: 'Video${caption.isEmpty ? '' : ', $caption'}. Tap to play or pause.',
+          onTap: widget.clip.toggle,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.clip.toggle,
+            onDoubleTap: doubleTapLike,
+            child: ClipView(clip: widget.clip, media: widget.media, fit: fit),
+          ),
+        ),
+        if (hearts > 0) Center(child: LikeBurst(key: ValueKey(hearts))),
+        // Darkens the bottom, so white words can be read over any video.
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.center,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x00000000), Color(0xB3000000)],
+              ),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 4, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(child: _words(caption)),
+                  const SizedBox(width: 8),
+                  _actions(comments),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(left: 0, right: 0, bottom: 0, child: _Progress(clip: widget.clip)),
+      ],
+    );
+  }
+
+  Widget _words(String caption) => FutureBuilder(
+        future: authorId.isEmpty ? null : People.instance.load(authorId),
+        builder: (context, snapshot) {
+          final author = snapshot.data;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: authorId.isEmpty ? null : () => openProfile(context, authorId),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          UserAvatar(name: author?.name ?? '', imageUrl: author?.imageUrl),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              author?.name ?? '',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                shadows: _shadow,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  FollowButton(uid: authorId, compact: true),
+                ],
+              ),
+              if (caption.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.35),
+                  child: SingleChildScrollView(
+                    child: DefaultTextStyle.merge(
+                      style: const TextStyle(color: Colors.white, shadows: _shadow),
+                      child: Caption(author: '', text: caption),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      );
+
+  Widget _actions(int comments) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _Action(
+            icon: isLiked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+            color: isLiked ? Theme.of(context).colorScheme.tertiary : Colors.white,
+            tooltip: isLiked ? 'Unlike' : 'Like',
+            count: likeCount,
+            onPressed: toggleLike,
+          ),
+          _Action(
+            icon: CupertinoIcons.chat_bubble,
+            tooltip: 'Comments',
+            count: comments,
+            onPressed: openComments,
+          ),
+          ListenableBuilder(
+            listenable: PostList.saved,
+            builder: (context, _) {
+              final saved = PostList.saved.contains(postId);
+              return _Action(
+                icon: saved ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark,
+                color: saved ? Theme.of(context).colorScheme.primary : Colors.white,
+                tooltip: saved ? 'Remove from saved' : 'Save',
+                onPressed: () => changeList(
+                  () => PostList.saved.toggle(postId),
+                  signIn: 'Sign in to save posts.',
+                ),
+              );
+            },
+          ),
+          Builder(
+            builder: (button) => _Action(
+              icon: CupertinoIcons.paperplane,
+              tooltip: 'Share',
+              onPressed: sharing ? null : () => share(button),
+            ),
+          ),
+          _Action(
+            icon: CupertinoIcons.ellipsis,
+            tooltip: 'More options',
+            onPressed: openPostMenu,
+          ),
+        ],
+      );
+}
+
+class _Action extends StatelessWidget {
+  const _Action({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.count = 0,
+    this.color = Colors.white,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final int count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Column(
+          children: [
+            IconButton(
+              tooltip: tooltip,
+              onPressed: onPressed,
+              icon: Icon(icon, size: 29, color: color, shadows: _shadow),
+            ),
+            if (count > 0)
+              Text(
+                '$count',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  shadows: _shadow,
+                ),
+              ),
+          ],
+        ),
+      );
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress({required this.clip});
+
+  final ClipController clip;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: ListenableBuilder(
+          listenable: clip,
+          builder: (context, _) {
+            final length = clip.length.inMilliseconds;
+            return LinearProgressIndicator(
+              minHeight: 2,
+              value: length == 0 ? 0 : (clip.position.inMilliseconds / length).clamp(0, 1),
+              color: Colors.white,
+              backgroundColor: const Color(0x40FFFFFF),
+            );
+          },
+        ),
+      );
+}

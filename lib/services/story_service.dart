@@ -64,7 +64,7 @@ class StoryService {
     required Uint8List bytes,
     required String caption,
   }) async {
-    final url = await MediaUploadService().upload(uid: uid, fileName: fileName, bytes: bytes);
+    final url = await MediaUploadService().uploadPhoto(uid: uid, fileName: fileName, bytes: bytes);
     try {
       await _posts.add({
         'type': 'story',

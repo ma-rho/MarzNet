@@ -146,6 +146,7 @@ void main() {
           maxPrice: max,
         ));
     expect(show(DiscoverCategory.photos), ['photo']);
+    expect(show(DiscoverCategory.videos), isEmpty);
     expect(show(DiscoverCategory.music), ['song']);
     expect(show(DiscoverCategory.products), ['watch', 'bag']);
     expect(show(DiscoverCategory.products, sort: ProductSort.cheapest), ['bag', 'watch']);

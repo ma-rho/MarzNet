@@ -26,6 +26,11 @@ test('other folders, other types and large files are refused', async () => {
   await assertFails(put('ann', 'user_uploads/ann/a.svg', 'image/svg+xml'));
   await assertFails(put('ann', 'user_uploads/ann/a.jpg', 'image/jpeg', 10 * 1024 * 1024));
 });
+test('videos may be up to 50 MB', async () => {
+  await assertSucceeds(put('ann', 'user_uploads/ann/a.mp4', 'video/mp4', 6 * 1024 * 1024));
+  await assertSucceeds(put('ann', 'user_uploads/ann/a.m4a', 'audio/mp4'));
+  await assertFails(put('ann', 'user_uploads/ann/b.mp4', 'video/mp4', 50 * 1024 * 1024));
+});
 test('nobody can list files', async () => {
   await assertFails(listAll(ref(env.authenticatedContext('eve').storage(), 'user_uploads')));
 });

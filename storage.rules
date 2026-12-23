@@ -14,10 +14,10 @@ service firebase.storage {
         return
           (request.resource.contentType.matches('image/(jpeg|png|webp|gif|heic|heif)') &&
            request.resource.size < 10 * 1024 * 1024) ||
-          (request.resource.contentType.matches('audio/(mpeg|wav|x-wav)') &&
+          (request.resource.contentType.matches('audio/(mpeg|mp4|wav|x-wav)') &&
            request.resource.size < 20 * 1024 * 1024) ||
           (request.resource.contentType.matches('video/(mp4|quicktime)') &&
-           request.resource.size < 5 * 1024 * 1024);
+           request.resource.size < 50 * 1024 * 1024);
       }
       allow create, update: if request.auth != null && request.auth.uid == userId && validMedia();
       allow delete: if request.auth != null && request.auth.uid == userId;

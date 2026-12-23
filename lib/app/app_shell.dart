@@ -64,7 +64,11 @@ class _AppShellState extends State<AppShell> {
       child: Scaffold(
         body: IndexedStack(
           index: _index,
-          children: [for (var i = 0; i < widget.pages.length; i++) _page(i)],
+          children: [
+            for (var i = 0; i < widget.pages.length; i++)
+              // Tells video and music in the other tabs to stop.
+              TickerMode(enabled: i == _index, child: _page(i)),
+          ],
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,

@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:myapp/services/post_media.dart';
 
 /// What a post costs, or null when it is not for sale.
 class Price {
@@ -30,6 +31,6 @@ class Price {
 
 /// The picture that stands for a post of any type, if it has one.
 String? postImageUrl(Map<String, dynamic> post) {
-  final url = post['type'] == 'product' ? post['productImageUrl'] : post['mediaUrl'];
-  return url is String && url.isNotEmpty ? url : null;
+  final media = PostMedia.of(post).firstOrNull;
+  return media == null ? null : (media.isVideo ? media.poster : media.url);
 }

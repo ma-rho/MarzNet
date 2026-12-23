@@ -85,11 +85,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
     try {
       String newProfilePicUrl = _profilePicUrl ?? '';
       if (_profileImageFile != null && _profileImageBytes != null) {
-        newProfilePicUrl = await MediaUploadService().upload(
+        newProfilePicUrl = await MediaUploadService().uploadPhoto(
           uid: user.uid,
           fileName: _profileImageFile!.name,
           bytes: _profileImageBytes!,
-          photoSize: PhotoSize.profile,
+          size: PhotoSize.profile,
         );
       }
 

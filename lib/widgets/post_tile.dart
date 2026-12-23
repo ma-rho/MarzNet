@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/shop_bar.dart';
 
@@ -14,7 +15,13 @@ class PostTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final url = postImageUrl(post.data);
+    final url = PostMedia.thumbOf(post.data);
+    final media = PostMedia.of(post.data);
+    final mark = post.isVideo
+        ? Icons.play_arrow_rounded
+        : media.length > 1
+            ? Icons.collections_outlined
+            : null;
     final price = Price.of(post.data);
     final title = [post.data['productName'], post.data['title'], post.data['caption']]
         .whereType<String>()
@@ -62,6 +69,17 @@ class PostTile extends StatelessWidget {
                     ),
             ),
             if (price != null) Positioned(left: 6, bottom: 6, child: PriceTag(price)),
+            if (mark != null)
+              Positioned(
+                right: 6,
+                top: 6,
+                child: Icon(
+                  mark,
+                  size: post.isVideo ? 26 : 18,
+                  color: Colors.white,
+                  shadows: const [Shadow(blurRadius: 6, color: Color(0x99000000))],
+                ),
+              ),
           ],
         ),
       ),

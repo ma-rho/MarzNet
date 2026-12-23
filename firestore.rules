@@ -159,7 +159,10 @@ service cloud.firestore {
       allow read: if true;
       allow create: if signedIn() &&
         request.resource.data.authorId == request.auth.uid &&
-        request.resource.data.type in ['main_post', 'story', 'music', 'product'] &&
+        request.resource.data.type in ['main_post', 'story', 'music', 'product', 'video'] &&
+        // Up to 10 photos, or one video, with their sizes and small copies.
+        request.resource.data.get('media', []) is list &&
+        request.resource.data.get('media', []).size() <= 10 &&
         request.resource.data.timestamp == request.time &&
         request.resource.data.likes == [] &&
         request.resource.data.commentCount == 0 &&
@@ -167,7 +170,7 @@ service cloud.firestore {
         shortText(request.resource.data.get('description', ''), 5000) &&
         request.resource.data.keys().hasOnly([
           'type', 'authorId', 'timestamp', 'likes', 'commentCount', 'caption',
-          'mediaUrl', 'musicUrl', 'title', 'artist',
+          'media', 'mediaUrl', 'musicUrl', 'title', 'artist',
           'productImageUrl', 'productName', 'description', 'price', 'currency'
         ]);
       allow update: if signedIn() && (togglesOwnLike() || countsOwnComment());

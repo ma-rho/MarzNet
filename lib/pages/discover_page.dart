@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/pages/post_detail_page.dart';
+import 'package:myapp/pages/video_feed_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/price.dart';
@@ -15,6 +16,7 @@ import 'package:myapp/widgets/post_tile.dart';
 enum DiscoverCategory {
   all('All'),
   creators('Creators'),
+  videos('Videos'),
   photos('Photos'),
   music('Music'),
   products('Products');
@@ -26,9 +28,19 @@ enum DiscoverCategory {
   bool includes(FeedPost post) => switch (this) {
         all => true,
         creators => false,
+        videos => post.isVideo,
         photos => post.isPhoto,
         music => post.isMusic,
         products => post.isForSale,
+      };
+
+  /// Only this kind of post is asked for, so rare kinds load as fast as any.
+  List<PostSource> get sources => switch (this) {
+        all || creators => everyone(),
+        videos => ofType('video'),
+        photos => ofType('main_post'),
+        music => ofType('music'),
+        products => ofType('product'),
       };
 }
 
@@ -90,9 +102,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
   static const _searchDepth = 200;
 
   final _search = TextEditingController();
-  late final _feed = FeedController(
-    () async => MergedPager(everyone(), pageSize: 30, keep: (post) => !post.isStory),
-  )..loadMore();
+  // One feed for each kind, started when it is first opened.
+  final Map<DiscoverCategory, FeedController> _feeds = {};
   Timer? _typing;
   String _query = '';
   Map<String, Person> _people = const {};
@@ -101,18 +112,37 @@ class _DiscoverPageState extends State<DiscoverPage> {
   ProductSort _sort = ProductSort.newest;
   double? _maxPrice;
 
+  FeedController get _feed {
+    // Creators are found among everyone's posts, so they share that feed.
+    final kind = _category == DiscoverCategory.creators ? DiscoverCategory.all : _category;
+    return _feeds.putIfAbsent(
+      kind,
+      () => FeedController(
+        () async => MergedPager(kind.sources, pageSize: 30, keep: (post) => !post.isStory),
+      )..loadMore(),
+    );
+  }
+
+  void _refreshAll() {
+    for (final feed in _feeds.values) {
+      feed.refresh();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    postAdded.addListener(_feed.refresh);
+    postAdded.addListener(_refreshAll);
   }
 
   @override
   void dispose() {
-    postAdded.removeListener(_feed.refresh);
+    postAdded.removeListener(_refreshAll);
     _typing?.cancel();
     _search.dispose();
-    _feed.dispose();
+    for (final feed in _feeds.values) {
+      feed.dispose();
+    }
     super.dispose();
   }
 
@@ -160,8 +190,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
   void _choose(DiscoverCategory category) {
     HapticFeedback.selectionClick();
     setState(() => _category = category);
-    // A kind of post may be rare, so look further back for it.
-    if (category != DiscoverCategory.all) _feed.loadUpTo(_searchDepth);
+    if (_query.isNotEmpty || _sort != ProductSort.newest) _feed.loadUpTo(_searchDepth);
   }
 
   Future<void> _filterProducts() async {
@@ -176,6 +205,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
       _sort = chosen.$1;
       _maxPrice = chosen.$2;
     });
+    // Sorting by price only makes sense over many items.
+    if (_sort != ProductSort.newest) unawaited(_feed.loadUpTo(_searchDepth));
   }
 
   @override
@@ -281,7 +312,9 @@ class _DiscoverPageState extends State<DiscoverPage> {
             itemBuilder: (context, index) => PostTile(
               key: ValueKey(posts[index].id),
               post: posts[index],
-              onTap: () => openPost(context, posts[index]),
+              onTap: () => posts[index].isVideo
+                  ? openVideos(context, posts[index])
+                  : openPost(context, posts[index]),
             ),
           ),
           if (!onlyPeople) SliverToBoxAdapter(child: FeedEnd(feed: _feed)),

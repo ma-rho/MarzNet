@@ -4,6 +4,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/photos.dart';
+import 'package:myapp/services/post_media.dart';
 
 /// Stands in for the phone's own compressor and records what it is asked.
 class _Compressor extends FlutterImageCompressPlatform {
@@ -72,6 +73,6 @@ void main() {
     for (final name in ['a.jpg', 'a.webp', 'a.gif', 'a.mp3', 'a.wav']) {
       expect(MediaUploadService.contentTypeFor(name), isNotNull, reason: name);
     }
-    expect(postFiles({'mediaUrl': 'a', 'productImageUrl': 'b'}).whereType<String>(), ['a', 'b']);
+    expect(PostMedia.filesOf({'mediaUrl': 'a', 'productImageUrl': 'b'}), {'a', 'b'});
   });
 }

@@ -40,9 +40,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>MarzNet uses the camera when you take a photo for a post, listing or your profile.</string>
+	<string>MarzNet uses the camera when you take a photo or video for a post, story, listing or your profile.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MarzNet records sound when you film a video to share.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>MarzNet opens your photos so you can choose one to share.</string>
+	<string>MarzNet opens your photos and videos so you can choose what to share.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

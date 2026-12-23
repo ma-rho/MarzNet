@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
@@ -12,7 +13,10 @@ enum PhotoSize {
   post(1440),
 
   /// Profile pictures are only ever shown small.
-  profile(640);
+  profile(640),
+
+  /// The small copy that grids use.
+  thumb(400);
 
   const PhotoSize(this.shortSide);
 
@@ -49,7 +53,8 @@ Future<PreparedPhoto> preparePhoto(
       bytes,
       minWidth: size.shortSide,
       minHeight: size.shortSide,
-      quality: photoQuality,
+      // A thumbnail is too small for the difference to show.
+      quality: size == PhotoSize.thumb ? 80 : photoQuality,
       format: format,
     );
     if (small.isEmpty) throw const PhotoException();
@@ -66,6 +71,21 @@ Future<PreparedPhoto> preparePhoto(
 /// High enough that people should not see a difference on a phone.
 const photoQuality = 88;
 
+/// How large [bytes] is as a picture, without decoding all of it.
+Future<({int width, int height})?> photoShape(Uint8List bytes) async {
+  try {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final picture = await ui.ImageDescriptor.encoded(buffer);
+    final shape = (width: picture.width, height: picture.height);
+    picture.dispose();
+    buffer.dispose();
+    return shape;
+  } catch (e) {
+    debugPrint('Could not measure a photo: $e');
+    return null;
+  }
+}
+
 /// Turned on by main(). Tests have no phone storage to keep pictures in.
 bool keepPhotosOnPhone = false;
 
@@ -75,7 +95,9 @@ bool keepPhotosOnPhone = false;
 /// [width] is how many pixels wide it is shown, to save memory.
 ImageProvider networkPhoto(String url, {int? width}) {
   final ImageProvider photo =
-      keepPhotosOnPhone && !kIsWeb ? CachedNetworkImageProvider(url) : NetworkImage(url);
+      keepPhotosOnPhone && !kIsWeb ? CachedNetworkImageProvider(url)
+          // Browsers may only allow a photo as a plain image element.
+          : NetworkImage(url, webHtmlElementStrategy: WebHtmlElementStrategy.fallback);
   return width == null
       ? photo
       : ResizeImage(photo, width: width, policy: ResizeImagePolicy.fit);
