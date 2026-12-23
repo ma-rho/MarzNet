@@ -3,10 +3,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/pages/conversations_page.dart';
-import 'package:myapp/pages/home_page.dart';
-import 'package:myapp/pages/profile_page.dart';
-import 'package:myapp/pages/search_page.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -23,7 +19,6 @@ class _PostPageState extends State<PostPage> {
   XFile? _imageFile;
   PlatformFile? _musicFile;
   bool _isPosting = false;
-  int _selectedIndex = 2;
 
   final TextEditingController _captionController = TextEditingController();
   final TextEditingController _musicTitleController = TextEditingController();
@@ -32,49 +27,6 @@ class _PostPageState extends State<PostPage> {
   final TextEditingController _productDescriptionController = TextEditingController();
   final TextEditingController _productPriceController = TextEditingController();
   String _selectedCurrency = 'USD';
-
-  void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
-
-    switch (index) {
-      case 0:
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const HomePage()),
-        );
-        break;
-      case 1:
-      Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const SearchPage()),
-        );
-        break;
-      case 2:
-        break;
-      case 3:
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const ConversationsPage()),
-        );
-        break;
-      case 4:
-        final currentUser = FirebaseAuth.instance.currentUser;
-        if (currentUser != null) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => ProfilePage()),
-          );
-        } else {
-          // Handle case where user is not logged in.
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('You must be logged in to view your profile.')),
-          );
-        }
-        break;
-    }
-  }
 
   void _showImageSourceSheet() {
     showModalBottomSheet(
@@ -461,21 +413,6 @@ class _PostPageState extends State<PostPage> {
           ],
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        selectedItemColor: Colors.teal,
-        unselectedItemColor: Colors.grey,
-        showSelectedLabels: false,
-        showUnselectedLabels: false,
-        onTap: _onItemTapped,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
-          BottomNavigationBarItem(icon: Icon(Icons.search), label: "Search"),
-          BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Post"),
-          BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: "Inbox"),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
-        ],
-      ),
     );
   }
 
@@ -487,7 +424,9 @@ class _PostPageState extends State<PostPage> {
         });
       },
       style: ElevatedButton.styleFrom(
-        backgroundColor: _selectedPostType == postType ? Colors.blue : Colors.grey,
+        backgroundColor: _selectedPostType == postType ? null : Colors.grey.shade200,
+        foregroundColor: _selectedPostType == postType ? null : Colors.black87,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
       ),
       child: Text(postType, textAlign: TextAlign.center),
     );

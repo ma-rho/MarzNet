@@ -35,4 +35,5 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
       - run: flutter build apk --debug

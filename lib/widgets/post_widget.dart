@@ -95,6 +95,12 @@ class _PostWidgetState extends State<PostWidget> {
   
   // New method to show the comment modal
   void _showCommentsModal() {
+    if (_currentUserId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in to read and add comments.')),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true, // Allows the bottom sheet to take full height
@@ -102,7 +108,7 @@ class _PostWidgetState extends State<PostWidget> {
         return CommentSection(
           postId: widget.postId,
           postAuthorId: widget.post['authorId'],
-          currentUserId: _currentUserId!,
+          currentUserId: _currentUserId,
         );
       },
     );
@@ -112,8 +118,9 @@ class _PostWidgetState extends State<PostWidget> {
     if (_currentUserId == widget.post['authorId']) {
       Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => ProfilePage()),
+            MaterialPageRoute(builder: (context) => const ProfilePage()),
           );
+      return;
     }
     // Navigate to the user's profile page, passing the authorId as the userId
     Navigator.of(context).push(

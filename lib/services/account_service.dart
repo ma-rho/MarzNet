@@ -32,6 +32,19 @@ class AccountService {
     return null;
   }
 
+  static String? validateName(String? value) {
+    final name = (value ?? '').trim();
+    if (name.isEmpty) return 'Please enter your name.';
+    if (name.length > 80) return 'Name must be 80 characters or fewer.';
+    return null;
+  }
+
+  static String? validateAge(String? value) {
+    final age = int.tryParse((value ?? '').trim());
+    if (age == null || age < 1 || age > 120) return 'Please enter your age.';
+    return null;
+  }
+
   DocumentReference<Map<String, dynamic>> _user(String uid) =>
       _firestore.collection('users').doc(uid);
 

@@ -74,7 +74,6 @@ class _ChatPageState extends State<ChatPage> {
             return const Text('Chat');
           },
         ),
-        backgroundColor: Colors.teal,
       ),
       body: Column(
         children: [

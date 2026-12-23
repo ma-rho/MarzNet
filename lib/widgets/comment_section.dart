@@ -98,16 +98,12 @@ class _CommentSectionState extends State<CommentSection> {
                       future: FirebaseFirestore.instance.collection('users').doc(commentData['authorId']).get(),
                       builder: (context, userSnapshot) {
                         // Safely get username and profile picture, with fallbacks
-                        final username = userSnapshot.data?.get('username') ?? 'User';
-                        final profilePicUrl;
-                        if (userSnapshot.data?.get('profilePicUrl') != null) {
-                          profilePicUrl = userSnapshot.data?.get('profilePicUrl');
-                        } else {
-                          profilePicUrl = '';
-                        }
-                        
+                        final author = userSnapshot.data?.data() as Map<String, dynamic>?;
+                        final username = author?['username'] as String? ?? 'User';
+                        final profilePicUrl = author?['profilePicUrl'] as String? ?? '';
+
                         Widget avatar;
-                        if (profilePicUrl != null && profilePicUrl.isNotEmpty) {
+                        if (profilePicUrl.isNotEmpty) {
                           avatar = CircleAvatar(
                             backgroundImage: NetworkImage(profilePicUrl),
                           );
