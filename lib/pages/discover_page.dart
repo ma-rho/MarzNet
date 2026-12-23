@@ -172,7 +172,10 @@ class _DiscoverPageState extends State<DiscoverPage> {
       builder: (_) => ProductFilters(sort: _sort, maxPrice: _maxPrice),
     );
     if (chosen == null || !mounted) return;
-    setState(() => (_sort, _maxPrice) = chosen);
+    setState(() {
+      _sort = chosen.$1;
+      _maxPrice = chosen.$2;
+    });
   }
 
   @override
