@@ -20,7 +20,8 @@
           "projectId": "marznet-test",
           "configurations": {
             "android": "1:598672506542:android:55a4c611ea91bb562f373f",
-            "web": "1:598672506542:web:f49327d08d67e4dc2f373f"
+            "web": "1:598672506542:web:f49327d08d67e4dc2f373f",
+            "ios": "1:598672506542:ios:4e9bcc33671c18572f373f"
           }
         }
       }

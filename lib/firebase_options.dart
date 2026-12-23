@@ -23,10 +23,7 @@ class DefaultFirebaseOptions {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for ios - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return ios;
       case TargetPlatform.macOS:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for macos - '
@@ -64,5 +61,15 @@ class DefaultFirebaseOptions {
     messagingSenderId: '598672506542',
     projectId: 'marznet-test',
     storageBucket: 'marznet-test.firebasestorage.app',
+  );
+
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: 'AIzaSyDoIWMIyCwyyF4aS4U4rqJ286WQ7ZlpWJI',
+    appId: '1:598672506542:ios:4e9bcc33671c18572f373f',
+    messagingSenderId: '598672506542',
+    projectId: 'marznet-test',
+    storageBucket: 'marznet-test.firebasestorage.app',
+    iosClientId: '598672506542-di7usvn8bfgcge2ovh8qfhvr5lv0hijk.apps.googleusercontent.com',
+    iosBundleId: 'com.marzz.marketplace',
   );
 }

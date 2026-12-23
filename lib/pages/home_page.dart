@@ -1,11 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/pages/conversations_page.dart';
-import 'package:myapp/pages/profile_page.dart';
-import 'package:myapp/pages/search_page.dart';
 import 'package:myapp/widgets/post_widget.dart';
-import 'package:myapp/pages/post_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -15,74 +10,15 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  int _selectedIndex = 0;
-
-  void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
-    
-    switch (index) {
-      case 0:
-        // Already on the Home page, no navigation needed.
-        break;
-      case 1:
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const SearchPage()),
-        );
-        break;
-      case 2:
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const PostPage()),
-        );
-        break;
-      case 3:
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const ConversationsPage()),
-        );
-        break;
-      case 4:
-        final currentUser = FirebaseAuth.instance.currentUser;
-        if (currentUser != null) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => ProfilePage()),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('You must be logged in to view your profile.')),
-          );
-        }
-        break;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('mPlace'),
-        backgroundColor: Colors.white,
-        elevation: 1,
-        titleTextStyle: const TextStyle(color: Colors.black, fontSize: 24, fontWeight: FontWeight.bold),
+        title: const Text('MarzNet'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.shopping_cart_checkout, color: Colors.black87),
-            onPressed: () {},
-          ),
           IconButton(
             icon: const Icon(Icons.notifications_none, color: Colors.black87),
             onPressed: () {},
-          ),
-          IconButton(
-            icon: const Icon(Icons.message_outlined, color: Colors.black87),
-            onPressed: () {
-              Navigator.push(
-              context,MaterialPageRoute(builder: (context) => const ConversationsPage()),
-            );},
           ),
         ],
       ),
@@ -180,21 +116,6 @@ class _HomePageState extends State<HomePage> {
             },
           );
         },
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        selectedItemColor: Colors.teal,
-        unselectedItemColor: Colors.grey,
-        showSelectedLabels: false,
-        showUnselectedLabels: false,
-        onTap: _onItemTapped,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
-          BottomNavigationBarItem(icon: Icon(Icons.search), label: "Search"),
-          BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Post"),
-          BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: "Inbox"),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
-        ],
       ),
     );
   }

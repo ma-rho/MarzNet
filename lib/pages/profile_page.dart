@@ -2,12 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/pages/conversations_page.dart';
-import 'package:myapp/pages/login_page.dart';
+import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/widgets/post_grid.dart';
-import 'package:myapp/pages/home_page.dart';
-import 'package:myapp/pages/post_page.dart';
-import 'package:myapp/pages/search_page.dart';
 import 'package:myapp/pages/follow_listings_page.dart';
 import 'package:myapp/pages/edit_profile_page.dart'; // Import the new edit profile page
 
@@ -20,7 +16,6 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  int _selectedIndex = 4;
   late final String currentUserId;
 
   @override
@@ -31,37 +26,6 @@ class _ProfilePageState extends State<ProfilePage> {
       currentUserId = currentUser.uid;
     } else {
       currentUserId = '';
-    }
-  }
-
-  void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
-    switch (index) {
-      case 0:
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const HomePage()),
-        );
-        break;
-      case 1:
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const SearchPage()),
-        );
-        break;
-      case 2:
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const PostPage()),
-        );
-        break;
-      case 3:
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const ConversationsPage()),
-        );
-        break;
-      case 4:
-        break;
     }
   }
 
@@ -81,13 +45,9 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 20),
               ElevatedButton(
                 onPressed: () async {
-                  await FirebaseAuth.instance.signOut();
-                  if (mounted) {
-                    Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(builder: (context) => const LoginPage()),
-                      (Route<dynamic> route) => false,
-                    );
-                  }
+                  // Close this page's menus first; AuthGate then shows sign-in.
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                  await AuthService().signOut();
                 },
                 child: const Text('Sign Out'),
               ),
@@ -112,7 +72,6 @@ class _ProfilePageState extends State<ProfilePage> {
       key: _scaffoldKey,
       appBar: AppBar(
         title: const Text('Profile'),
-        automaticallyImplyLeading: false,
         actions: [
           IconButton(
             icon: const Icon(Icons.menu),
@@ -282,21 +241,6 @@ class _ProfilePageState extends State<ProfilePage> {
             PostGrid(userId: currentUserId),
           ],
         ),
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        selectedItemColor: Colors.teal,
-        unselectedItemColor: Colors.grey,
-        showSelectedLabels: false,
-        showUnselectedLabels: false,
-        onTap: _onItemTapped,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
-          BottomNavigationBarItem(icon: Icon(Icons.search), label: "Search"),
-          BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Post"),
-          BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: "Inbox"),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
-        ],
       ),
     );
   }

@@ -188,7 +188,6 @@ class _UserProfilePageState extends State<UserProfilePage> {
                                   child: ElevatedButton(
                                     onPressed: _navigateToChat,
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.teal,
                                       foregroundColor: Colors.white,
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(10),

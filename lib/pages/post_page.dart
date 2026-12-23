@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/pages/conversations_page.dart';
-import 'package:myapp/pages/home_page.dart';
-import 'package:myapp/pages/profile_page.dart';
-import 'package:myapp/pages/search_page.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -21,9 +17,9 @@ class _PostPageState extends State<PostPage> {
   String _selectedPostType = 'Main Post';
   final ImagePicker _picker = ImagePicker();
   XFile? _imageFile;
+  Uint8List? _imageBytes;
   PlatformFile? _musicFile;
   bool _isPosting = false;
-  int _selectedIndex = 2;
 
   final TextEditingController _captionController = TextEditingController();
   final TextEditingController _musicTitleController = TextEditingController();
@@ -32,49 +28,6 @@ class _PostPageState extends State<PostPage> {
   final TextEditingController _productDescriptionController = TextEditingController();
   final TextEditingController _productPriceController = TextEditingController();
   String _selectedCurrency = 'USD';
-
-  void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
-
-    switch (index) {
-      case 0:
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const HomePage()),
-        );
-        break;
-      case 1:
-      Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const SearchPage()),
-        );
-        break;
-      case 2:
-        break;
-      case 3:
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const ConversationsPage()),
-        );
-        break;
-      case 4:
-        final currentUser = FirebaseAuth.instance.currentUser;
-        if (currentUser != null) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => ProfilePage()),
-          );
-        } else {
-          // Handle case where user is not logged in.
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('You must be logged in to view your profile.')),
-          );
-        }
-        break;
-    }
-  }
 
   void _showImageSourceSheet() {
     showModalBottomSheet(
@@ -110,8 +63,11 @@ class _PostPageState extends State<PostPage> {
   void _pickImage(ImageSource source) async {
     final XFile? image = await _picker.pickImage(source: source);
     if (image != null) {
+      final bytes = await image.readAsBytes();
+      if (!mounted) return;
       setState(() {
         _imageFile = image;
+        _imageBytes = bytes;
       });
     }
   }
@@ -121,6 +77,7 @@ class _PostPageState extends State<PostPage> {
       // allowedExtensions is only valid with FileType.custom.
       type: FileType.custom,
       allowedExtensions: ['mp3', 'wav'],
+      withData: true,
     );
     if (result != null) {
       setState(() {
@@ -144,8 +101,10 @@ class _PostPageState extends State<PostPage> {
     Map<String, dynamic> postData = {};
 
     try {
-      final filePath = _selectedPostType == 'Music' ? _musicFile?.path : _imageFile?.path;
-      if (filePath == null) {
+      final isMusic = _selectedPostType == 'Music';
+      final fileName = isMusic ? _musicFile?.name : _imageFile?.name;
+      final bytes = isMusic ? _musicFile?.bytes : _imageBytes;
+      if (fileName == null || bytes == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Please choose a file first.')),
         );
@@ -154,7 +113,8 @@ class _PostPageState extends State<PostPage> {
 
       final mediaUrl = await MediaUploadService().upload(
         uid: FirebaseAuth.instance.currentUser!.uid,
-        filePath: filePath,
+        fileName: fileName,
+        bytes: bytes,
       );
 
       switch (_selectedPostType) {
@@ -235,6 +195,7 @@ class _PostPageState extends State<PostPage> {
     _productPriceController.clear();
     setState(() {
       _imageFile = null;
+      _imageBytes = null;
       _musicFile = null;
       _selectedPostType = 'Main Post';
     });
@@ -264,9 +225,9 @@ class _PostPageState extends State<PostPage> {
           child: Container(
             height: 200,
             color: Colors.grey[300],
-            child: _imageFile == null
+            child: _imageBytes == null
                 ? const Center(child: Text('Tap to select image/video'))
-                : Image.file(File(_imageFile!.path), fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover),
           ),
         ),
         const SizedBox(height: 16),
@@ -291,9 +252,9 @@ class _PostPageState extends State<PostPage> {
           child: Container(
             height: 200,
             color: Colors.grey[300],
-            child: _imageFile == null
+            child: _imageBytes == null
                 ? const Center(child: Text('Tap to select image/video'))
-                : Image.file(File(_imageFile!.path), fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover),
           ),
         ),
         const SizedBox(height: 16),
@@ -359,9 +320,9 @@ class _PostPageState extends State<PostPage> {
           child: Container(
             height: 200,
             color: Colors.grey[300],
-            child: _imageFile == null
+            child: _imageBytes == null
                 ? const Center(child: Text('Tap to select product image'))
-                : Image.file(File(_imageFile!.path), fit: BoxFit.cover),
+                : Image.memory(_imageBytes!, fit: BoxFit.cover),
           ),
         ),
         const SizedBox(height: 16),
@@ -461,21 +422,6 @@ class _PostPageState extends State<PostPage> {
           ],
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        selectedItemColor: Colors.teal,
-        unselectedItemColor: Colors.grey,
-        showSelectedLabels: false,
-        showUnselectedLabels: false,
-        onTap: _onItemTapped,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
-          BottomNavigationBarItem(icon: Icon(Icons.search), label: "Search"),
-          BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Post"),
-          BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: "Inbox"),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
-        ],
-      ),
     );
   }
 
@@ -487,7 +433,9 @@ class _PostPageState extends State<PostPage> {
         });
       },
       style: ElevatedButton.styleFrom(
-        backgroundColor: _selectedPostType == postType ? Colors.blue : Colors.grey,
+        backgroundColor: _selectedPostType == postType ? null : Colors.grey.shade200,
+        foregroundColor: _selectedPostType == postType ? null : Colors.black87,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
       ),
       child: Text(postType, textAlign: TextAlign.center),
     );

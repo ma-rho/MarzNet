@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:path/path.dart' as path;
@@ -28,16 +28,22 @@ class MediaUploadService {
       _contentTypes[path.extension(filePath).replaceFirst('.', '').toLowerCase()];
 
   /// Uploads the file and returns its download URL.
-  Future<String> upload({required String uid, required String filePath}) async {
-    final contentType = contentTypeFor(filePath);
+  ///
+  /// Takes bytes, not a path, because browsers do not give apps file paths.
+  Future<String> upload({
+    required String uid,
+    required String fileName,
+    required Uint8List bytes,
+  }) async {
+    final contentType = contentTypeFor(fileName);
     if (contentType == null) {
       throw UnsupportedError('This file type is not supported.');
     }
-    final extension = path.extension(filePath).toLowerCase();
+    final extension = path.extension(fileName).toLowerCase();
     final ref =
         _storage.ref().child('user_uploads/$uid/${const Uuid().v4()}$extension');
-    final snapshot = await ref.putFile(
-      File(filePath),
+    final snapshot = await ref.putData(
+      bytes,
       SettableMetadata(contentType: contentType),
     );
     return snapshot.ref.getDownloadURL();

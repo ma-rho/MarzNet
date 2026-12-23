@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:google_sign_in/google_sign_in.dart';
-import 'package:myapp/pages/home_page.dart';
+import 'package:myapp/app/session.dart';
+import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/account_service.dart';
+import 'package:myapp/services/auth_service.dart';
 import '../widgets/main_logo_widget.dart';
 
 class LoginPage extends StatefulWidget {
@@ -20,16 +21,15 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   final _emailCreateController = TextEditingController();
   final _passwordCreateController = TextEditingController();
   final _nameCreateController = TextEditingController();
-  final _ageCreateController = TextEditingController();
   final _usernameCreateController = TextEditingController();
   String _errorMessage = '';
-  GoogleSignInAccount? _user;
+  String _infoMessage = '';
+  bool _busy = false;
 
   @override
   void initState() {
     super.initState();
     _tabBarController = TabController(length: 2, vsync: this);
-    _initializeGoogleSignIn();
   }
 
   @override
@@ -40,166 +40,82 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     _emailCreateController.dispose();
     _passwordCreateController.dispose();
     _nameCreateController.dispose();
-    _ageCreateController.dispose();
     _usernameCreateController.dispose();
     super.dispose();
   }
 
-  Future<void> _handleSignIn() async {
+  /// Runs one sign-in action at a time and shows what went wrong, if anything.
+  /// AuthGate opens the app afterwards, so nothing here navigates.
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _errorMessage = '';
+      _infoMessage = '';
+    });
+    String error = '';
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailLoginController.text.trim(),
-        password: _passwordLoginController.text.trim(),
-      );
-      if (mounted) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (context) => const HomePage()),
-          (Route<dynamic> route) => false,
-        );
-      }
+      await action();
+    } on UsernameTakenException {
+      error = 'This username is already taken. Please choose another one.';
     } on FirebaseAuthException catch (e) {
-      setState(() {
-        _errorMessage = e.message ?? 'An unknown error occurred.';
-      });
+      error = e.message ?? 'Something went wrong. Please try again.';
+    } catch (e) {
+      debugPrint('Sign-in failed: $e');
+      error = 'Something went wrong. Please try again.';
     }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _errorMessage = error;
+    });
   }
+
+  Future<void> _handleSignIn() => _run(
+        () => AuthService().signIn(
+          _emailLoginController.text.trim(),
+          _passwordLoginController.text,
+        ),
+      );
+
+  Future<void> _handleGoogleSignIn() => _run(() => AuthService().signInWithGoogle());
 
   Future<void> _handleCreateAccount() async {
+    final name = _nameCreateController.text.trim();
     final username = _usernameCreateController.text.trim();
-    final usernameError = AccountService.validateUsername(username);
-    if (usernameError != null) {
-      setState(() { _errorMessage = usernameError; });
+    final problem = AccountService.validateName(name) ??
+        AccountService.validateUsername(username);
+    if (problem != null) {
+      setState(() => _errorMessage = problem);
       return;
     }
-
-    final accounts = AccountService();
-    try {
-      if (await accounts.isUsernameTaken(username)) {
-        setState(() { _errorMessage = 'This username is already taken. Please choose another one.'; });
-        return;
-      }
-
-      UserCredential userCredential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+    await _run(
+      () => AuthService().signUp(
+        name: name,
+        username: username,
         email: _emailCreateController.text.trim(),
-        password: _passwordCreateController.text.trim(),
-      );
-
-      User? user = userCredential.user;
-      if (user != null) {
-        try {
-          await accounts.createAccount(
-            uid: user.uid,
-            name: _nameCreateController.text.trim(),
-            username: username,
-            age: int.tryParse(_ageCreateController.text.trim()) ?? 0,
-            email: _emailCreateController.text.trim(),
-          );
-        } catch (_) {
-          // Do not leave a sign-in behind that has no profile.
-          await user.delete();
-          rethrow;
-        }
-
-        await user.updateDisplayName(_nameCreateController.text.trim());
-
-        if (mounted) {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (context) => const HomePage()),
-            (Route<dynamic> route) => false,
-          );
-        }
-      }
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      setState(() { _errorMessage = e.message ?? 'An unknown error occurred.'; });
-    } on UsernameTakenException {
-      if (!mounted) return;
-      setState(() { _errorMessage = 'This username is already taken. Please choose another one.'; });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() { _errorMessage = 'An unexpected error occurred: $e'; });
-    }
-  }
-
-  Future<void> _initializeGoogleSignIn() async {
-    // Initialize and listen to authentication events
-    await GoogleSignIn.instance.initialize();
-    
-    GoogleSignIn.instance.authenticationEvents.listen(
-      (event) {
-        setState(() {
-          _user = switch (event) {
-            GoogleSignInAuthenticationEventSignIn() => event.user,
-            GoogleSignInAuthenticationEventSignOut() => null,
-          };
-        });
-      },
+        password: _passwordCreateController.text,
+      ),
     );
   }
-  
-  Future<void> _signIn() async {
-    try {
-      // Check if platform supports authenticate
-      if (GoogleSignIn.instance.supportsAuthenticate()) {
-        await GoogleSignIn.instance.authenticate(scopeHint: ['email']);
-      } else {
-        // Handle web platform differently
-        print('This platform requires platform-specific sign-in UI');
-      }
-    } catch (e) {
-      print('Sign-in error: $e');
+
+  Future<void> _handlePasswordReset() async {
+    final email = _emailLoginController.text.trim();
+    if (email.isEmpty) {
+      setState(() => _errorMessage = 'Enter your email above first.');
+      return;
     }
+    await _run(() async {
+      await AuthService().sendPasswordReset(email);
+      _infoMessage = 'If that email has an account, a reset link is on its way.';
+    });
   }
-
-  // Future<void> _handleGoogleSignIn() async {
-  //   try {
-  //     final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
-
-  //     if (googleUser == null) {
-  //       // The user canceled the sign-in
-  //       return;
-  //     }
-
-  //     final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
-  //     final AuthCredential credential = GoogleAuthProvider.credential(
-  //       accessToken: googleAuth.accessToken,
-  //       idToken: googleAuth.idToken,
-  //     );
-
-  //     final UserCredential userCredential = await FirebaseAuth.instance.signInWithCredential(credential);
-  //     final User? user = userCredential.user;
-
-  //     if (user != null) {
-  //       final DocumentSnapshot userDoc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
-
-  //       if (!userDoc.exists) {
-  //         await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-  //           'name': user.displayName,
-  //           'email': user.email,
-  //           'uid': user.uid,
-  //           'createdAt': FieldValue.serverTimestamp(),
-  //           'username': user.email?.split('@').first ?? user.uid.substring(0, 6),
-  //         });
-  //       }
-
-  //       if (mounted) {
-  //         Navigator.of(context).pushAndRemoveUntil(
-  //           MaterialPageRoute(builder: (context) => const HomePage()),
-  //           (Route<dynamic> route) => false,
-  //         );
-  //       }
-  //     }
-  //   } catch (e) {
-  //     setState(() {
-  //       _errorMessage = 'Google Sign-In failed. Please try again.';
-  //     });
-  //   }
-  // }
 
   @override
   Widget build(BuildContext context) {
     final theme = ThemeData(
-      primaryColor: Colors.teal,
+      primaryColor: AppColors.brand,
       hintColor: Colors.grey,
       inputDecorationTheme: InputDecorationTheme(
         border: OutlineInputBorder(
@@ -212,7 +128,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Colors.teal, width: 2),
+          borderSide: const BorderSide(color: AppColors.brand, width: 2),
         ),
         labelStyle: const TextStyle(color: Colors.grey),
       ),
@@ -237,9 +153,14 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                   mainAxisSize: MainAxisSize.max,
                   children: [
                     const Padding(
-                      padding: EdgeInsets.only(bottom: 90),
+                      padding: EdgeInsets.only(top: 20, bottom: 12),
                       child: MainLogoWidget(),
                     ),
+                    if (_infoMessage.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                        child: Text(_infoMessage, textAlign: TextAlign.center),
+                      ),
                     if (_errorMessage.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -354,18 +275,22 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 24),
             ElevatedButton(
-              onPressed: _handleSignIn,
+              onPressed: _busy ? null : _handleSignIn,
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size(double.infinity, 50),
-                backgroundColor: Colors.teal,
-                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
               child: const Text('Sign In'),
             ),
-            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _busy ? null : _handlePasswordReset,
+                child: const Text('Forgot password?'),
+              ),
+            ),
             _buildSocialLoginButtons(),
           ],
         ),
@@ -396,12 +321,6 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 16),
             TextFormField(
-              controller: _ageCreateController,
-              decoration: const InputDecoration(labelText: 'Age'),
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
               controller: _emailCreateController,
               decoration: const InputDecoration(labelText: 'Email'),
               keyboardType: TextInputType.emailAddress,
@@ -414,11 +333,9 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 24),
             ElevatedButton(
-              onPressed: _handleCreateAccount,
+              onPressed: _busy ? null : _handleCreateAccount,
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size(double.infinity, 50),
-                backgroundColor: Colors.teal,
-                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -439,42 +356,16 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
           style: TextStyle(color: Colors.grey),
         ),
         const SizedBox(height: 16),
-        ElevatedButton(
-          onPressed: _signIn,
-          style: ElevatedButton.styleFrom(
-            minimumSize: const Size(double.infinity, 50),
-            backgroundColor: Colors.red,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          child: const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.g_mobiledata),
-              SizedBox(width: 8),
-              Text('Sign in with Google'),
-            ],
-          ),
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _handleGoogleSignIn,
+          style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+          icon: const Icon(Icons.g_mobiledata),
+          label: const Text('Sign in with Google'),
         ),
-        const SizedBox(height: 16),
-        ElevatedButton(
-          onPressed: () {
-             Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (context) => const HomePage()),
-                  (Route<dynamic> route) => false,
-              );
-          },
-          style: ElevatedButton.styleFrom(
-            minimumSize: const Size(double.infinity, 50),
-            backgroundColor: Colors.grey,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          child: const Text('Continue as Guest'),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: _busy ? null : () => AppSession.instance.guest = true,
+          child: const Text('Continue as guest'),
         ),
       ],
     );

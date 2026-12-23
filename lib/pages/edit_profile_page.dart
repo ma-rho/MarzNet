@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/media_upload_service.dart';
 
@@ -20,7 +20,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
   final _formKey = GlobalKey<FormState>();
   String? _profilePicUrl;
   String _savedUsername = '';
-  File? _profileImageFile;
+  XFile? _profileImageFile;
+  Uint8List? _profileImageBytes;
   bool _isLoading = false;
 
   @override
@@ -53,8 +54,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
     final pickedFile = await picker.pickImage(source: ImageSource.gallery);
 
     if (pickedFile != null) {
+      final bytes = await pickedFile.readAsBytes();
+      if (!mounted) return;
       setState(() {
-        _profileImageFile = File(pickedFile.path);
+        _profileImageFile = pickedFile;
+        _profileImageBytes = bytes;
       });
     }
   }
@@ -78,10 +82,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
     try {
       String newProfilePicUrl = _profilePicUrl ?? '';
-      if (_profileImageFile != null) {
+      if (_profileImageFile != null && _profileImageBytes != null) {
         newProfilePicUrl = await MediaUploadService().upload(
           uid: user.uid,
-          filePath: _profileImageFile!.path,
+          fileName: _profileImageFile!.name,
+          bytes: _profileImageBytes!,
         );
       }
 
@@ -146,8 +151,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 onTap: _pickImage,
                 child: CircleAvatar(
                   radius: 60,
-                  backgroundImage: _profileImageFile != null
-                      ? FileImage(_profileImageFile!) as ImageProvider<Object>?
+                  backgroundImage: _profileImageBytes != null
+                      ? MemoryImage(_profileImageBytes!) as ImageProvider<Object>?
                       : (_profilePicUrl != null && _profilePicUrl!.isNotEmpty
                           ? NetworkImage(_profilePicUrl!)
                           : null),
