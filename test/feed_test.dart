@@ -192,7 +192,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(theme: buildAppTheme(), home: Scaffold(body: child)),
+      MaterialApp(theme: buildAppTheme(), home: Scaffold(body: Align(alignment: Alignment.topLeft, child: child))),
     );
   }
 
@@ -225,6 +225,8 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Following'));
+    await tester.ensureVisible(find.text('Photos'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Photos'));
     await tester.tap(find.byTooltip('Filter products'));
     await tester.tap(find.byTooltip('Inbox, 2 unread'));
