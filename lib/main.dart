@@ -15,9 +15,9 @@ void main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
   
-  // App Check on the web needs a reCAPTCHA key made for the new Firebase
-  // project, so for now it runs on phones only.
-  if (!kIsWeb) {
+  // App Check is not set up in the new Firebase projects yet. The web also
+  // needs a reCAPTCHA key made for them.
+  if (!kIsWeb && kReleaseMode) {
     await FirebaseAppCheck.instance.activate();
   }
 
