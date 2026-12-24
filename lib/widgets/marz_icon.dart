@@ -18,6 +18,18 @@ enum MarzIcons {
   bookmark,
   bag,
   music,
+  photo,
+  camera,
+  record,
+  tag,
+  story,
+  eye,
+  people,
+  bin,
+  bagged,
+  close,
+  sound,
+  muted,
 }
 
 /// One of [MarzIcons], in the colour and size of the icons around it, with a

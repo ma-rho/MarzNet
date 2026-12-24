@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';
@@ -273,7 +272,7 @@ class _CartRow extends StatelessWidget {
             IconButton(
               tooltip: 'Remove ${line.title}',
               onPressed: onRemove,
-              icon: Icon(CupertinoIcons.trash, size: 21, color: scheme.onSurfaceVariant),
+              icon: MarzIcon(MarzIcons.bin, size: 22, color: scheme.onSurfaceVariant),
             ),
           ],
         ),

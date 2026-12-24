@@ -28,7 +28,9 @@ void main() {
         expect(tester.getSize(find.byType(CustomPaint)), const Size.square(30));
         final drawn = find.byType(CustomPaint);
         expect(drawn, _uses(ink), reason: icon.name);
-        expect(drawn, on ? _uses(AppColors.coral) : isNot(_uses(AppColors.coral)), reason: icon.name);
+        // A plain cross has no detail.
+        final coral = on && icon != MarzIcons.close;
+        expect(drawn, coral ? _uses(AppColors.coral) : isNot(_uses(AppColors.coral)), reason: icon.name);
       }
     }
   });

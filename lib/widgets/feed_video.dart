@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/network_photo.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/pinch_zoom.dart';
@@ -161,7 +162,7 @@ class MuteButton extends StatelessWidget {
             backgroundColor: const Color(0x80000000),
             foregroundColor: Colors.white,
           ),
-          icon: Icon(muted ? Icons.volume_off : Icons.volume_up, size: size),
+          icon: MarzIcon(muted ? MarzIcons.muted : MarzIcons.sound, size: size),
           onPressed: () => Playback.muted.value = !muted,
         ),
       );

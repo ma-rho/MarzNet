@@ -18,6 +18,9 @@ abstract final class AppColors {
   /// The coral of the MarzNet planet, for the app icon and icon details.
   static const coral = Color(0xFFFC5343);
 
+  /// The dark of its craters, for anything drawn on [coral].
+  static const crater = Color(0xFF470112);
+
   /// A darker teal for anything carrying white text: white on [brand] is too
   /// faint to read at normal sizes.
   static const brandDark = Color(0xFF00796B);

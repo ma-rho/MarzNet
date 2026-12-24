@@ -10,6 +10,7 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/story_service.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/stories_row.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -274,7 +275,7 @@ void main() {
   testWidgets('you can see who saw your story', (tester) async {
     source.viewers = 1;
     await _open(tester, source, [[_story('v1', 'me', audience: StoryAudience.followers)]]);
-    expect(find.byIcon(Icons.people_alt_outlined), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is MarzIcon && w.icon == MarzIcons.people), findsOneWidget);
     await tester.tap(find.text('Seen by 1'));
     await _settle(tester);
     expect(find.text('name-ben'), findsOneWidget);

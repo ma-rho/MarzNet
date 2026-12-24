@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/marz_icon.dart';
@@ -65,9 +64,7 @@ class ShopBar extends StatelessWidget {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: onCart,
-                    icon: inCart
-                        ? const Icon(CupertinoIcons.checkmark_alt, size: 20)
-                        : const MarzIcon(MarzIcons.bag, size: 20),
+                    icon: MarzIcon(inCart ? MarzIcons.bagged : MarzIcons.bag, size: 22),
                     label: FittedBox(child: Text(inCart ? 'In cart' : 'Add to cart')),
                   ),
                 ),

@@ -9,6 +9,7 @@ import 'package:myapp/services/story_service.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/user_avatar.dart';
@@ -522,11 +523,11 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
                     ),
                     if (_story.audience == StoryAudience.followers) ...[
                       const SizedBox(width: 8),
-                      const Icon(
-                        Icons.people_alt_outlined,
-                        size: 16,
+                      const MarzIcon(
+                        MarzIcons.people,
+                        size: 19,
                         color: Colors.white,
-                        shadows: _shadow,
+                        shadow: true,
                         semanticLabel: 'Followers only',
                       ),
                     ],
@@ -539,13 +540,13 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
               IconButton(
                 tooltip: 'Delete story',
                 color: Colors.white,
-                icon: const Icon(Icons.delete_outline, shadows: _shadow),
+                icon: const MarzIcon(MarzIcons.bin, shadow: true),
                 onPressed: _delete,
               ),
             IconButton(
               tooltip: 'Close',
               color: Colors.white,
-              icon: const Icon(Icons.close, shadows: _shadow),
+              icon: const MarzIcon(MarzIcons.close, size: 22, shadow: true),
               onPressed: () => Navigator.of(context).maybePop(),
             ),
           ],
@@ -584,7 +585,7 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
                   disabledBackgroundColor: const Color(0x80000000),
                 ),
                 onPressed: count == null || count == 0 ? null : _showViewers,
-                icon: const Icon(Icons.visibility_outlined, size: 20),
+                icon: const MarzIcon(MarzIcons.eye, size: 22),
                 label: Text(
                   switch (count) {
                     null => 'Seen by',

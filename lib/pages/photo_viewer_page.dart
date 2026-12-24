@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Opens [photos] full screen at [start]. Gives back the one last looked at.
@@ -107,7 +108,7 @@ class _PhotoViewerPageState extends State<PhotoViewerPage> {
                           backgroundColor: const Color(0x80000000),
                           foregroundColor: Colors.white,
                         ),
-                        icon: const Icon(Icons.close),
+                        icon: const MarzIcon(MarzIcons.close, size: 20),
                         onPressed: _close,
                       ),
                       const Spacer(),

@@ -219,7 +219,7 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
                           IconButton(
                             tooltip: 'Close videos',
                             color: Colors.white,
-                            icon: const Icon(Icons.close, shadows: _shadow),
+                            icon: const MarzIcon(MarzIcons.close, size: 22, shadow: true),
                             onPressed: () => Navigator.of(context).maybePop(),
                           ),
                         const Spacer(),
