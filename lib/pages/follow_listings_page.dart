@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/pages/user_profile_page.dart';
-import 'package:myapp/widgets/user_avatar.dart';
+import 'package:myapp/widgets/creators.dart';
 
 class FollowListingsPage extends StatelessWidget {
   final String userId;
@@ -25,6 +24,7 @@ class FollowListingsPage extends StatelessWidget {
             .collection('users')
             .doc(userId)
             .collection(listType)
+            .limit(200)
             .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -44,43 +44,8 @@ class FollowListingsPage extends StatelessWidget {
           return ListView.builder(
             itemCount: userIds.length,
             itemBuilder: (context, index) {
-              final followId = userIds[index].id;
-              // Use a FutureBuilder to get each user's data since we only have their ID.
-              return FutureBuilder<DocumentSnapshot>(
-                future: FirebaseFirestore.instance.collection('users').doc(followId).get(),
-                builder: (context, userSnapshot) {
-                  if (userSnapshot.connectionState == ConnectionState.waiting) {
-                    return const ListTile(
-                      leading: CircleAvatar(),
-                      title: Text('Loading...'),
-                    );
-                  }
-                  if (userSnapshot.hasError || !userSnapshot.hasData || !userSnapshot.data!.exists) {
-                    return const ListTile(
-                      title: Text('User not found'),
-                    );
-                  }
-                  final userData = userSnapshot.data!.data() as Map<String, dynamic>;
-                  final username = userData['username'] ?? 'User';
-                  final profilePicUrl = userData['profilePicUrl'] as String?;
-
-                  return ListTile(
-                    leading: UserAvatar(name: username, imageUrl: profilePicUrl),
-                    title: Text(username),
-                    onTap: () {
-                      // Navigate to the tapped user's profile page.
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => UserProfilePage(
-                              userUid: followId, // Pass the correct user ID
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                },
-              );
+              final uid = userIds[index].id;
+              return CreatorRow(key: ValueKey(uid), uid: uid);
             },
           );
         },

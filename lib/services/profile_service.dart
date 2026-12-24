@@ -1,0 +1,53 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// What everyone can see about someone.
+class Profile {
+  const Profile({required this.username, this.name = '', this.bio = '', this.imageUrl});
+
+  factory Profile.of(Map<String, dynamic> user) {
+    String text(String field) => user[field] is String ? (user[field] as String).trim() : '';
+    return Profile(
+      username: text('username').isEmpty ? 'MarzNet user' : text('username'),
+      name: text('name'),
+      bio: text('bio'),
+      imageUrl: text('profilePicUrl').isEmpty ? null : text('profilePicUrl'),
+    );
+  }
+
+  final String username;
+  final String name;
+  final String bio;
+  final String? imageUrl;
+}
+
+typedef ProfileStats = ({int posts, int followers, int following});
+
+abstract final class ProfileService {
+  static DocumentReference<Map<String, dynamic>> _user(String uid) =>
+      FirebaseFirestore.instance.collection('users').doc(uid);
+
+  /// Null when there is no such account.
+  static Stream<Profile?> watch(String uid) => _user(uid).snapshots().map((doc) {
+        final data = doc.data();
+        return data == null ? null : Profile.of(data);
+      });
+
+  /// Counted by the database, so a popular profile costs a few reads and not
+  /// one for every follower and post.
+  static Future<ProfileStats> stats(String uid) async {
+    Future<int> count(Query<Map<String, dynamic>> query) async =>
+        (await query.count().get()).count ?? 0;
+    final (posts, followers, following) = await (
+      count(
+        FirebaseFirestore.instance
+            .collection('posts')
+            .where('authorId', isEqualTo: uid)
+            // Leaves out stories from before they had their own place.
+            .where('type', whereIn: const ['main_post', 'video', 'music', 'product']),
+      ),
+      count(_user(uid).collection('followers')),
+      count(_user(uid).collection('following')),
+    ).wait;
+    return (posts: posts, followers: followers, following: following);
+  }
+}

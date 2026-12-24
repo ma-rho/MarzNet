@@ -1,0 +1,171 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:myapp/app/theme.dart';
+import 'package:myapp/services/account_service.dart';
+import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/profile_service.dart';
+import 'package:myapp/widgets/post_grid.dart';
+import 'package:myapp/widgets/post_tile.dart';
+import 'package:myapp/widgets/storefront.dart';
+
+FeedPost _post(String id, String type, [Map<String, dynamic> more = const {}]) => FeedPost(
+      id: id,
+      data: {
+        'type': type,
+        'authorId': 'ann',
+        'timestamp': Timestamp.fromDate(DateTime(2026, 12, 24)),
+        'caption': id,
+        ...more,
+      },
+    );
+
+final _posts = {
+  StorefrontTab.posts: [for (var i = 0; i < 200; i++) _post('p$i', 'main_post')],
+  StorefrontTab.music: [
+    _post('m', 'music', {'title': 'Night drive', 'artist': 'Lo Waves'}),
+  ],
+  StorefrontTab.shop: [
+    for (var i = 0; i < 3; i++)
+      _post('s$i', 'product', {'productName': 'Work jacket $i', 'price': 45 + i, 'currency': 'GBP'}),
+  ],
+};
+
+const _profile = Profile(
+  username: 'ann.makes',
+  name: 'Ann Adeyemi',
+  bio: 'Workwear, repaired and resold.',
+);
+
+/// Shows a profile, noting which tabs were loaded and how many pages.
+Future<List<StorefrontTab>> _pump(
+  WidgetTester tester, {
+  bool isOwn = false,
+  double textScale = 1,
+  Size size = const Size(390, 844),
+  ProfileStats? stats = (posts: 1234, followers: 12500, following: 8),
+  VoidCallback? onFollowers,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final asked = <StorefrontTab>[];
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(),
+      builder: (context, page) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: page!,
+      ),
+      home: Scaffold(
+        body: StorefrontView(
+          isOwn: isOwn,
+          onRefresh: () async {},
+          openFeed: (tab) => FeedController(
+            () async => MergedPager(
+              [
+                (after, limit) async {
+                  asked.add(tab);
+                  final all = _posts[tab] ?? const <FeedPost>[];
+                  final from =
+                      after == null ? 0 : all.indexWhere((post) => post.id == after.id) + 1;
+                  return all.skip(from).take(limit).toList();
+                },
+              ],
+              pageSize: 24,
+            ),
+          ),
+          header: ProfileHeader(
+            profile: _profile,
+            stats: stats,
+            actions: [
+              FilledButton(onPressed: () {}, child: const Text('Follow')),
+              OutlinedButton(onPressed: () {}, child: const Text('Message')),
+            ],
+            onFollowers: onFollowers ?? () {},
+            onFollowing: () {},
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return asked;
+}
+
+void main() {
+  test('profiles cope with missing and odd details', () {
+    final bare = Profile.of({'username': ' ', 'bio': 5});
+    expect((bare.username, bare.bio, bare.imageUrl), ('MarzNet user', '', null));
+    expect(Profile.of({'username': 'ann', 'bio': ' hello '}).bio, 'hello');
+  });
+
+  test('bios are limited the way the database counts them', () {
+    expect(AccountService.validateBio('x' * 150), isNull);
+    expect(AccountService.validateBio('x' * 151), isNotNull);
+    expect(AccountService.validateBio('🙂' * 150), isNull);
+    expect(AccountService.validateBio(null), isNull);
+  });
+
+  testWidgets('a profile shows who it is and opens followers', (tester) async {
+    var opened = 0;
+    await _pump(tester, onFollowers: () => opened++);
+    for (final text in ['ann.makes', 'Ann Adeyemi', 'Workwear, repaired and resold.', '1.2K']) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    await tester.tap(find.text('Followers'));
+    expect(opened, 1);
+    await _pump(tester, stats: null);
+    expect(find.text('–'), findsNWidgets(3));
+  });
+
+  testWidgets('only your own profile has Saved', (tester) async {
+    await _pump(tester);
+    expect(find.text('Saved'), findsNothing);
+    await _pump(tester, isOwn: true);
+    expect(find.text('Saved'), findsOneWidget);
+  });
+
+  testWidgets('posts load a page at a time, as they are reached', (tester) async {
+    final asked = await _pump(tester);
+    final atFirst = asked.length;
+    expect(atFirst, lessThanOrEqualTo(2));
+    await tester.fling(find.byType(CustomScrollView), const Offset(0, -3000), 4000);
+    await tester.pumpAndSettle();
+    expect(asked.length, greaterThan(atFirst));
+    expect(asked.length, lessThan(9));
+    expect(asked.toSet(), {StorefrontTab.posts});
+    // The tabs stay in reach.
+    expect(find.text('Shop'), findsOneWidget);
+  });
+
+  testWidgets('each tab shows its own kind, loaded when it is opened', (tester) async {
+    final asked = await _pump(tester);
+    expect(find.byType(PostTile), findsWidgets);
+    await tester.tap(find.text('Shop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Work jacket 0'), findsOneWidget);
+    expect(find.text('£45.00'), findsOneWidget);
+    await tester.tap(find.text('Music'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TrackRow), findsOneWidget);
+    expect(find.text('Lo Waves'), findsOneWidget);
+    await tester.tap(find.text('Videos'));
+    await tester.pumpAndSettle();
+    expect(find.text('No videos yet'), findsOneWidget);
+    final before = asked.length;
+    await tester.tap(find.text('Shop'));
+    await tester.pumpAndSettle();
+    expect(asked, hasLength(before));
+  });
+
+  testWidgets('it fits a small phone with large text', (tester) async {
+    await _pump(tester, isOwn: true, textScale: 1.6, size: const Size(320, 640));
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Shop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+}

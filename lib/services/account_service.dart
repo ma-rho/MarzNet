@@ -40,6 +40,14 @@ class AccountService {
     return null;
   }
 
+  static const bioLength = 150;
+
+  static String? validateBio(String? value) {
+    // The database counts emoji the same way.
+    final length = (value ?? '').trim().runes.length;
+    return length > bioLength ? 'Bios can be up to $bioLength characters.' : null;
+  }
+
   DocumentReference<Map<String, dynamic>> _user(String uid) =>
       _firestore.collection('users').doc(uid);
 
@@ -82,6 +90,7 @@ class AccountService {
     required String name,
     required String username,
     required String profilePicUrl,
+    required String bio,
   }) {
     return _firestore.runTransaction<void>((transaction) async {
       final user = await transaction.get(_user(uid));
@@ -109,6 +118,7 @@ class AccountService {
         'name': name,
         'username': username,
         'profilePicUrl': profilePicUrl,
+        'bio': bio,
       });
     });
   }

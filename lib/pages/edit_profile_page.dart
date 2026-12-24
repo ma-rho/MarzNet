@@ -19,12 +19,15 @@ class EditProfilePage extends StatefulWidget {
 class _EditProfilePageState extends State<EditProfilePage> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _bioController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   String? _profilePicUrl;
   String _savedUsername = '';
   XFile? _profileImageFile;
   Uint8List? _profileImageBytes;
   bool _isLoading = false;
+  // Saving before this would wipe what is already there.
+  bool _loaded = false;
 
   @override
   void initState() {
@@ -44,7 +47,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
         _nameController.text = data['name'] ?? '';
         _savedUsername = data['username'] ?? '';
         _usernameController.text = _savedUsername;
+        _bioController.text = data['bio'] is String ? data['bio'] as String : '';
+        if (!mounted) return;
         setState(() {
+          _loaded = true;
           _profilePicUrl = data['profilePicUrl'];
         });
       }
@@ -98,6 +104,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         name: _nameController.text.trim(),
         username: _usernameController.text.trim(),
         profilePicUrl: newProfilePicUrl,
+        bio: _bioController.text.trim(),
       );
       People.instance.forget(user.uid);
       if (newProfilePicUrl != _profilePicUrl) {
@@ -116,8 +123,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
       );
     } catch (e) {
       if (!mounted) return;
+      debugPrint('Could not save the profile: $e');
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update profile: $e')),
+        const SnackBar(content: Text('Your profile could not be saved. Please try again.')),
       );
     } finally {
       if (mounted) {
@@ -132,6 +140,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   void dispose() {
     _nameController.dispose();
     _usernameController.dispose();
+    _bioController.dispose();
     super.dispose();
   }
 
@@ -180,12 +189,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   labelText: 'Name',
                   border: OutlineInputBorder(),
                 ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter your name';
-                  }
-                  return null;
-                },
+                validator: AccountService.validateName,
               ),
               const SizedBox(height: 16),
               TextFormField(
@@ -205,11 +209,26 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   return AccountService.validateUsername(value.trim());
                 },
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _bioController,
+                minLines: 2,
+                maxLines: 5,
+                maxLength: AccountService.bioLength,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Bio',
+                  hintText: 'What you make, share or sell',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
+                validator: AccountService.validateBio,
+              ),
+              const SizedBox(height: 16),
               _isLoading
                   ? const CircularProgressIndicator()
                   : ElevatedButton(
-                      onPressed: _saveProfile,
+                      onPressed: _loaded ? _saveProfile : null,
                       child: const Text('Save Changes'),
                     ),
             ],

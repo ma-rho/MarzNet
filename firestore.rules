@@ -51,9 +51,10 @@ service cloud.firestore {
         validUsername(request.resource.data.username) &&
         holdsUsername(request.resource.data.username);
       allow update: if isUser(userId) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'username', 'profilePicUrl']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'username', 'profilePicUrl', 'bio']) &&
         shortText(request.resource.data.name, 80) &&
         shortText(request.resource.data.get('profilePicUrl', ''), 2048) &&
+        shortText(request.resource.data.get('bio', ''), 150) &&
         usernameChangeIsValid();
       // Account deletion must also clean up related data, so it is server-only.
       allow delete: if false;
@@ -176,7 +177,7 @@ service cloud.firestore {
       allow read: if true;
       allow create: if signedIn() &&
         request.resource.data.authorId == request.auth.uid &&
-        request.resource.data.type in ['main_post', 'story', 'music', 'product', 'video'] &&
+        request.resource.data.type in ['main_post', 'music', 'product', 'video'] &&
         // Up to 10 photos, or one video, with their sizes and small copies.
         request.resource.data.get('media', []) is list &&
         request.resource.data.get('media', []).size() <= 10 &&
