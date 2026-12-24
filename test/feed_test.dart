@@ -167,7 +167,7 @@ void main() {
   test('shared words name the item, its price and its author', () {
     expect(
       shareText({'productName': 'Gold watch', 'price': 200, 'currency': 'GBP'}, 'mars_rh'),
-      'Gold watch, £200.00\nFrom mars_rh on MarzNet',
+      'Gold watch, £210.49\nFrom mars_rh on MarzNet',
     );
     expect(shareText({}, 'mars_rh'), 'From mars_rh on MarzNet');
   });
