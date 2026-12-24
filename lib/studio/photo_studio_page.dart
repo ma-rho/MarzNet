@@ -415,7 +415,7 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
             onPointerUp: (_) => setState(() => _comparing = false),
             onPointerCancel: (_) => setState(() => _comparing = false),
             child: SizedBox.square(
-              dimension: 44,
+              dimension: 42,
               child: Center(
                 child: MarzIcon(MarzIcons.compare, on: _comparing, size: 23, color: Colors.white),
               ),
@@ -515,9 +515,9 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           itemCount: _desks.length,
           onReorderStart: (_) => HapticFeedback.mediumImpact(),
-          onReorder: (from, to) => setState(() {
+          onReorderItem: (from, to) => setState(() {
             _reordered = true;
-            _desks.insert(to > from ? to - 1 : to, _desks.removeAt(from));
+            _desks.insert(to, _desks.removeAt(from));
           }),
           itemBuilder: (context, index) {
             final desk = _desks[index];

@@ -117,6 +117,11 @@ class StudioShell extends StatelessWidget {
             if (menu.isNotEmpty)
               PopupMenuButton<VoidCallback>(
                 tooltip: 'More',
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(42, 44),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 icon: const Icon(Icons.more_horiz, color: Colors.white),
                 onSelected: (action) => action(),
                 itemBuilder: (_) => [
@@ -158,7 +163,12 @@ class StudioAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IconButton(
         tooltip: label,
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        // Side by side, these leave room for Done on the smallest phones.
+        style: IconButton.styleFrom(
+          minimumSize: const Size(42, 44),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
         onPressed: onPressed,
         icon: MarzIcon(
           icon,

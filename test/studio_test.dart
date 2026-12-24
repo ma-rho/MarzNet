@@ -26,7 +26,7 @@ Future<Uint8List> _halves(int width, int height) async {
 Future<Uint8List> _plain(Color colour) async {
   final recorder = ui.PictureRecorder();
   Canvas(recorder).drawColor(colour, BlendMode.src);
-  return _png(await recorder.endRecording().toImage(100, 100));
+  return _png(await recorder.endRecording().toImage(400, 400));
 }
 
 Future<Uint8List> _png(ui.Image image) async =>
@@ -391,6 +391,7 @@ void main() {
       await open(tester);
       await tester.tap(find.byTooltip('Close'));
       await settle(tester);
+      await settle(tester);
       expect(find.byType(PhotoStudioPage), findsNothing);
       await tester.tap(find.text('open'));
       await settle(tester);
@@ -406,6 +407,7 @@ void main() {
       await tester.tap(find.byTooltip('Close'));
       await settle(tester);
       await tester.tap(find.text('Leave'));
+      await settle(tester);
       await settle(tester);
       expect(find.byType(PhotoStudioPage), findsNothing);
       expect(result, isNull);
