@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/post_page.dart';
+import 'package:myapp/pages/video_feed_page.dart';
+import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/post_service.dart';
@@ -389,5 +391,69 @@ void main() {
     await tester.tap(find.byTooltip('Remove photo 2'));
     expect(removed, [1]);
     expect(find.text('Add photos'), findsOneWidget);
+  });
+
+  testWidgets('the Videos tab has its own sound and says when it is empty', (tester) async {
+    final open = ValueNotifier(false);
+    addTearDown(open.dispose);
+    final feed = FeedController(() async => MergedPager([(_, __) async => []]));
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder(
+          valueListenable: open,
+          builder: (_, shown, child) => TickerMode(enabled: shown, child: child!),
+          child: VideoFeedPage.tab(more: feed),
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('No videos yet'), findsOneWidget);
+    expect(find.byTooltip('Close videos'), findsNothing);
+    expect(Playback.muted.value, isTrue);
+    open.value = true;
+    await settle(tester);
+    expect(Playback.muted.value, isFalse);
+    open.value = false;
+    await settle(tester);
+    expect(Playback.muted.value, isTrue);
+  });
+
+  testWidgets('leaving Create asks first when something would be lost', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const PostPage())),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    Future<void> open() async {
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> close() async {
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await close();
+    expect(find.byType(PostPage), findsNothing);
+    await open();
+    await tester.enterText(find.byType(TextField), 'hello');
+    await close();
+    await tester.tap(find.text('Stay'));
+    await tester.pumpAndSettle();
+    expect(find.text('hello'), findsOneWidget);
+    await close();
+    await tester.tap(find.text('Leave'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PostPage), findsNothing);
   });
 }

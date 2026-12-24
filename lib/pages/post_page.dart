@@ -247,7 +247,40 @@ class _PostPageState extends State<PostPage> {
     if (error == null) {
       HapticFeedback.mediumImpact();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Shared.')));
+      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
     }
+  }
+
+  /// Whether leaving would lose something.
+  bool get _hasDraft =>
+      _photos.isNotEmpty ||
+      _video != null ||
+      _music != null ||
+      [_caption, _title, _artist, _name, _description, _price]
+          .any((field) => field.text.trim().isNotEmpty);
+
+  Future<void> _close() async {
+    if (_sharing) return;
+    final navigator = Navigator.of(context);
+    if (_hasDraft) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Leave without sharing?'),
+          content: const Text('What you have added here will be lost.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Leave'),
+            ),
+          ],
+        ),
+      );
+      if (leave != true || !mounted) return;
+    }
+    navigator.pop();
   }
 
   void _clear() {
@@ -264,62 +297,72 @@ class _PostPageState extends State<PostPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Create'),
-        centerTitle: false,
-        automaticallyImplyLeading: false,
-        actions: [
-          TextButton.icon(
-            onPressed: _sharing
-                ? null
-                : () {
-                    final uid = FirebaseAuth.instance.currentUser?.uid;
-                    if (uid != null) createStory(context, uid: uid);
-                  },
-            icon: const Icon(Icons.add_circle_outline, size: 20),
-            label: const Text('Story'),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _close();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Create'),
+          centerTitle: false,
+          leading: IconButton(
+            tooltip: 'Close',
+            icon: const Icon(Icons.close),
+            onPressed: _sharing ? null : _close,
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: AbsorbPointer(
-              absorbing: _sharing,
-              child: SingleChildScrollView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        PostKindPicker(
-                          selected: _kind,
-                          onSelected: (kind) => setState(() {
-                            _kind = kind;
-                            _error = null;
-                          }),
-                        ),
-                        const SizedBox(height: 16),
-                        ...switch (_kind) {
-                          PostKind.photos => [_photoStrip(), ..._captionField()],
-                          PostKind.video => [_videoBox(scheme), ..._captionField()],
-                          PostKind.music => [_musicBox(), ..._musicFields(), ..._captionField()],
-                          PostKind.product => [_photoStrip(), ..._productFields()],
-                        },
-                      ],
+          actions: [
+            TextButton.icon(
+              onPressed: _sharing
+                  ? null
+                  : () {
+                      final uid = FirebaseAuth.instance.currentUser?.uid;
+                      if (uid != null) createStory(context, uid: uid);
+                    },
+              icon: const Icon(Icons.add_circle_outline, size: 20),
+              label: const Text('Story'),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: AbsorbPointer(
+                absorbing: _sharing,
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          PostKindPicker(
+                            selected: _kind,
+                            onSelected: (kind) => setState(() {
+                              _kind = kind;
+                              _error = null;
+                            }),
+                          ),
+                          const SizedBox(height: 16),
+                          ...switch (_kind) {
+                            PostKind.photos => [_photoStrip(), ..._captionField()],
+                            PostKind.video => [_videoBox(scheme), ..._captionField()],
+                            PostKind.music => [_musicBox(), ..._musicFields(), ..._captionField()],
+                            PostKind.product => [_photoStrip(), ..._productFields()],
+                          },
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          _footer(scheme),
-        ],
+            _footer(scheme),
+          ],
+        ),
       ),
     );
   }

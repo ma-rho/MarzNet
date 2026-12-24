@@ -48,6 +48,23 @@ const _parts = <MarzIcons, List<_Part>>{
       'M12 8.2 L12 15.8 M8.2 12 L15.8 12',
     ),
   ],
+  MarzIcons.videos: [
+    _Part(
+      _Role.ink,
+      2.3,
+      'M7.5 3.4 L16.5 3.4 A4.1 4.1 0 0 1 20.6 7.5 L20.6 16.5 A4.1 4.1 0 0 1 16.5 20.6 L7.5 20.6 A4.1 4.1 0 0 1 3.4 16.5 L3.4 7.5 A4.1 4.1 0 0 1 7.5 3.4 Z',
+    ),
+    _Part(
+      _Role.mark,
+      0,
+      'M10.2 8.8 L15.4 12 L10.2 15.2 Z',
+    ),
+    _Part(
+      _Role.mark,
+      1.6,
+      'M10.2 8.8 L15.4 12 L10.2 15.2 Z',
+    ),
+  ],
   MarzIcons.bell: [
     _Part(
       _Role.mark,

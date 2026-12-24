@@ -2,10 +2,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:myapp/pages/cart_page.dart';
 import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/pages/post_detail_page.dart';
+import 'package:myapp/pages/post_page.dart';
 import 'package:myapp/pages/story_viewer_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
@@ -81,6 +81,18 @@ class _HomePageState extends State<HomePage> {
     if (_followingFeed.isFresh || changed) _followingFeed.refresh();
   }
 
+  void _create() {
+    if (_me == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in to share something.')),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const PostPage()),
+    );
+  }
+
   void _addStory() {
     final me = _me;
     if (me == null) {
@@ -113,7 +125,11 @@ class _HomePageState extends State<HomePage> {
         title: const MainLogoWidget(size: 27),
         centerTitle: false,
         actions: [
-          const CartButton(),
+          IconButton(
+            tooltip: 'Create',
+            icon: const MarzIcon(MarzIcons.add, size: 26),
+            onPressed: _create,
+          ),
           if (_me != null) const _InboxButton(),
           const SizedBox(width: 4),
         ],
@@ -209,7 +225,7 @@ class _HomePageState extends State<HomePage> {
     if (!_following) {
       return const EmptyState(
         title: 'Nothing here yet',
-        message: 'Posts will show up here. Share the first one from Create.',
+        message: 'Posts will show up here. Share the first one with + at the top.',
       );
     }
     final people =

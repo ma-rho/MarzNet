@@ -35,15 +35,15 @@ enum StorefrontTab {
       [for (final tab in values) if (isOwn || tab != saved) tab];
 
   (String, String) empty({required bool isOwn}) => switch (this) {
-        posts => ('No posts yet', isOwn ? 'Share your first one from Create.' : 'Check back soon.'),
-        videos => ('No videos yet', isOwn ? 'Record one from Create.' : 'Check back soon.'),
+        posts => ('No posts yet', isOwn ? 'Share your first one with + on Home.' : 'Check back soon.'),
+        videos => ('No videos yet', isOwn ? 'Share one with + on Home.' : 'Check back soon.'),
         music => (
             'No music yet',
-            isOwn ? 'Add a song, beat or sound from Create.' : 'Check back soon.',
+            isOwn ? 'Add a song, beat or sound with + on Home.' : 'Check back soon.',
           ),
         shop => (
             'Nothing for sale yet',
-            isOwn ? 'List an item with Sell, in Create.' : 'Check back soon.',
+            isOwn ? 'List an item with + on Home, then Sell.' : 'Check back soon.',
           ),
         saved => ('Nothing saved yet', ''),
       };

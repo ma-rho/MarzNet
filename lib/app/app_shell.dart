@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/activity_page.dart';
 import 'package:myapp/pages/discover_page.dart';
 import 'package:myapp/pages/home_page.dart';
-import 'package:myapp/pages/post_page.dart';
 import 'package:myapp/pages/profile_page.dart';
+import 'package:myapp/pages/video_feed_page.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 
 /// The five main tabs. Each keeps its place while another is open.
@@ -18,7 +19,7 @@ class AppShell extends StatefulWidget {
     this.pages = const [
       HomePage(),
       DiscoverPage(),
-      PostPage(),
+      VideoFeedPage.tab(),
       ActivityPage(),
       ProfilePage(),
     ],
@@ -39,7 +40,8 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  static const _tabsNeedingAccount = {2, 3, 4};
+  static const _videos = 2;
+  static const _tabsNeedingAccount = {3, 4};
 
   int _index = 0;
 
@@ -71,42 +73,46 @@ class _AppShellState extends State<AppShell> {
               TickerMode(enabled: i == _index, child: _page(i)),
           ],
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: (index) {
-            HapticFeedback.selectionClick();
-            setState(() {
-              _index = index;
-              _opened.add(index);
-            });
-          },
-          destinations: [
-            const NavigationDestination(
-              icon: MarzIcon(MarzIcons.home, on: false),
-              selectedIcon: MarzIcon(MarzIcons.home),
-              label: 'Home',
-            ),
-            const NavigationDestination(
-              icon: MarzIcon(MarzIcons.search, on: false),
-              selectedIcon: MarzIcon(MarzIcons.search),
-              label: 'Discover',
-            ),
-            const NavigationDestination(
-              icon: MarzIcon(MarzIcons.add, on: false),
-              selectedIcon: MarzIcon(MarzIcons.add),
-              label: 'Create',
-            ),
-            NavigationDestination(
-              icon: _ActivityIcon(widget.newActivity, on: false),
-              selectedIcon: _ActivityIcon(widget.newActivity, on: true),
-              label: 'Activity',
-            ),
-            const NavigationDestination(
-              icon: MarzIcon(MarzIcons.person, on: false),
-              selectedIcon: MarzIcon(MarzIcons.person),
-              label: 'Profile',
-            ),
-          ],
+        // Dark under the videos, so they are the whole screen.
+        bottomNavigationBar: Theme(
+          data: _index == _videos ? buildAppTheme(Brightness.dark) : Theme.of(context),
+          child: NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: (index) {
+              HapticFeedback.selectionClick();
+              setState(() {
+                _index = index;
+                _opened.add(index);
+              });
+            },
+            destinations: [
+              const NavigationDestination(
+                icon: MarzIcon(MarzIcons.home, on: false),
+                selectedIcon: MarzIcon(MarzIcons.home),
+                label: 'Home',
+              ),
+              const NavigationDestination(
+                icon: MarzIcon(MarzIcons.search, on: false),
+                selectedIcon: MarzIcon(MarzIcons.search),
+                label: 'Discover',
+              ),
+              const NavigationDestination(
+                icon: MarzIcon(MarzIcons.videos, on: false),
+                selectedIcon: MarzIcon(MarzIcons.videos),
+                label: 'Videos',
+              ),
+              NavigationDestination(
+                icon: _ActivityIcon(widget.newActivity, on: false),
+                selectedIcon: _ActivityIcon(widget.newActivity, on: true),
+                label: 'Activity',
+              ),
+              const NavigationDestination(
+                icon: MarzIcon(MarzIcons.person, on: false),
+                selectedIcon: MarzIcon(MarzIcons.person),
+                label: 'Profile',
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -152,7 +158,7 @@ class _SignInPrompt extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Sign in to post, see your activity and open your profile.',
+                'Sign in to see your activity and open your profile.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 16),
               ),

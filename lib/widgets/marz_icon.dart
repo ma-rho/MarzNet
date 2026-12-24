@@ -8,6 +8,7 @@ enum MarzIcons {
   home,
   search,
   add,
+  videos,
   bell,
   person,
   chat,

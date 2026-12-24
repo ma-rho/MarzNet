@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +14,7 @@ import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
 import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/marz_icon.dart';
+import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
@@ -35,9 +38,13 @@ Future<void> openVideos(BuildContext context, FeedPost post, {FeedController? mo
 
 /// Videos one at a time, full screen. Swipe up for the next.
 class VideoFeedPage extends StatefulWidget {
-  const VideoFeedPage({super.key, required this.first, this.more});
+  const VideoFeedPage({super.key, required FeedPost this.first, this.more});
 
-  final FeedPost first;
+  /// The Videos tab: everyone's, newest first, with no way to close it.
+  const VideoFeedPage.tab({super.key, this.more}) : first = null;
+
+  /// The video that was tapped. Null in the Videos tab.
+  final FeedPost? first;
 
   /// Where the videos after the first come from. Everyone's, newest first,
   /// unless given.
@@ -57,10 +64,16 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
   int _index = 0;
   bool _watched = false;
 
+  // The tab has sound, but the feeds it leaves behind stay as they were.
+  bool _mutedHere = false;
+  bool _mutedElsewhere = true;
+
+  bool get _isTab => widget.first == null;
+
   List<FeedPost> get _posts => [
-        if (postRemoved.value != widget.first.id) widget.first,
+        if (widget.first case final first? when postRemoved.value != first.id) first,
         for (final post in _more.posts)
-          if (post.id != widget.first.id && _video(post) != null) post,
+          if (post.id != widget.first?.id && _video(post) != null) post,
       ];
 
   static PostMedia? _video(FeedPost post) {
@@ -74,12 +87,35 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
     _more
       ..addListener(_changed)
       ..loadMore();
+    if (_isTab) postAdded.addListener(_more.refresh);
+    _tend();
+  }
+
+  void _setWatched(bool watched) {
+    _watched = watched;
+    if (_isTab) {
+      // Later, as this can run while the screen is being built.
+      scheduleMicrotask(() {
+        if (watched) {
+          _mutedElsewhere = Playback.muted.value;
+          Playback.muted.value = _mutedHere;
+        } else {
+          _mutedHere = Playback.muted.value;
+          Playback.muted.value = _mutedElsewhere;
+        }
+      });
+    }
     _tend();
   }
 
   @override
   void dispose() {
     _more.removeListener(_changed);
+    if (_isTab) {
+      postAdded.removeListener(_more.refresh);
+      final muted = _mutedElsewhere;
+      if (_watched) scheduleMicrotask(() => Playback.muted.value = muted);
+    }
     if (widget.more == null) _more.dispose();
     for (final clip in _clips.values) {
       clip.dispose();
@@ -89,11 +125,13 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
 
   void _changed() {
     if (!mounted) return;
-    if (_posts.isEmpty) {
+    if (_posts.isEmpty && !_isTab) {
       Navigator.of(context).maybePop();
       return;
     }
     setState(_tend);
+    // A page can hold nothing that plays, so keep looking.
+    if (_posts.isEmpty && !_more.done && !_more.loading && !_more.failed) _more.loadMore();
   }
 
   ClipController _clip(FeedPost post) =>
@@ -153,34 +191,35 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
         child: Scaffold(
           backgroundColor: Colors.black,
           body: WhenWatched(
-            onChanged: (watched) {
-              _watched = watched;
-              _tend();
-            },
+            onChanged: _setWatched,
             child: Stack(
               children: [
-                PageView.builder(
-                  scrollDirection: Axis.vertical,
-                  itemCount: posts.length,
-                  onPageChanged: _turned,
-                  itemBuilder: (context, index) => VideoScreen(
-                    key: ValueKey(posts[index].id),
-                    post: posts[index],
-                    media: _video(posts[index])!,
-                    clip: _clip(posts[index]),
+                if (posts.isEmpty)
+                  Positioned.fill(child: _nothing())
+                else
+                  PageView.builder(
+                    scrollDirection: Axis.vertical,
+                    itemCount: posts.length,
+                    onPageChanged: _turned,
+                    itemBuilder: (context, index) => VideoScreen(
+                      key: ValueKey(posts[index].id),
+                      post: posts[index],
+                      media: _video(posts[index])!,
+                      clip: _clip(posts[index]),
+                    ),
                   ),
-                ),
                 SafeArea(
                   child: Row(
                     children: [
-                      IconButton(
-                        tooltip: 'Close videos',
-                        color: Colors.white,
-                        icon: const Icon(Icons.close, shadows: _shadow),
-                        onPressed: () => Navigator.of(context).maybePop(),
-                      ),
+                      if (!_isTab)
+                        IconButton(
+                          tooltip: 'Close videos',
+                          color: Colors.white,
+                          icon: const Icon(Icons.close, shadows: _shadow),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
                       const Spacer(),
-                      const MuteButton(size: 22),
+                      if (posts.isNotEmpty) const MuteButton(size: 22),
                       const SizedBox(width: 8),
                     ],
                   ),
@@ -190,6 +229,22 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _nothing() {
+    if (_more.failed) {
+      return EmptyState(
+        title: 'Videos could not be loaded',
+        message: 'Check your connection, then try again.',
+        actionLabel: 'Try again',
+        onAction: _more.refresh,
+      );
+    }
+    if (!_more.done) return const Center(child: OrbitLoader(size: 48, color: Colors.white));
+    return const EmptyState(
+      title: 'No videos yet',
+      message: 'Share the first one with + on Home.',
     );
   }
 }
