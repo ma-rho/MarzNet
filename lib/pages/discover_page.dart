@@ -317,7 +317,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                   : openPost(context, posts[index]),
             ),
           ),
-          if (!onlyPeople) SliverToBoxAdapter(child: FeedEnd(feed: _feed)),
+          if (!onlyPeople) SliverFeedEnd(feed: _feed),
         ],
       ),
     );

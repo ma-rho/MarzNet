@@ -56,8 +56,7 @@ class PostGrid extends StatelessWidget {
           return SliverMainAxisGroup(
             slivers: [
               _posts(posts),
-              // In a list so it is only built, and so only loads, when near.
-              SliverList.builder(itemCount: 1, itemBuilder: (_, __) => FeedEnd(feed: feed)),
+              SliverFeedEnd(feed: feed),
             ],
           );
         },
@@ -147,8 +146,9 @@ class ItemTile extends StatelessWidget {
             Expanded(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
+                child: Container(
                   width: double.infinity,
+                  color: scheme.surfaceContainer,
                   child: picture == null
                       ? blank
                       : Image(
