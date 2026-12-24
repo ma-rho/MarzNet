@@ -33,6 +33,57 @@ TEXT
   echo "Signing works."
 }
 
+# Turns Apple's reason for refusing the app into something to do about it.
+explain() {
+  if grep -qiE 'explicitly trusted|invalid code signature|not trusted' "$1"; then
+    echo "The app is on the iPhone, but iOS does not trust your developer account yet."
+    echo "On the iPhone, open Settings > General > VPN & Device Management, tap your"
+    echo "Apple Account and choose Trust. This needs an internet connection."
+  elif grep -qiE 'maximum (number|allowed)|MaxAppsReached|ApplicationVerificationFailed.*limit' "$1"; then
+    echo "A free Apple account can have three of its own apps on an iPhone at once."
+    echo "Delete one you made earlier."
+  elif grep -qiE 'developer mode' "$1"; then
+    echo "Turn on Settings > Privacy & Security > Developer Mode on the iPhone, and let it restart."
+  elif grep -qiE 'locked|passcode' "$1"; then
+    echo "The iPhone was locked. Unlock it and keep the screen on."
+  elif grep -qiE 'no space|insufficient|not enough (storage|space)' "$1"; then
+    echo "The iPhone is short of space. Delete something large."
+  elif grep -qiE 'not connected|disconnected|unavailable|reconnect|connection|not found|timed out|tunnel' "$1"; then
+    echo "The Mac lost touch with the iPhone. Unplug the cable, plug it back in and unlock the iPhone."
+  else
+    echo "Apple gave this reason:"
+    grep -iE 'error|reason' "$1" | head -6
+  fi
+}
+
+# Installs the finished app and opens it. Trying again does not build again.
+put_on_phone() {
+  local device="$1" app="$2" log="$project/../iphone-install-log.txt" installed="" answer
+  read -r -p "Unlock the iPhone and keep its screen on, then press Return. "
+  : >"$log"
+  while true; do
+    if [ -z "$installed" ]; then
+      echo "Installing..."
+      xcrun devicectl device install app --device "$device" "$app" >"$log" 2>&1 && installed=yes
+    fi
+    if [ -n "$installed" ]; then
+      echo "Opening MarzNet..."
+      if xcrun devicectl device process launch --terminate-existing --device "$device" com.marzz.marketplace >"$log" 2>&1; then
+        echo "MarzNet is open on your iPhone."
+        return
+      fi
+    fi
+    echo
+    explain "$log"
+    [ -z "$installed" ] || echo "The new version is installed, so you can also open it from the Home Screen."
+    echo
+    read -r -p "Press Return to try again, or type q to stop: " answer || answer=q
+    case "$answer" in
+      q|Q) stop "The details are in iphone-install-log.txt in your MarzNet folder. Tell Claude it is there." ;;
+    esac
+  done
+}
+
 say "1 of 4: Checking Xcode"
 [ -d /Applications/Xcode.app ] || stop "Xcode is not in your Applications folder. Install it from the App Store, then run this again."
 if [ "$(xcode-select -p 2>/dev/null)" != "/Applications/Xcode.app/Contents/Developer" ]; then
@@ -107,7 +158,7 @@ for d in json.loads(text[text.index("["):]):
   allow_signing
   # A build that stopped while signing leaves a half-signed app behind.
   rm -rf "$project/build/ios/Release-iphoneos/Runner.app"
-  if ! flutter run --release -d "$device"; then
+  if ! flutter build ios --release; then
     log="$project/../iphone-build-log.txt"
     echo
     echo "That did not work. Building once more to record the exact reason..."
@@ -115,9 +166,7 @@ for d in json.loads(text[text.index("["):]):
     grep -E 'errSec|error:|not allowed|no identity|unable to' "$log" | sort -u | head -15
     stop "The full details are in iphone-build-log.txt in your MarzNet folder. Tell Claude it is there."
   fi
-  echo
-  echo "If the iPhone says the developer is not trusted, open"
-  echo "Settings > General > VPN & Device Management and trust your account."
+  put_on_phone "$device" "$project/build/ios/iphoneos/Runner.app"
 else
   if ! xcrun simctl list devices available | grep -q '^ *iPhone'; then
     echo "Downloading Apple's iPhone simulator. This is several GB."
