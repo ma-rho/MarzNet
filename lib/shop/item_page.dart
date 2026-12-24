@@ -105,7 +105,10 @@ class _ItemPageState extends State<ItemPage> with PostActions {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const DeliverySettingsPage()),
     );
-    if (mounted) setState(() => _delivery = DeliverySummary.load(authorId));
+    if (!mounted) return;
+    setState(() {
+      _delivery = DeliverySummary.load(authorId);
+    });
   }
 
   void _ask() {

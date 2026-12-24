@@ -336,7 +336,10 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
       ];
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(
+        // Leaving while it saves would close the page behind this one too.
+        canPop: !_saving,
+        child: Scaffold(
         appBar: AppBar(
           title: Text(widget.method.label),
           actions: [
@@ -357,6 +360,7 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
             if (widget.method == DeliveryMethod.local) ..._localFields,
             if (!widget.method.isPosted) ..._placeFields,
           ],
+        ),
         ),
       );
 }

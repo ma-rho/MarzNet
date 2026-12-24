@@ -157,7 +157,9 @@ class _AddressFormState extends State<AddressForm> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_saving,
+        child: Scaffold(
         appBar: AppBar(
           title: Text(widget.saved == null ? 'Add an address' : 'Edit address'),
           actions: [
@@ -205,6 +207,7 @@ class _AddressFormState extends State<AddressForm> {
               lines: 2,
             ),
           ],
+        ),
         ),
       );
 }

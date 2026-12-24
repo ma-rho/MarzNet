@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
@@ -272,5 +274,36 @@ void main() {
     await _pump(tester, const Scaffold(body: DeliveryLines(lines: [])));
     expect(find.textContaining('has not set up delivery'), findsOneWidget);
     expect(find.byType(TextButton), findsNothing);
+  });
+
+  testWidgets('saving goes back to the list, which then shows the change', (tester) async {
+    final stored = StreamController<SavedMethods>();
+    addTearDown(stored.close);
+    stored.add(const {});
+    await _pump(tester, height: 1300, DeliverySettingsPage(watch: () => stored.stream));
+    expect(find.text('Off'), findsNWidgets(5));
+    // As the database answers for every method, with the parts left empty.
+    const times = {'days': [1, 2], 'from': '10:00', 'to': '18:00'};
+    const origin = {'postcode': 'SE15 4QN', 'district': 'SE15', 'latitude': 51.4, 'longitude': -0.06};
+    stored.add(const {
+      DeliveryMethod.royalMail: {'name': '', 'prices': {'small': 329}, 'minDays': 2, 'maxDays': 4},
+      DeliveryMethod.evri: {'name': '', 'prices': <String, int>{}, 'minDays': 2, 'maxDays': 4},
+      DeliveryMethod.courier: {'name': 'Speedy', 'prices': {'large': 0}, 'minDays': 1, 'maxDays': 1},
+      DeliveryMethod.local: {
+        'feePence': 0, 'miles': null, 'districts': ['SE1'], 'minOrderPence': 0,
+        'freeOverPence': null, 'origin': origin, ...times,
+      },
+      DeliveryMethod.collection: {'origin': origin, ...times},
+    });
+    await _settle(tester);
+    expect(find.text('Off'), findsNothing);
+    for (final method in DeliveryMethod.values) {
+      await tester.tap(find.text(method.label));
+      await _settle(tester);
+      expect(tester.takeException(), isNull, reason: method.label);
+      expect(find.text('Save changes'), findsOneWidget, reason: method.label);
+      await tester.pageBack();
+      await _settle(tester);
+    }
   });
 }
