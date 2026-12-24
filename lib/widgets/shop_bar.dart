@@ -1,6 +1,6 @@
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 
 /// The price under a post that is for sale, with the ways to buy it.
 class ShopBar extends StatelessWidget {
@@ -64,7 +64,7 @@ class ShopBar extends StatelessWidget {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: onCart,
-                    icon: Icon(inCart ? CupertinoIcons.checkmark_alt : CupertinoIcons.cart_badge_plus, size: 20),
+                    icon: MarzIcon(inCart ? MarzIcons.bagged : MarzIcons.bag, size: 22),
                     label: FittedBox(child: Text(inCart ? 'In cart' : 'Add to cart')),
                   ),
                 ),
@@ -120,8 +120,10 @@ class CartIcon extends StatelessWidget {
         isLabelVisible: count > 0,
         backgroundColor: scheme.primary,
         textColor: scheme.onPrimary,
+        // Clear of the icon's coral detail.
+        offset: const Offset(9, -7),
         label: ExcludeSemantics(child: Text(count > 99 ? '99+' : '$count')),
-        child: const Icon(CupertinoIcons.cart, size: 25),
+        child: const MarzIcon(MarzIcons.bag, size: 26),
       ),
     );
   }

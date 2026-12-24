@@ -9,17 +9,18 @@ import 'package:myapp/services/post_service.dart' show ShareProgress;
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/widgets/form_controls.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 
 enum _From {
-  takePhoto('Take a photo', Icons.photo_camera_outlined),
-  recordVideo('Record a video', Icons.videocam_outlined),
-  photos('Choose a photo', Icons.photo_library_outlined),
-  videos('Choose a video', Icons.video_library_outlined);
+  takePhoto('Take a photo', MarzIcons.camera),
+  recordVideo('Record a video', MarzIcons.record),
+  photos('Choose a photo', MarzIcons.photo),
+  videos('Choose a video', MarzIcons.videos);
 
   const _From(this.label, this.icon);
 
   final String label;
-  final IconData icon;
+  final MarzIcons icon;
 
   bool get isVideo => this == recordVideo || this == videos;
   ImageSource get source =>
@@ -38,7 +39,7 @@ Future<void> createStory(BuildContext context, {required String uid}) async {
             // Browsers cannot shrink a video first.
             if (!kIsWeb || !from.isVideo)
               ListTile(
-                leading: Icon(from.icon),
+                leading: MarzIcon(from.icon),
                 title: Text(from.label),
                 onTap: () => Navigator.pop(context, from),
               ),
@@ -187,7 +188,7 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
         appBar: AppBar(
           leading: IconButton(
             tooltip: 'Close',
-            icon: const Icon(Icons.close),
+            icon: const MarzIcon(MarzIcons.close),
             onPressed: _sharing ? null : () => Navigator.of(context).pop(false),
           ),
           title: const Text('Your story'),
@@ -248,7 +249,7 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.videocam, size: 18, color: Colors.white),
+                        const MarzIcon(MarzIcons.record, size: 18, color: Colors.white),
                         const SizedBox(width: 6),
                         Text(
                           '${length.inSeconds < 1 ? 1 : length.inSeconds} sec',

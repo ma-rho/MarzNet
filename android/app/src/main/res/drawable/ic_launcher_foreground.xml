@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by brand/make_icons.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+  <group android:translateX="512" android:translateY="512" android:scaleX="0.72" android:scaleY="0.72">
+    <path android:fillColor="#FC5343" android:pathData="M-400 0 A400 400 0 1 1 400 0 A400 400 0 1 1 -400 0 Z"/>
+    <path android:fillColor="#B62F29" android:pathData="M-345.1 -38.4 A48 82 20 1 1 -254.9 -5.6 A48 82 20 1 1 -345.1 -38.4 Z M285.1 36 A35 51 20 1 1 350.9 60 A35 51 20 1 1 285.1 36 Z M97.1 -326.4 A50 22 12 1 1 194.9 -305.6 A50 22 12 1 1 97.1 -326.4 Z"/>
+    <path android:fillColor="#470112" android:pathData="M-205 -188 A55 55 0 1 1 -95 -188 A55 55 0 1 1 -205 -188 Z M-55 -188 A55 55 0 1 1 55 -188 A55 55 0 1 1 -55 -188 Z M95 -188 A55 55 0 1 1 205 -188 A55 55 0 1 1 95 -188 Z M-3 -64 A55 55 0 1 1 107 -64 A55 55 0 1 1 -3 -64 Z M-107 64 A55 55 0 1 1 3 64 A55 55 0 1 1 -107 64 Z M-205 188 A55 55 0 1 1 -95 188 A55 55 0 1 1 -205 188 Z M-55 188 A55 55 0 1 1 55 188 A55 55 0 1 1 -55 188 Z M95 188 A55 55 0 1 1 205 188 A55 55 0 1 1 95 188 Z"/>
+  </group>
+</vector>

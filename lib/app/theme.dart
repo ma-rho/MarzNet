@@ -15,6 +15,12 @@ abstract final class AppColors {
   /// The brand teal, for accents, icons and selected states.
   static const brand = Color(0xFF009688);
 
+  /// The coral of the MarzNet planet, for the app icon and icon details.
+  static const coral = Color(0xFFFC5343);
+
+  /// The dark of its craters, for anything drawn on [coral].
+  static const crater = Color(0xFF470112);
+
   /// A darker teal for anything carrying white text: white on [brand] is too
   /// faint to read at normal sizes.
   static const brandDark = Color(0xFF00796B);
@@ -212,7 +218,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       height: 60,
       iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
             color: states.contains(WidgetState.selected)
-                ? scheme.primary
+                ? scheme.onSurface
                 : scheme.onSurfaceVariant,
           )),
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -220,7 +226,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
         return TextStyle(
           fontSize: 11,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected ? scheme.primary : scheme.onSurfaceVariant,
+          color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
         );
       }),
     ),

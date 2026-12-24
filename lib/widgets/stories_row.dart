@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -131,11 +132,12 @@ class _YourStory extends StatelessWidget {
                     width: 24,
                     height: 24,
                     decoration: BoxDecoration(
-                      color: scheme.primary,
+                      // The planet's coral, with a crater-dark plus.
+                      color: AppColors.coral,
                       shape: BoxShape.circle,
                       border: Border.all(color: scheme.surface, width: 2),
                     ),
-                    child: Icon(Icons.add, size: 16, color: scheme.onPrimary),
+                    child: const Icon(Icons.add, size: 16, color: AppColors.crater),
                   ),
                 ),
               ),

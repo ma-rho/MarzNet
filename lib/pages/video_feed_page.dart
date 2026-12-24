@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +13,8 @@ import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
 import 'package:myapp/widgets/linked_item.dart';
+import 'package:myapp/widgets/marz_icon.dart';
+import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
@@ -34,9 +38,13 @@ Future<void> openVideos(BuildContext context, FeedPost post, {FeedController? mo
 
 /// Videos one at a time, full screen. Swipe up for the next.
 class VideoFeedPage extends StatefulWidget {
-  const VideoFeedPage({super.key, required this.first, this.more});
+  const VideoFeedPage({super.key, required FeedPost this.first, this.more});
 
-  final FeedPost first;
+  /// The Videos tab: everyone's, newest first, with no way to close it.
+  const VideoFeedPage.tab({super.key, this.more}) : first = null;
+
+  /// The video that was tapped. Null in the Videos tab.
+  final FeedPost? first;
 
   /// Where the videos after the first come from. Everyone's, newest first,
   /// unless given.
@@ -56,10 +64,16 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
   int _index = 0;
   bool _watched = false;
 
+  // The tab has sound, but the feeds it leaves behind stay as they were.
+  bool _mutedHere = false;
+  bool _mutedElsewhere = true;
+
+  bool get _isTab => widget.first == null;
+
   List<FeedPost> get _posts => [
-        if (postRemoved.value != widget.first.id) widget.first,
+        if (widget.first case final first? when postRemoved.value != first.id) first,
         for (final post in _more.posts)
-          if (post.id != widget.first.id && _video(post) != null) post,
+          if (post.id != widget.first?.id && _video(post) != null) post,
       ];
 
   static PostMedia? _video(FeedPost post) {
@@ -73,12 +87,35 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
     _more
       ..addListener(_changed)
       ..loadMore();
+    if (_isTab) postAdded.addListener(_more.refresh);
+    _tend();
+  }
+
+  void _setWatched(bool watched) {
+    _watched = watched;
+    if (_isTab) {
+      // Later, as this can run while the screen is being built.
+      scheduleMicrotask(() {
+        if (watched) {
+          _mutedElsewhere = Playback.muted.value;
+          Playback.muted.value = _mutedHere;
+        } else {
+          _mutedHere = Playback.muted.value;
+          Playback.muted.value = _mutedElsewhere;
+        }
+      });
+    }
     _tend();
   }
 
   @override
   void dispose() {
     _more.removeListener(_changed);
+    if (_isTab) {
+      postAdded.removeListener(_more.refresh);
+      final muted = _mutedElsewhere;
+      if (_watched) scheduleMicrotask(() => Playback.muted.value = muted);
+    }
     if (widget.more == null) _more.dispose();
     for (final clip in _clips.values) {
       clip.dispose();
@@ -88,11 +125,13 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
 
   void _changed() {
     if (!mounted) return;
-    if (_posts.isEmpty) {
+    if (_posts.isEmpty && !_isTab) {
       Navigator.of(context).maybePop();
       return;
     }
     setState(_tend);
+    // A page can hold nothing that plays, so keep looking.
+    if (_posts.isEmpty && !_more.done && !_more.loading && !_more.failed) _more.loadMore();
   }
 
   ClipController _clip(FeedPost post) =>
@@ -152,36 +191,42 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
         child: Scaffold(
           backgroundColor: Colors.black,
           body: WhenWatched(
-            onChanged: (watched) {
-              _watched = watched;
-              _tend();
-            },
+            onChanged: _setWatched,
             child: Stack(
+              // Full size while still loading, or it would not count as seen.
+              fit: StackFit.expand,
               children: [
-                PageView.builder(
-                  scrollDirection: Axis.vertical,
-                  itemCount: posts.length,
-                  onPageChanged: _turned,
-                  itemBuilder: (context, index) => VideoScreen(
-                    key: ValueKey(posts[index].id),
-                    post: posts[index],
-                    media: _video(posts[index])!,
-                    clip: _clip(posts[index]),
+                if (posts.isEmpty)
+                  Positioned.fill(child: _nothing())
+                else
+                  PageView.builder(
+                    scrollDirection: Axis.vertical,
+                    itemCount: posts.length,
+                    onPageChanged: _turned,
+                    itemBuilder: (context, index) => VideoScreen(
+                      key: ValueKey(posts[index].id),
+                      post: posts[index],
+                      media: _video(posts[index])!,
+                      clip: _clip(posts[index]),
+                    ),
                   ),
-                ),
                 SafeArea(
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Close videos',
-                        color: Colors.white,
-                        icon: const Icon(Icons.close, shadows: _shadow),
-                        onPressed: () => Navigator.of(context).maybePop(),
-                      ),
-                      const Spacer(),
-                      const MuteButton(size: 22),
-                      const SizedBox(width: 8),
-                    ],
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: Row(
+                      children: [
+                        if (!_isTab)
+                          IconButton(
+                            tooltip: 'Close videos',
+                            color: Colors.white,
+                            icon: const MarzIcon(MarzIcons.close, size: 22, shadow: true),
+                            onPressed: () => Navigator.of(context).maybePop(),
+                          ),
+                        const Spacer(),
+                        if (posts.isNotEmpty) const MuteButton(size: 22),
+                        const SizedBox(width: 8),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -191,9 +236,36 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
       ),
     );
   }
+
+  Widget _nothing() {
+    if (_more.failed) {
+      return EmptyState(
+        title: 'Videos could not be loaded',
+        message: 'Check your connection, then try again.',
+        actionLabel: 'Try again',
+        onAction: _more.refresh,
+      );
+    }
+    if (!_more.done) return const Center(child: OrbitLoader(size: 48, color: Colors.white));
+    return const EmptyState(
+      title: 'No videos yet',
+      message: 'Share the first one with + on Home.',
+    );
+  }
 }
 
 const _shadow = [Shadow(blurRadius: 8, color: Color(0x99000000))];
+
+/// How a video of [shape], its width over its height, sits in [space].
+///
+/// Every shape is welcome. It fills the space when that hides less than a
+/// fifth of it, and is shown whole when more would be lost.
+BoxFit videoFit(double? shape, Size space) {
+  if (shape == null || space.isEmpty) return BoxFit.contain;
+  final room = space.width / space.height;
+  final kept = shape < room ? shape / room : room / shape;
+  return kept >= 0.8 ? BoxFit.cover : BoxFit.contain;
+}
 
 /// One full-screen video with its author, words and actions.
 class VideoScreen extends StatefulWidget {
@@ -229,8 +301,6 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
   Widget build(BuildContext context) {
     final caption = postText('caption');
     final comments = post['commentCount'] is num ? (post['commentCount'] as num).toInt() : 0;
-    // Tall videos fill the screen; wide ones are shown whole.
-    final fit = (widget.media.shape ?? 0.56) < 0.7 ? BoxFit.cover : BoxFit.contain;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -244,7 +314,13 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             onDoubleTap: doubleTapLike,
             child: PinchZoom(
               onZooming: (zooming) => setState(() => _zooming = zooming),
-              child: ClipView(clip: widget.clip, media: widget.media, fit: fit),
+              child: LayoutBuilder(
+                builder: (context, box) => ClipView(
+                  clip: widget.clip,
+                  media: widget.media,
+                  fit: videoFit(widget.media.shape, box.biggest),
+                ),
+              ),
             ),
           ),
         ),
@@ -347,18 +423,20 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
         },
       );
 
+  static Widget _icon(MarzIcons icon, {bool on = true}) =>
+      MarzIcon(icon, on: on, size: 30, color: Colors.white, shadow: true);
+
   Widget _actions(int comments) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           _Action(
-            icon: isLiked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-            color: isLiked ? Theme.of(context).colorScheme.tertiary : Colors.white,
+            icon: _icon(MarzIcons.heart, on: isLiked),
             tooltip: isLiked ? 'Unlike' : 'Like',
             count: likeCount,
             onPressed: toggleLike,
           ),
           _Action(
-            icon: CupertinoIcons.chat_bubble,
+            icon: _icon(MarzIcons.comment),
             tooltip: 'Comments',
             count: comments,
             onPressed: openComments,
@@ -368,8 +446,7 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             builder: (context, _) {
               final saved = PostList.saved.contains(postId);
               return _Action(
-                icon: saved ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark,
-                color: saved ? Theme.of(context).colorScheme.primary : Colors.white,
+                icon: _icon(MarzIcons.bookmark, on: saved),
                 tooltip: saved ? 'Remove from saved' : 'Save',
                 onPressed: () => changeList(
                   () => PostList.saved.toggle(postId),
@@ -380,13 +457,18 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
           ),
           Builder(
             builder: (button) => _Action(
-              icon: CupertinoIcons.paperplane,
+              icon: _icon(MarzIcons.share),
               tooltip: 'Share',
               onPressed: sharing ? null : () => share(button),
             ),
           ),
           _Action(
-            icon: CupertinoIcons.ellipsis,
+            icon: const Icon(
+              CupertinoIcons.ellipsis,
+              size: 29,
+              color: Colors.white,
+              shadows: _shadow,
+            ),
             tooltip: 'More options',
             onPressed: openPostMenu,
           ),
@@ -400,14 +482,12 @@ class _Action extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.count = 0,
-    this.color = Colors.white,
   });
 
-  final IconData icon;
+  final Widget icon;
   final String tooltip;
   final VoidCallback? onPressed;
   final int count;
-  final Color color;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -417,7 +497,7 @@ class _Action extends StatelessWidget {
             IconButton(
               tooltip: tooltip,
               onPressed: onPressed,
-              icon: Icon(icon, size: 29, color: color, shadows: _shadow),
+              icon: icon,
             ),
             if (count > 0)
               Text(

@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';
@@ -7,6 +6,7 @@ import 'package:myapp/services/photos.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/shop_bar.dart';
 
@@ -226,7 +226,7 @@ class _CartRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final placeholder = ColoredBox(
       color: scheme.surfaceContainer,
-      child: Icon(CupertinoIcons.bag, color: scheme.onSurfaceVariant),
+      child: Center(child: MarzIcon(MarzIcons.bag, on: false, color: scheme.onSurfaceVariant)),
     );
     return InkWell(
       onTap: onOpen,
@@ -272,7 +272,7 @@ class _CartRow extends StatelessWidget {
             IconButton(
               tooltip: 'Remove ${line.title}',
               onPressed: onRemove,
-              icon: Icon(CupertinoIcons.trash, size: 21, color: scheme.onSurfaceVariant),
+              icon: MarzIcon(MarzIcons.bin, size: 22, color: scheme.onSurfaceVariant),
             ),
           ],
         ),

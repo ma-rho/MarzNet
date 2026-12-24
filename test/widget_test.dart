@@ -8,7 +8,7 @@ import 'package:myapp/services/account_service.dart';
 const _pages = [
   Text('home page'),
   Text('discover page'),
-  Text('create page'),
+  Text('videos page'),
   Text('activity page'),
   Text('profile page'),
 ];
@@ -64,7 +64,7 @@ void main() {
 
     for (final (label, page) in [
       ('Discover', 'discover page'),
-      ('Create', 'create page'),
+      ('Videos', 'videos page'),
       ('Activity', 'activity page'),
       ('Profile', 'profile page'),
       ('Home', 'home page'),

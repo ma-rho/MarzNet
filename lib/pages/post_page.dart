@@ -13,17 +13,18 @@ import 'package:myapp/services/post_service.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/linked_item.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 
 enum PostKind {
-  photos('Photos', Icons.photo_library_outlined),
-  video('Video', Icons.videocam_outlined),
-  music('Music', Icons.music_note_outlined),
-  product('Sell', Icons.sell_outlined);
+  photos('Photos', MarzIcons.photo),
+  video('Video', MarzIcons.record),
+  music('Music', MarzIcons.music),
+  product('Sell', MarzIcons.tag);
 
   const PostKind(this.label, this.icon);
 
   final String label;
-  final IconData icon;
+  final MarzIcons icon;
 }
 
 /// Creates a post.
@@ -247,7 +248,40 @@ class _PostPageState extends State<PostPage> {
     if (error == null) {
       HapticFeedback.mediumImpact();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Shared.')));
+      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
     }
+  }
+
+  /// Whether leaving would lose something.
+  bool get _hasDraft =>
+      _photos.isNotEmpty ||
+      _video != null ||
+      _music != null ||
+      [_caption, _title, _artist, _name, _description, _price]
+          .any((field) => field.text.trim().isNotEmpty);
+
+  Future<void> _close() async {
+    if (_sharing) return;
+    final navigator = Navigator.of(context);
+    if (_hasDraft) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Leave without sharing?'),
+          content: const Text('What you have added here will be lost.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Leave'),
+            ),
+          ],
+        ),
+      );
+      if (leave != true || !mounted) return;
+    }
+    navigator.pop();
   }
 
   void _clear() {
@@ -264,62 +298,72 @@ class _PostPageState extends State<PostPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Create'),
-        centerTitle: false,
-        automaticallyImplyLeading: false,
-        actions: [
-          TextButton.icon(
-            onPressed: _sharing
-                ? null
-                : () {
-                    final uid = FirebaseAuth.instance.currentUser?.uid;
-                    if (uid != null) createStory(context, uid: uid);
-                  },
-            icon: const Icon(Icons.add_circle_outline, size: 20),
-            label: const Text('Story'),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _close();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Create'),
+          centerTitle: false,
+          leading: IconButton(
+            tooltip: 'Close',
+            icon: const MarzIcon(MarzIcons.close),
+            onPressed: _sharing ? null : _close,
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: AbsorbPointer(
-              absorbing: _sharing,
-              child: SingleChildScrollView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        PostKindPicker(
-                          selected: _kind,
-                          onSelected: (kind) => setState(() {
-                            _kind = kind;
-                            _error = null;
-                          }),
-                        ),
-                        const SizedBox(height: 16),
-                        ...switch (_kind) {
-                          PostKind.photos => [_photoStrip(), ..._captionField()],
-                          PostKind.video => [_videoBox(scheme), ..._captionField()],
-                          PostKind.music => [_musicBox(), ..._musicFields(), ..._captionField()],
-                          PostKind.product => [_photoStrip(), ..._productFields()],
-                        },
-                      ],
+          actions: [
+            TextButton.icon(
+              onPressed: _sharing
+                  ? null
+                  : () {
+                      final uid = FirebaseAuth.instance.currentUser?.uid;
+                      if (uid != null) createStory(context, uid: uid);
+                    },
+              icon: const MarzIcon(MarzIcons.story, size: 22),
+              label: const Text('Story'),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: AbsorbPointer(
+                absorbing: _sharing,
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          PostKindPicker(
+                            selected: _kind,
+                            onSelected: (kind) => setState(() {
+                              _kind = kind;
+                              _error = null;
+                            }),
+                          ),
+                          const SizedBox(height: 16),
+                          ...switch (_kind) {
+                            PostKind.photos => [_photoStrip(), ..._captionField()],
+                            PostKind.video => [_videoBox(scheme), ..._captionField()],
+                            PostKind.music => [_musicBox(), ..._musicFields(), ..._captionField()],
+                            PostKind.product => [_photoStrip(), ..._productFields()],
+                          },
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          _footer(scheme),
-        ],
+            _footer(scheme),
+          ],
+        ),
       ),
     );
   }
@@ -391,14 +435,14 @@ class _PostPageState extends State<PostPage> {
       return _Choice(
         note: 'Up to 60 seconds. Tall videos look best.',
         actions: [
-          ('Record', Icons.videocam_outlined, () => _chooseVideo(camera: true)),
-          ('Choose a video', Icons.video_library_outlined, () => _chooseVideo(camera: false)),
+          ('Record', MarzIcons.record, () => _chooseVideo(camera: true)),
+          ('Choose a video', MarzIcons.videos, () => _chooseVideo(camera: false)),
         ],
       );
     }
     final seconds = details.length.inSeconds;
     return _Chosen(
-      icon: Icons.movie_outlined,
+      icon: MarzIcons.videos,
       title: 'Video ready',
       note: '${seconds < 1 ? 1 : seconds} seconds',
       onRemove: () => setState(() {
@@ -412,10 +456,10 @@ class _PostPageState extends State<PostPage> {
       ? _Choice(
           note: 'A song, beat or sound, as MP3, M4A or WAV. '
               'Only share what you have the right to use.',
-          actions: [('Choose a file', Icons.library_music_outlined, _chooseMusic)],
+          actions: [('Choose a file', MarzIcons.music, _chooseMusic)],
         )
       : _Chosen(
-          icon: Icons.music_note,
+          icon: MarzIcons.music,
           title: _music!.name,
           note: '${(_music!.bytes.length / 1024 / 1024).toStringAsFixed(1)} MB',
           onRemove: () => setState(() => _music = null),
@@ -431,7 +475,7 @@ class _PostPageState extends State<PostPage> {
             onTap: _linkItem,
             trailing: IconButton(
               tooltip: 'Remove the linked item',
-              icon: const Icon(Icons.close),
+              icon: const MarzIcon(MarzIcons.close, size: 20),
               onPressed: () => setState(() => _item = null),
             ),
           )
@@ -440,7 +484,7 @@ class _PostPageState extends State<PostPage> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: _linkItem,
-              icon: const Icon(Icons.sell_outlined, size: 20),
+              icon: const MarzIcon(MarzIcons.tag, size: 22),
               label: const Text('Link an item you sell'),
             ),
           ),
@@ -531,8 +575,9 @@ class PostKindPicker extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
                       child: Column(
                         children: [
-                          Icon(
+                          MarzIcon(
                             kind.icon,
+                            on: kind == selected,
                             color: kind == selected
                                 ? scheme.onPrimaryContainer
                                 : scheme.onSurfaceVariant,
@@ -586,8 +631,8 @@ class PhotoStrip extends StatelessWidget {
       return _Choice(
         note: 'Up to $limit photos. The first one is the cover.',
         actions: [
-          ('Camera', Icons.photo_camera_outlined, onCamera),
-          ('Choose photos', Icons.photo_library_outlined, onGallery),
+          ('Camera', MarzIcons.camera, onCamera),
+          ('Choose photos', MarzIcons.photo, onGallery),
         ],
       );
     }
@@ -630,7 +675,7 @@ class PhotoStrip extends StatelessWidget {
                         minimumSize: const Size.square(28),
                         padding: EdgeInsets.zero,
                       ),
-                      icon: const Icon(Icons.close, size: 16),
+                      icon: const MarzIcon(MarzIcons.close, size: 14),
                       onPressed: () => onRemove(index),
                     ),
                   ),
@@ -645,12 +690,12 @@ class PhotoStrip extends StatelessWidget {
             children: [
               TextButton.icon(
                 onPressed: onGallery,
-                icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
+                icon: const MarzIcon(MarzIcons.photo, size: 22),
                 label: const Text('Add photos'),
               ),
               TextButton.icon(
                 onPressed: onCamera,
-                icon: const Icon(Icons.photo_camera_outlined, size: 20),
+                icon: const MarzIcon(MarzIcons.camera, size: 22),
                 label: const Text('Camera'),
               ),
             ],
@@ -665,7 +710,7 @@ class _Choice extends StatelessWidget {
   const _Choice({required this.note, required this.actions});
 
   final String note;
-  final List<(String, IconData, VoidCallback)> actions;
+  final List<(String, MarzIcons, VoidCallback)> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -687,7 +732,7 @@ class _Choice extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onPressed,
                   style: OutlinedButton.styleFrom(backgroundColor: scheme.surface),
-                  icon: Icon(icon, size: 20),
+                  icon: MarzIcon(icon, size: 22),
                   label: Text(label),
                 ),
             ],
@@ -715,7 +760,7 @@ class _SellingSoon extends StatelessWidget {
     return MergeSemantics(
       child: Row(
         children: [
-          Icon(Icons.sell_outlined, size: 22, color: scheme.onSurfaceVariant),
+          MarzIcon(MarzIcons.tag, on: false, size: 22, color: scheme.onSurfaceVariant),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -750,7 +795,7 @@ class _Chosen extends StatelessWidget {
     required this.onRemove,
   });
 
-  final IconData icon;
+  final MarzIcons icon;
   final String title;
   final String note;
   final VoidCallback onRemove;
@@ -763,12 +808,12 @@ class _Chosen extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       child: ListTile(
         contentPadding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
-        leading: Icon(icon, color: scheme.secondary, size: 30),
+        leading: MarzIcon(icon, color: scheme.onSurface, size: 30),
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(note),
         trailing: IconButton(
           tooltip: 'Remove',
-          icon: const Icon(Icons.close),
+          icon: const MarzIcon(MarzIcons.close, size: 20),
           onPressed: onRemove,
         ),
       ),

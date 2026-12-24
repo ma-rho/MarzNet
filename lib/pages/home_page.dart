@@ -1,12 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:myapp/pages/cart_page.dart';
 import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/pages/post_detail_page.dart';
+import 'package:myapp/pages/post_page.dart';
 import 'package:myapp/pages/story_viewer_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
@@ -15,6 +14,7 @@ import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/main_logo_widget.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_widget.dart';
 import 'package:myapp/widgets/skeleton.dart';
@@ -81,6 +81,18 @@ class _HomePageState extends State<HomePage> {
     if (_followingFeed.isFresh || changed) _followingFeed.refresh();
   }
 
+  void _create() {
+    if (_me == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in to share something.')),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const PostPage()),
+    );
+  }
+
   void _addStory() {
     final me = _me;
     if (me == null) {
@@ -113,7 +125,11 @@ class _HomePageState extends State<HomePage> {
         title: const MainLogoWidget(size: 27),
         centerTitle: false,
         actions: [
-          const CartButton(),
+          IconButton(
+            tooltip: 'Create',
+            icon: const MarzIcon(MarzIcons.add, size: 26),
+            onPressed: _create,
+          ),
           if (_me != null) const _InboxButton(),
           const SizedBox(width: 4),
         ],
@@ -209,7 +225,7 @@ class _HomePageState extends State<HomePage> {
     if (!_following) {
       return const EmptyState(
         title: 'Nothing here yet',
-        message: 'Posts will show up here. Share the first one from Create.',
+        message: 'Posts will show up here. Share the first one with + at the top.',
       );
     }
     final people =
@@ -262,8 +278,10 @@ class InboxIcon extends StatelessWidget {
         isLabelVisible: unread > 0,
         backgroundColor: scheme.primary,
         textColor: scheme.onPrimary,
+        // Clear of the icon's coral detail.
+        offset: const Offset(9, -7),
         label: ExcludeSemantics(child: Text(unread > 9 ? '9+' : '$unread')),
-        child: const Icon(CupertinoIcons.tray, size: 25),
+        child: const MarzIcon(MarzIcons.chat, size: 26),
       ),
     );
   }

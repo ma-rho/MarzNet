@@ -6,6 +6,7 @@ import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/linked_item.dart' show itemName;
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_tile.dart';
 
@@ -201,7 +202,7 @@ class TrackRow extends StatelessWidget {
           color: scheme.primaryContainer,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Icon(Icons.music_note, color: scheme.onPrimaryContainer),
+        child: Center(child: MarzIcon(MarzIcons.music, color: scheme.onPrimaryContainer)),
       ),
       title: Text(
         text('title').isEmpty ? 'Untitled track' : text('title'),
