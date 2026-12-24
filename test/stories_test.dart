@@ -243,6 +243,23 @@ void main() {
     expect(Playback.muted.value, isTrue);
   });
 
+  testWidgets('a story waits while someone pinches to look closer', (tester) async {
+    await _open(tester, source, [[_story('v1', 'ann'), _story('v2', 'ann')]]);
+    const url = 'https://example.test/v1';
+    final one = await tester.startGesture(const Offset(195, 380), pointer: 7);
+    final two = await tester.startGesture(const Offset(195, 460), pointer: 8);
+    await tester.pump();
+    await one.moveBy(const Offset(0, -60));
+    await two.moveBy(const Offset(0, 60));
+    await _settle(tester);
+    expect(player.isPlaying(url), isFalse);
+    await one.up();
+    await two.up();
+    await _settle(tester);
+    expect(find.text('caption v1'), findsOneWidget);
+    expect(player.isPlaying(url), isTrue);
+  });
+
   testWidgets('a story that has gone says so and is not counted as seen', (tester) async {
     source.gone.add('a1');
     await _open(tester, source, [[_story('a1', 'ann')]]);

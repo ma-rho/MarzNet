@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/pages/photo_viewer_page.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/widgets/network_photo.dart';
+import 'package:myapp/widgets/pinch_zoom.dart';
 
-/// A post's photos. Swipe sideways when there are several.
+/// A post's photos. Swipe sideways when there are several, pinch to look
+/// closer and tap to open them full screen.
 class PhotoCarousel extends StatefulWidget {
   const PhotoCarousel({super.key, required this.photos, this.semanticLabel});
 
@@ -14,7 +17,23 @@ class PhotoCarousel extends StatefulWidget {
 }
 
 class _PhotoCarouselState extends State<PhotoCarousel> {
+  final _pages = PageController();
   int _index = 0;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    final last = await openPhotos(context, widget.photos, start: _index);
+    // Carry on from the photo they were looking at.
+    if (mounted && last != _index && _pages.hasClients) _pages.jumpToPage(last);
+  }
+
+  Widget _touchable(Widget photo) =>
+      GestureDetector(onTap: _open, child: PinchZoom(lift: true, child: photo));
 
   Widget _photo(int index) => NetworkPhoto(
         url: widget.photos[index].url,
@@ -25,7 +44,7 @@ class _PhotoCarouselState extends State<PhotoCarousel> {
   @override
   Widget build(BuildContext context) {
     final count = widget.photos.length;
-    if (count == 1) return _photo(0);
+    if (count == 1) return _touchable(_photo(0));
     final scheme = Theme.of(context).colorScheme;
     return Column(
       children: [
@@ -35,14 +54,17 @@ class _PhotoCarouselState extends State<PhotoCarousel> {
             AspectRatio(
               aspectRatio: NetworkPhoto.limit(widget.photos.first.shape ?? 1),
               child: PageView.builder(
+                controller: _pages,
                 itemCount: count,
                 onPageChanged: (index) => setState(() => _index = index),
-                itemBuilder: (context, index) => FittedBox(
-                  fit: BoxFit.cover,
-                  clipBehavior: Clip.hardEdge,
-                  child: SizedBox(
-                    width: MediaQuery.sizeOf(context).width,
-                    child: _photo(index),
+                itemBuilder: (context, index) => _touchable(
+                  FittedBox(
+                    fit: BoxFit.cover,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: MediaQuery.sizeOf(context).width,
+                      child: _photo(index),
+                    ),
                   ),
                 ),
               ),

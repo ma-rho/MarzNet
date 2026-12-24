@@ -10,6 +10,7 @@ import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
 import 'package:myapp/widgets/orbit.dart';
+import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 import 'package:myapp/widgets/when_watched.dart';
 
@@ -50,7 +51,7 @@ class StorySource {
 }
 
 /// Stories, full screen. Tap the right side for the next and the left side for
-/// the one before, hold to pause, swipe sideways to change person and swipe
+/// the one before, hold to pause, pinch to look closer, swipe sideways to change person and swipe
 /// down to close.
 class StoryViewerPage extends StatefulWidget {
   const StoryViewerPage({
@@ -178,6 +179,7 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
 
   /// Held down, or busy with a question or a list.
   bool _held = false;
+  bool _zooming = false;
 
   Story get _story => widget.stories[_index];
 
@@ -391,19 +393,33 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
               onVerticalDragEnd: (details) {
                 if ((details.primaryVelocity ?? 0) > 300) Navigator.of(context).maybePop();
               },
-              child: _picture(),
+              child: PinchZoom(
+                // The story waits while someone looks closer.
+                onZooming: (zooming) {
+                  _zooming = zooming;
+                  _hold(zooming);
+                },
+                child: _picture(),
+              ),
             ),
           ),
-          SafeArea(
-            child: Column(
-              children: [
-                _progress(),
-                _header(),
-                const Spacer(),
-                if (_content?.caption case final caption? when caption.isNotEmpty)
-                  _caption(caption),
-                if (widget.isOwn) _seenBy(),
-              ],
+          IgnorePointer(
+            ignoring: _zooming,
+            child: AnimatedOpacity(
+              opacity: _zooming ? 0 : 1,
+              duration: const Duration(milliseconds: 120),
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    _progress(),
+                    _header(),
+                    const Spacer(),
+                    if (_content?.caption case final caption? when caption.isNotEmpty)
+                      _caption(caption),
+                    if (widget.isOwn) _seenBy(),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
