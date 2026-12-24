@@ -256,6 +256,17 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
 
 const _shadow = [Shadow(blurRadius: 8, color: Color(0x99000000))];
 
+/// How a video of [shape], its width over its height, sits in [space].
+///
+/// Every shape is welcome. It fills the space when that hides less than a
+/// fifth of it, and is shown whole when more would be lost.
+BoxFit videoFit(double? shape, Size space) {
+  if (shape == null || space.isEmpty) return BoxFit.contain;
+  final room = space.width / space.height;
+  final kept = shape < room ? shape / room : room / shape;
+  return kept >= 0.8 ? BoxFit.cover : BoxFit.contain;
+}
+
 /// One full-screen video with its author, words and actions.
 class VideoScreen extends StatefulWidget {
   const VideoScreen({super.key, required this.post, required this.media, required this.clip});
@@ -290,8 +301,6 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
   Widget build(BuildContext context) {
     final caption = postText('caption');
     final comments = post['commentCount'] is num ? (post['commentCount'] as num).toInt() : 0;
-    // Tall videos fill the screen; wide ones are shown whole.
-    final fit = (widget.media.shape ?? 0.56) < 0.7 ? BoxFit.cover : BoxFit.contain;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -305,7 +314,13 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             onDoubleTap: doubleTapLike,
             child: PinchZoom(
               onZooming: (zooming) => setState(() => _zooming = zooming),
-              child: ClipView(clip: widget.clip, media: widget.media, fit: fit),
+              child: LayoutBuilder(
+                builder: (context, box) => ClipView(
+                  clip: widget.clip,
+                  media: widget.media,
+                  fit: videoFit(widget.media.shape, box.biggest),
+                ),
+              ),
             ),
           ),
         ),

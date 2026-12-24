@@ -135,6 +135,18 @@ void main() {
     );
   });
 
+  test('videos of any shape are shown, and none loses much of its picture', () {
+    const phone = Size(390, 760);
+    expect(videoFit(9 / 16, phone), BoxFit.cover);
+    for (final shape in [2 / 3, 4 / 5, 1.0, 16 / 9, 21 / 9, 0.3]) {
+      expect(videoFit(shape, phone), BoxFit.contain, reason: '$shape');
+    }
+    // A tall video on a tablet or a phone on its side.
+    expect(videoFit(9 / 16, const Size(1024, 700)), BoxFit.contain);
+    expect(videoFit(16 / 9, const Size(844, 390)), BoxFit.cover);
+    expect(videoFit(null, phone), BoxFit.contain);
+  });
+
   test('typed prices are checked and rounded to pence', () {
     expect(readPrice('12,5', 'GBP')?.label, '£12.50');
     expect(readPrice('9.999', 'GBP')?.label, '£10.00');
