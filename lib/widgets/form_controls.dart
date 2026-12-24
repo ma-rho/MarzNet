@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// A text field with its label above it, an error below it and, for passwords,
@@ -200,4 +201,84 @@ class WordsField extends StatelessWidget {
           ),
         ],
       );
+}
+
+/// An empty space with the ways to fill it.
+class FileChoice extends StatelessWidget {
+  const FileChoice({super.key, required this.note, required this.actions});
+
+  final String note;
+  final List<(String, MarzIcons, VoidCallback)> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final (label, icon, onPressed) in actions)
+                OutlinedButton.icon(
+                  onPressed: onPressed,
+                  style: OutlinedButton.styleFrom(backgroundColor: scheme.surface),
+                  icon: MarzIcon(icon, size: 22),
+                  label: Text(label),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            note,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A video or track that has been chosen.
+class ChosenFileTile extends StatelessWidget {
+  const ChosenFileTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.note,
+    required this.onRemove,
+  });
+
+  final MarzIcons icon;
+  final String title;
+  final String note;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainer,
+      borderRadius: BorderRadius.circular(16),
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+        leading: MarzIcon(icon, color: scheme.onSurface, size: 30),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(note),
+        trailing: IconButton(
+          tooltip: 'Remove',
+          icon: const MarzIcon(MarzIcons.close, size: 20),
+          onPressed: onRemove,
+        ),
+      ),
+    );
+  }
 }

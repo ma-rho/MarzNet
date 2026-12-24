@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/pages/edit_profile_page.dart'; // Import the new edit profile page
 import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/storefront.dart';
 
@@ -108,6 +109,14 @@ class _ProfilePageState extends State<ProfilePage> {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const SavedPage()),
                 );
+              },
+            ),
+            ListTile(
+              leading: const MarzIcon(MarzIcons.music),
+              title: const Text('Sounds'),
+              onTap: () {
+                Navigator.pop(context);
+                openSounds(context);
               },
             ),
             ListTile(

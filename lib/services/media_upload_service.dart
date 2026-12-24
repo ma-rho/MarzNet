@@ -115,6 +115,20 @@ class MediaUploadService {
     return _put(uid, music, extension, onProgress: onProgress);
   }
 
+  /// Sends a recording to the server, exactly as it is. Nobody can open it
+  /// there, so this returns its place and not an address.
+  Future<String> uploadRecording({
+    required String uid,
+    required String fileName,
+    required Uint8List bytes,
+    ValueChanged<double>? onProgress,
+  }) async {
+    final extension = path.extension(fileName).toLowerCase();
+    final ref = _storage.ref().child('sound_uploads/$uid/${const Uuid().v4()}$extension');
+    await _send(ref, bytes, extension, onProgress: onProgress);
+    return ref.fullPath;
+  }
+
   /// Uploads files that belong together: all of them, or none.
   Future<List<String>> _putAll(
     String uid,
@@ -140,11 +154,21 @@ class MediaUploadService {
     String extension, {
     ValueChanged<double>? onProgress,
   }) async {
+    final ref = _storage.ref().child('user_uploads/$uid/${const Uuid().v4()}$extension');
+    await _send(ref, bytes, extension, onProgress: onProgress);
+    return ref.getDownloadURL();
+  }
+
+  Future<void> _send(
+    Reference ref,
+    Uint8List bytes,
+    String extension, {
+    ValueChanged<double>? onProgress,
+  }) async {
     final contentType = contentTypeFor('file$extension');
     if (contentType == null) {
       throw UnsupportedError('This file type is not supported.');
     }
-    final ref = _storage.ref().child('user_uploads/$uid/${const Uuid().v4()}$extension');
     final task = ref.putData(
       bytes,
       SettableMetadata(
@@ -164,7 +188,7 @@ class MediaUploadService {
             onError: (_) {},
           );
     try {
-      return await (await task).ref.getDownloadURL();
+      await task;
     } finally {
       await progress?.cancel();
     }

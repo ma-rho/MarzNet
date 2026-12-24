@@ -14,6 +14,9 @@ class PostList extends ChangeNotifier {
   static final PostList cart = PostList._('cart');
   static final PostList saved = PostList._('saved');
 
+  /// Saved sounds, by their own IDs.
+  static final PostList sounds = PostList._('savedSounds');
+
   final String _collection;
 
   StreamSubscription<User?>? _account;

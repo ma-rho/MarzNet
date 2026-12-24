@@ -13,6 +13,7 @@ import 'package:myapp/services/post_service.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/shop/listing_form.dart';
+import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -459,7 +460,7 @@ class _PostPageState extends State<PostPage> {
   Widget _videoBox(ColorScheme scheme) {
     final details = _videoDetails;
     if (_video == null || details == null) {
-      return _Choice(
+      return FileChoice(
         note: 'Up to 60 seconds. Tall videos look best.',
         actions: [
           ('Record', MarzIcons.record, () => _chooseVideo(camera: true)),
@@ -468,7 +469,7 @@ class _PostPageState extends State<PostPage> {
       );
     }
     final seconds = details.length.inSeconds;
-    return _Chosen(
+    return ChosenFileTile(
       icon: MarzIcons.videos,
       title: 'Video ready',
       note: '${seconds < 1 ? 1 : seconds} seconds',
@@ -480,12 +481,12 @@ class _PostPageState extends State<PostPage> {
   }
 
   Widget _musicBox() => _music == null
-      ? _Choice(
+      ? FileChoice(
           note: 'A song, beat or sound, as MP3, M4A or WAV. '
               'Only share what you have the right to use.',
           actions: [('Choose a file', MarzIcons.music, _chooseMusic)],
         )
-      : _Chosen(
+      : ChosenFileTile(
           icon: MarzIcons.music,
           title: _music!.name,
           note: '${(_music!.bytes.length / 1024 / 1024).toStringAsFixed(1)} MB',
@@ -529,6 +530,15 @@ class _PostPageState extends State<PostPage> {
         const SizedBox(height: 14),
         WordsField(label: 'Artist', controller: _artist, limit: 120),
         const SizedBox(height: 14),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const MarzIcon(MarzIcons.sound, size: 26),
+          title: const Text('Add it to Sounds instead'),
+          subtitle: const Text('For the sound library, where others can find and use it.'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _sharing ? null : () => openSounds(context),
+        ),
+        const SizedBox(height: 6),
         const _SellingSoon(),
       ];
 
@@ -624,7 +634,7 @@ class PhotoStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (photos.isEmpty) {
-      return _Choice(
+      return FileChoice(
         note: 'Up to $limit photos. The first one is the cover.',
         actions: [
           ('Camera', MarzIcons.camera, onCamera),
@@ -737,50 +747,6 @@ class PhotoStrip extends StatelessWidget {
   }
 }
 
-/// An empty space with the ways to fill it.
-class _Choice extends StatelessWidget {
-  const _Choice({required this.note, required this.actions});
-
-  final String note;
-  final List<(String, MarzIcons, VoidCallback)> actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final (label, icon, onPressed) in actions)
-                OutlinedButton.icon(
-                  onPressed: onPressed,
-                  style: OutlinedButton.styleFrom(backgroundColor: scheme.surface),
-                  icon: MarzIcon(icon, size: 22),
-                  label: Text(label),
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            note,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Selling files is planned. Until buyers can pay and the full file can be
 /// kept from people who have not, this only says that it is coming.
 class _SellingSoon extends StatelessWidget {
@@ -813,41 +779,6 @@ class _SellingSoon extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// A video or track that has been chosen.
-class _Chosen extends StatelessWidget {
-  const _Chosen({
-    required this.icon,
-    required this.title,
-    required this.note,
-    required this.onRemove,
-  });
-
-  final MarzIcons icon;
-  final String title;
-  final String note;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(16),
-      child: ListTile(
-        contentPadding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
-        leading: MarzIcon(icon, color: scheme.onSurface, size: 30),
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(note),
-        trailing: IconButton(
-          tooltip: 'Remove',
-          icon: const MarzIcon(MarzIcons.close, size: 20),
-          onPressed: onRemove,
-        ),
       ),
     );
   }

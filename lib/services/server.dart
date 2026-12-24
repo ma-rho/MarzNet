@@ -16,10 +16,14 @@ class Server {
   /// Beside the database, in London. The same as in functions/src/index.ts.
   static const _region = 'europe-west2';
 
-  static Future<Map<String, dynamic>> _call(String endpoint, Map<String, dynamic> input) async {
+  static Future<Map<String, dynamic>> _call(
+    String endpoint,
+    Map<String, dynamic> input, {
+    Duration wait = const Duration(seconds: 30),
+  }) async {
     try {
       final answer = await FirebaseFunctions.instanceFor(region: _region)
-          .httpsCallable(endpoint, options: HttpsCallableOptions(timeout: const Duration(seconds: 30)))
+          .httpsCallable(endpoint, options: HttpsCallableOptions(timeout: wait))
           .call<Map<Object?, Object?>>(input);
       return Map<String, dynamic>.from(answer.data);
     } on FirebaseFunctionsException catch (e) {
@@ -46,6 +50,15 @@ class Server {
 
   static Future<void> setListingStatus(String id, String status) =>
       _call('setListingStatus', {'id': id, 'status': status});
+
+  /// Turns an uploaded recording into a sound. Long ones take a little while.
+  static Future<void> createSound(Map<String, dynamic> sound) =>
+      _call('createSound', sound, wait: const Duration(minutes: 3));
+
+  static Future<void> changeSound(String id, Map<String, dynamic> change) =>
+      _call('changeSound', {...change, 'id': id});
+
+  static Future<void> deleteSound(String id) => _call('deleteSound', {'id': id});
 
   static Future<void> report({
     required String kind,

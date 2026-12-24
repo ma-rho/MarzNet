@@ -9,6 +9,7 @@ import 'package:myapp/pages/video_feed_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/shop/shop_view.dart';
+import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -262,6 +263,16 @@ class _DiscoverPageState extends State<DiscoverPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
+          if (_category == DiscoverCategory.music)
+            SliverToBoxAdapter(
+              child: ListTile(
+                leading: const MarzIcon(MarzIcons.sound, size: 28),
+                title: const Text('Sound library'),
+                subtitle: const Text('Music, beats and effects by genre and mood'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openSounds(context),
+              ),
+            ),
           if (showPeople)
             SliverList.builder(
               itemCount: onlyPeople || people.length < 4 ? people.length : 4,
