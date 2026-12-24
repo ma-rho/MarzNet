@@ -34,17 +34,24 @@ class Server {
 
   /// The server's own words where it chose them, and plain ones otherwise.
   @visibleForTesting
-  static String messageFor(String code, String? message) => switch (code) {
-        'invalid-argument' || 'failed-precondition' || 'resource-exhausted' || 'unauthenticated'
-            when message != null && message.isNotEmpty =>
-          message,
-        'not-found' when message != null && message != message.toUpperCase() => message,
-        // Google's own words, for a part of the server that was not published.
-        'not-found' => 'This part of MarzNet is not ready yet. Please try again later.',
-        'unavailable' || 'deadline-exceeded' =>
-          'MarzNet could not be reached. Check your connection, then try again.',
-        _ => 'That did not work. Please try again.',
-      };
+  static String messageFor(String code, String? message) {
+    // Google answers in capitals when it never reached MarzNet's code.
+    final chosen = message != null && message != message.toUpperCase();
+    return switch (code) {
+      'invalid-argument' ||
+      'failed-precondition' ||
+      'resource-exhausted' ||
+      'unauthenticated' ||
+      'not-found' when chosen =>
+        message,
+      // Not published yet, or published in the last few minutes.
+      'not-found' || 'unauthenticated' =>
+        'This part of MarzNet is not ready yet. Please try again in a few minutes.',
+      'unavailable' || 'deadline-exceeded' =>
+        'MarzNet could not be reached. Check your connection, then try again.',
+      _ => 'That did not work. Please try again.',
+    };
+  }
 
   /// Puts an item up for sale, or changes [id]. Returns its post's ID.
   static Future<String> saveListing(Map<String, dynamic> item, {String? id}) async =>

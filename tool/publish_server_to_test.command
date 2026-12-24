@@ -56,5 +56,5 @@ if ! publish; then
   publish || stop "Publishing did not finish. Copy the text in this window and send it to Claude."
 fi
 
-printf '\nThe test server is published. New indexes can take a few minutes to be ready.\n'
+printf '\nThe test server is published. Give Google about five minutes to switch it on before you try it.\n'
 read -r -p "Press Return to close."

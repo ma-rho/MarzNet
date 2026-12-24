@@ -148,6 +148,8 @@ void main() {
     for (final missing in ['NOT_FOUND', 'NOT FOUND', null]) {
       expect(Server.messageFor('not-found', missing), contains('not ready yet'));
     }
+    expect(Server.messageFor('unauthenticated', 'UNAUTHENTICATED'), contains('not ready yet'));
+    expect(Server.messageFor('unauthenticated', 'Sign in first.'), 'Sign in first.');
     expect(Server.messageFor('not-found', 'That item could not be found.'), contains('item'));
     expect(Server.messageFor('unavailable', null), contains('connection'));
   });
