@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
@@ -21,7 +22,7 @@ abstract final class Playback {
   }
 }
 
-/// Plays one video or piece of music from the internet.
+/// Plays one video or piece of music, from the internet or a file on the phone.
 ///
 /// It plays only while [active], which is whether someone can see it, and
 /// stops for good after [maxPlays], so a phone left on a video does not keep
@@ -69,11 +70,12 @@ class ClipController extends ChangeNotifier {
 
   Future<void> _load() async {
     _failed = false;
-    final player = VideoPlayerController.networkUrl(
-      Uri.parse(url),
-      // Do not stop someone's own music for a silent video.
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: !isMusic),
-    );
+    final address = Uri.parse(url);
+    // Do not stop someone's own music for a silent video.
+    final options = VideoPlayerOptions(mixWithOthers: !isMusic);
+    final player = address.isScheme('file')
+        ? VideoPlayerController.file(File.fromUri(address), videoPlayerOptions: options)
+        : VideoPlayerController.networkUrl(address, videoPlayerOptions: options);
     _player = player;
     try {
       await player.initialize();

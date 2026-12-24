@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:myapp/services/media_upload_service.dart';
@@ -10,6 +11,7 @@ import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/shop_filters.dart' show ChoiceChips;
 import 'package:myapp/sounds/sound.dart';
 import 'package:myapp/sounds/sound_service.dart';
+import 'package:myapp/sounds/sound_trim_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 
@@ -95,6 +97,9 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
   final _form = SoundForm();
   final _uploads = MediaUploadService();
   PlatformFile? _file;
+
+  /// The part to use instead of all of [_file].
+  TrimmedSound? _trimmed;
   XFile? _picture;
   Uint8List? _pictureBytes;
   bool _isStaff = false;
@@ -134,6 +139,7 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
       }
       setState(() {
         _file = file;
+        _trimmed = null;
         _sentFile = null;
         _error = null;
         if (_form.title.text.isEmpty) {
@@ -144,6 +150,17 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
       debugPrint('Could not open a sound: $e');
       if (mounted) setState(() => _error = 'That file could not be opened. Please try another one.');
     }
+  }
+
+  Future<void> _trim() async {
+    FocusScope.of(context).unfocus();
+    final trimmed = await SoundTrimPage.open(context, _file!.path!, part: _trimmed?.part);
+    if (trimmed == null || !mounted) return;
+    setState(() {
+      _trimmed = trimmed.part == null ? null : trimmed;
+      _sentFile = null;
+      _error = null;
+    });
   }
 
   Future<void> _choosePicture() async {
@@ -175,8 +192,8 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
     try {
       _sentFile ??= await _uploads.uploadRecording(
         uid: uid,
-        fileName: file!.name,
-        bytes: file.bytes!,
+        fileName: _trimmed == null ? file!.name : trimmedName(file!.name),
+        bytes: _trimmed?.bytes ?? file.bytes!,
         onProgress: (done) {
           if (mounted) setState(() => _done = done);
         },
@@ -250,12 +267,15 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
                               : ChosenFileTile(
                                   icon: MarzIcons.music,
                                   title: _file!.name,
-                                  note: '${(_file!.size / 1024 / 1024).toStringAsFixed(1)} MB',
+                                  note: '${((_trimmed?.bytes.length ?? _file!.size) / 1024 / 1024).toStringAsFixed(1)} MB',
                                   onRemove: () => setState(() {
                                     _file = null;
+                                    _trimmed = null;
                                     _sentFile = null;
                                   }),
                                 ),
+                          if (_file != null && !kIsWeb && SoundCutter.canCut(_file!.path))
+                            TrimButton(part: _trimmed?.part, onPressed: _trim),
                           const SizedBox(height: 16),
                           SoundFields(
                             form: _form,

@@ -14,6 +14,7 @@ import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/shop/listing_form.dart';
 import 'package:myapp/sounds/sound_library_page.dart';
+import 'package:myapp/sounds/sound_trim_page.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -57,6 +58,10 @@ class _PostPageState extends State<PostPage> {
   XFile? _video;
   VideoDetails? _videoDetails;
   ChosenFile? _music;
+
+  /// The track as it was chosen, so it can be trimmed again.
+  ({String name, String path})? _wholeMusic;
+  SoundPart? _musicPart;
   FeedPost? _item;
   String? _error;
   bool _picking = false;
@@ -175,9 +180,27 @@ class _PostPageState extends State<PostPage> {
         if (!mounted) return;
         setState(() {
           _music = (name: file.name, bytes: bytes);
+          _musicPart = null;
+          // The web has no file to go back to, and cannot trim.
+          final path = kIsWeb ? null : file.path;
+          _wholeMusic = path == null ? null : (name: file.name, path: path);
           if (_title.text.isEmpty) {
             _title.text = file.name.replaceFirst(RegExp(r'\.\w+$'), '');
           }
+        });
+      });
+
+  Future<void> _trimMusic() => _pick(() async {
+        final (:name, :path) = _wholeMusic!;
+        final trimmed = await SoundTrimPage.open(context, path, part: _musicPart);
+        if (trimmed == null || !mounted) return;
+        final (:bytes, :part) = trimmed;
+        if (part != null && bytes.length >= _maxMusicBytes) {
+          throw const VideoException('That part is too large. Please choose a shorter one.');
+        }
+        setState(() {
+          _music = (name: part == null ? name : trimmedName(name), bytes: bytes);
+          _musicPart = part;
         });
       });
 
@@ -319,6 +342,8 @@ class _PostPageState extends State<PostPage> {
     _video = null;
     _videoDetails = null;
     _music = null;
+    _wholeMusic = null;
+    _musicPart = null;
     _item = null;
   }
 
@@ -486,11 +511,17 @@ class _PostPageState extends State<PostPage> {
               'Only share what you have the right to use.',
           actions: [('Choose a file', MarzIcons.music, _chooseMusic)],
         )
-      : ChosenFileTile(
-          icon: MarzIcons.music,
-          title: _music!.name,
-          note: '${(_music!.bytes.length / 1024 / 1024).toStringAsFixed(1)} MB',
-          onRemove: () => setState(() => _music = null),
+      : Column(
+          children: [
+            ChosenFileTile(
+              icon: MarzIcons.music,
+              title: _music!.name,
+              note: '${(_music!.bytes.length / 1024 / 1024).toStringAsFixed(1)} MB',
+              onRemove: () => setState(() => _music = null),
+            ),
+            if (SoundCutter.canCut(_wholeMusic?.path))
+              TrimButton(part: _musicPart, onPressed: _trimMusic),
+          ],
         );
 
   List<Widget> _captionField() => [

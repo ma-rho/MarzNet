@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
@@ -7,6 +9,7 @@ import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/sounds/sound_page.dart';
 import 'package:myapp/sounds/sound_preview.dart';
 import 'package:myapp/sounds/sound_row.dart';
+import 'package:myapp/sounds/sound_trim_page.dart';
 import 'package:myapp/sounds/sound_upload_page.dart';
 import 'package:myapp/sounds/waveform.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -56,6 +59,23 @@ Future<void> _pump(
       home: Scaffold(body: child),
     ),
   );
+}
+
+/// Stands in for the phone's audio tools, with a ten-second file.
+class _Cutter extends SoundCutter {
+  final cuts = <SoundPart?>[];
+  bool broken = false;
+
+  @override
+  Future<({Duration length, List<int> bars})> open(String path) async =>
+      (length: const Duration(seconds: 10), bars: [for (var i = 0; i < 100; i++) i]);
+
+  @override
+  Future<Uint8List> cut(String path, SoundPart? part) async {
+    cuts.add(part);
+    if (broken) throw Exception('no room');
+    return Uint8List(3);
+  }
 }
 
 void main() {
@@ -264,5 +284,87 @@ void main() {
     form.collecting = 'yes';
     expect(form.toMap(), containsPair('allowReuse', false));
     expect(find.textContaining('free library'), findsNothing);
+  });
+
+  testWidgets('a sound can be trimmed, heard and put back', (tester) async {
+    final player = FakePlayer();
+    VideoPlayerPlatform.instance = player;
+    final cutter = _Cutter();
+    TrimmedSound? result;
+    await _pump(
+      tester,
+      size: const Size(320, 640),
+      textScale: 1.3,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => result = await Navigator.push<TrimmedSound>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => SoundTrimPage(path: '/tmp/a.mp3', cutter: cutter),
+            ),
+          ),
+          child: const Text('Open'),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> tap(String tooltip) async {
+      await tester.ensureVisible(find.byTooltip(tooltip));
+      await tester.tap(find.byTooltip(tooltip));
+      await settle();
+    }
+
+    await tester.tap(find.text('Open'));
+    await settle();
+    expect(find.text('Use the whole sound'), findsOneWidget);
+    expect(find.text('0:10.0'), findsOneWidget);
+    await tap('Start half a second later');
+    await tap('Start half a second later');
+    await tap('End half a second earlier');
+    expect(find.text('0:01.0'), findsOneWidget);
+    expect(find.text('0:09.5'), findsOneWidget);
+    expect(find.text('0:08.5 chosen'), findsOneWidget);
+
+    const file = 'file:///tmp/a.mp3';
+    await tap('Play this part');
+    expect(player.isPlaying(file), isTrue);
+    // It stops at the end of the part, not the end of the file.
+    player.positions[player.idOf(file)] = const Duration(milliseconds: 9600);
+    await settle();
+    expect(player.isPlaying(file), isFalse);
+
+    // The ends cannot cross.
+    final slider = tester.widget<RangeSlider>(find.byType(RangeSlider));
+    slider.onChanged!(const RangeValues(9400, 9500));
+    await tester.pump();
+    expect(find.text('0:01.0 chosen'), findsOneWidget);
+
+    cutter.broken = true;
+    await tester.tap(find.text('Use this part'));
+    await settle();
+    expect(find.textContaining('could not be cut out'), findsOneWidget);
+    cutter.broken = false;
+    await tester.tap(find.text('Use this part'));
+    await settle();
+    expect(find.text('Open'), findsOneWidget);
+    expect(result!.part, (
+      start: const Duration(milliseconds: 8500),
+      end: const Duration(milliseconds: 9500),
+    ));
+    expect(trimmedName('My song.v2.mp3'), 'My song.v2.m4a');
+
+    await tester.tap(find.text('Open'));
+    await settle();
+    await tap('End half a second earlier');
+    await tester.tap(find.text('Use it all'));
+    await tester.pump();
+    await tester.tap(find.text('Use the whole sound'));
+    await settle();
+    expect(cutter.cuts.last, isNull);
   });
 }
