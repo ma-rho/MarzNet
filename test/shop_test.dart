@@ -73,6 +73,7 @@ void main() {
 
   testWidgets('the cart lists items, adds up and cannot take money yet', (tester) async {
     String? removed;
+    final opened = <String>[];
     await _pump(
       tester,
       CartView(
@@ -86,9 +87,13 @@ void main() {
           CartLine.fromPost('c', null),
         ],
         onRemove: (id) => removed = id,
+        onOpen: opened.add,
       ),
     );
     expect(find.text('£57.50'), findsOneWidget);
+    await tester.tap(find.text('Tote bag'));
+    await tester.tap(find.text('No longer for sale'));
+    expect(opened, ['b']);
     expect(find.text('No longer for sale'), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
     await tester.tap(find.byTooltip('Remove Tote bag'));

@@ -157,8 +157,10 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> with SingleTickerProvide
   static const _doubleTapZoom = 2.5;
 
   late final _place = TransformationController()..addListener(_noteZoom);
-  late final _glide = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))
-    ..addListener(() => _place.value = _path.transform(Curves.easeOut.transform(_glide.value)));
+  late final AnimationController _glide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..addListener(() => _place.value = _path.transform(Curves.easeOut.transform(_glide.value)));
   Matrix4Tween _path = Matrix4Tween();
   Offset _tappedAt = Offset.zero;
   bool _zoomed = false;
