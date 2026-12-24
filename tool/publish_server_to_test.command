@@ -37,7 +37,7 @@ echo "Using Node $(node --version)."
 firebase() { npx --yes firebase-tools@14 "$@"; }
 
 echo "Preparing the server..."
-npm --prefix functions install --no-fund --no-audit --omit=optional ||
+npm --prefix functions install --no-fund --no-audit ||
   stop "The server's parts could not be downloaded. Check your connection, then try again."
 
 echo "Checking your Google sign-in. A browser may open: use the account that owns marznet-test."
