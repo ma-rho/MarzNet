@@ -296,3 +296,58 @@ test('bios: your own, short, and never anything private beside them', async () =
 test('posts: a story can no longer be shared as a public post', async () => {
   await assertFails(addDoc(collection(ann, 'posts'), { ...post('ann'), type: 'story' }));
 });
+test('items for sale: only the server saves them, so no price can be made up', async () => {
+  const listing = { ...post('ann'), type: 'product', productName: 'Jacket', price: 1, currency: 'GBP' };
+  await assertFails(addDoc(collection(ann, 'posts'), listing));
+  await assertFails(addDoc(collection(ann, 'posts'), { ...post('ann'), price: 1 }));
+  await env.withSecurityRulesDisabled((admin) =>
+    setDoc(doc(admin.firestore(), 'posts/jacket'), { type: 'product', authorId: 'ann', price: 45, status: 'active' }));
+  await assertFails(updateDoc(doc(ann, 'posts/jacket'), { price: 1 }));
+  await assertFails(updateDoc(doc(ann, 'posts/jacket'), { status: 'sold' }));
+  await assertSucceeds(getDoc(doc(guest, 'posts/jacket')));
+  await assertSucceeds(deleteDoc(doc(ann, 'posts/jacket')));
+});
+test('blocking: private, and stops messages, comments and follows', async () => {
+  const block = (db, from, to) => setDoc(doc(db, `users/${from}/blocked/${to}`), { blockedAt: serverTimestamp() });
+  const say = (db, from) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'chats/ann_ben'), {
+      participants: ['ann', 'ben'], lastMessageText: 'hey', lastMessageTimestamp: serverTimestamp(), about: 'jacket',
+    }, { merge: true });
+    batch.set(doc(collection(db, 'chats/ann_ben/messages')), { senderId: from, text: 'hey', timestamp: serverTimestamp() });
+    return batch.commit();
+  };
+  const follow = () => {
+    const batch = writeBatch(ben);
+    batch.set(doc(ben, 'users/ben/following/ann'), {});
+    batch.set(doc(ben, 'users/ann/followers/ben'), {});
+    return batch.commit();
+  };
+  await assertSucceeds(say(ben, 'ben'));
+  await assertSucceeds(comment(ben, 'ben'));
+  await assertSucceeds(follow());
+  await assertFails(block(eve, 'ann', 'ben'));
+  await assertFails(block(ann, 'ann', 'ann'));
+  await assertSucceeds(block(ann, 'ann', 'ben'));
+  await assertFails(getDoc(doc(ben, 'users/ann/blocked/ben')));
+  // Ann ends Ben's follow herself; a stranger cannot.
+  const unfollow = (db) => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users/ben/following/ann'));
+    batch.delete(doc(db, 'users/ann/followers/ben'));
+    return batch.commit();
+  };
+  await assertFails(unfollow(eve));
+  await assertSucceeds(unfollow(ann));
+  await assertFails(say(ben, 'ben'));
+  await assertFails(comment(ben, 'ben'));
+  await assertFails(follow());
+  await assertSucceeds(comment(eve, 'eve'));
+  await assertSucceeds(deleteDoc(doc(ann, 'users/ann/blocked/ben')));
+  await assertSucceeds(say(ben, 'ben'));
+});
+test('reports: nobody can read or write them from the app', async () => {
+  await assertFails(setDoc(doc(ben, 'reports/post_p1_ben'), { reason: 'spam' }));
+  await assertFails(getDocs(collection(ann, 'reports')));
+  await assertFails(setDoc(doc(ben, 'limits/ben'), { reports: 0 }));
+});

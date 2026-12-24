@@ -8,7 +8,7 @@ import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/video_feed_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
-import 'package:myapp/services/price.dart';
+import 'package:myapp/shop/shop_view.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -20,7 +20,7 @@ enum DiscoverCategory {
   videos('Videos'),
   photos('Photos'),
   music('Music'),
-  products('Products');
+  shop('Shop');
 
   const DiscoverCategory(this.label);
 
@@ -32,7 +32,7 @@ enum DiscoverCategory {
         videos => post.isVideo,
         photos => post.isPhoto,
         music => post.isMusic,
-        products => post.isForSale,
+        shop => post.isForSale,
       };
 
   /// Only this kind of post is asked for, so rare kinds load as fast as any.
@@ -41,18 +41,8 @@ enum DiscoverCategory {
         videos => ofType('video'),
         photos => ofType('main_post'),
         music => ofType('music'),
-        products => ofType('product'),
+        shop => ofType('product'),
       };
-}
-
-enum ProductSort {
-  newest('Newest'),
-  cheapest('Price, low to high'),
-  dearest('Price, high to low');
-
-  const ProductSort(this.label);
-
-  final String label;
 }
 
 /// What to show from [posts], in order.
@@ -60,25 +50,11 @@ List<FeedPost> discoverResults(
   List<FeedPost> posts, {
   required DiscoverCategory category,
   String query = '',
-  ProductSort sort = ProductSort.newest,
-  double? maxPrice,
-}) {
-  final found = [
-    for (final post in posts)
-      if (category.includes(post) && post.matches(query)) post,
-  ];
-  if (category != DiscoverCategory.products) return found;
-  double price(FeedPost post) => Price.of(post.data)!.amount;
-  final affordable = [
-    for (final post in found)
-      if (maxPrice == null || price(post) <= maxPrice) post,
-  ];
-  return switch (sort) {
-    ProductSort.newest => affordable,
-    ProductSort.cheapest => affordable..sort((a, b) => price(a).compareTo(price(b))),
-    ProductSort.dearest => affordable..sort((a, b) => price(b).compareTo(price(a))),
-  };
-}
+}) =>
+    [
+      for (final post in posts)
+        if (category.includes(post) && post.matches(query)) post,
+    ];
 
 /// Usernames keep their capitals in the database and it only matches exact
 /// starts, so look for the likely spellings of what was typed.
@@ -110,8 +86,6 @@ class _DiscoverPageState extends State<DiscoverPage> {
   Map<String, Person> _people = const {};
   bool _searchingPeople = false;
   DiscoverCategory _category = DiscoverCategory.all;
-  ProductSort _sort = ProductSort.newest;
-  double? _maxPrice;
 
   FeedController get _feed {
     // Creators are found among everyone's posts, so they share that feed.
@@ -166,7 +140,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
       _searchingPeople = query.isNotEmpty;
     });
     if (query.isEmpty) return;
-    unawaited(_feed.loadUpTo(_searchDepth));
+    if (_category != DiscoverCategory.shop) unawaited(_feed.loadUpTo(_searchDepth));
     try {
       final users = FirebaseFirestore.instance.collection('users');
       final results = await Future.wait([
@@ -191,23 +165,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
   void _choose(DiscoverCategory category) {
     HapticFeedback.selectionClick();
     setState(() => _category = category);
-    if (_query.isNotEmpty || _sort != ProductSort.newest) _feed.loadUpTo(_searchDepth);
-  }
-
-  Future<void> _filterProducts() async {
-    final chosen = await showModalBottomSheet<(ProductSort, double?)>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => ProductFilters(sort: _sort, maxPrice: _maxPrice),
-    );
-    if (chosen == null || !mounted) return;
-    setState(() {
-      _sort = chosen.$1;
-      _maxPrice = chosen.$2;
-    });
-    // Sorting by price only makes sense over many items.
-    if (_sort != ProductSort.newest) unawaited(_feed.loadUpTo(_searchDepth));
+    if (_query.isNotEmpty && category != DiscoverCategory.shop) _feed.loadUpTo(_searchDepth);
   }
 
   @override
@@ -248,12 +206,13 @@ class _DiscoverPageState extends State<DiscoverPage> {
             CategoryBar(
               selected: _category,
               onSelected: _choose,
-              filtering: _sort != ProductSort.newest || _maxPrice != null,
-              onFilter: _category == DiscoverCategory.products ? _filterProducts : null,
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: ListenableBuilder(listenable: _feed, builder: (context, _) => _results()),
+              // The shop keeps its own list, as its filters ask the database.
+              child: _category == DiscoverCategory.shop
+                  ? ShopView(query: _query)
+                  : ListenableBuilder(listenable: _feed, builder: (context, _) => _results()),
             ),
           ],
         ),
@@ -284,8 +243,6 @@ class _DiscoverPageState extends State<DiscoverPage> {
       _feed.posts,
       category: _category,
       query: _query,
-      sort: _sort,
-      maxPrice: _maxPrice,
     );
     final nothing = posts.isEmpty && (!showPeople || people.isEmpty);
     if (nothing) {
@@ -338,16 +295,10 @@ class CategoryBar extends StatefulWidget {
     super.key,
     required this.selected,
     required this.onSelected,
-    this.filtering = false,
-    this.onFilter,
   });
 
   final DiscoverCategory selected;
   final ValueChanged<DiscoverCategory> onSelected;
-
-  /// Marks the filter button while it is narrowing the list.
-  final bool filtering;
-  final VoidCallback? onFilter;
 
   @override
   State<CategoryBar> createState() => _CategoryBarState();
@@ -368,7 +319,7 @@ class _CategoryBarState extends State<CategoryBar> {
     if (old.selected != widget.selected) _reveal();
   }
 
-  /// Keeps the chosen kind in view, once the filter button has made room.
+  /// Keeps the chosen kind in view.
   void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
         final chip = _chips[widget.selected]!.currentContext;
         if (!mounted || chip == null) return;
@@ -383,129 +334,32 @@ class _CategoryBarState extends State<CategoryBar> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                for (final category in DiscoverCategory.values)
-                  Padding(
-                    key: _chips[category],
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(category.label),
-                      selected: category == widget.selected,
-                      onSelected: (_) => widget.onSelected(category),
-                      showCheckmark: false,
-                      labelStyle: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: category == widget.selected ? scheme.onPrimary : scheme.onSurface,
-                      ),
-                      selectedColor: scheme.primary,
-                      backgroundColor: scheme.surfaceContainer,
-                      side: BorderSide.none,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        if (widget.onFilter != null)
-          IconButton(
-            tooltip: 'Filter products',
-            onPressed: widget.onFilter,
-            icon: Badge(
-              isLabelVisible: widget.filtering,
-              smallSize: 8,
-              backgroundColor: scheme.secondary,
-              child: const Icon(Icons.tune),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class ProductFilters extends StatefulWidget {
-  const ProductFilters({super.key, required this.sort, required this.maxPrice});
-
-  final ProductSort sort;
-  final double? maxPrice;
-
-  @override
-  State<ProductFilters> createState() => _ProductFiltersState();
-}
-
-class _ProductFiltersState extends State<ProductFilters> {
-  late ProductSort _sort = widget.sort;
-  late final _price = TextEditingController(
-    text: widget.maxPrice == null ? '' : widget.maxPrice!.toStringAsFixed(0),
-  );
-
-  @override
-  void dispose() {
-    _price.dispose();
-    super.dispose();
-  }
-
-  void _apply() {
-    final price = double.tryParse(_price.text.trim());
-    Navigator.pop(context, (_sort, price != null && price > 0 ? price : null));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Sort by', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-            for (final sort in ProductSort.values)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(sort.label),
-                selected: sort == _sort,
-                trailing: sort == _sort ? const Icon(Icons.check) : null,
-                onTap: () => setState(() => _sort = sort),
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          for (final category in DiscoverCategory.values)
+            Padding(
+              key: _chips[category],
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(category.label),
+                selected: category == widget.selected,
+                onSelected: (_) => widget.onSelected(category),
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: category == widget.selected ? scheme.onPrimary : scheme.onSurface,
+                ),
+                selectedColor: scheme.primary,
+                backgroundColor: scheme.surfaceContainer,
+                side: BorderSide.none,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-            const SizedBox(height: 8),
-            const Text(
-              'Highest price',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _price,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(hintText: 'Any price'),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Digital items: coming soon',
-              style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
-              onPressed: _apply,
-              child: const Text('Show products'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, (ProductSort.newest, null)),
-              child: const Text('Clear filters'),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }

@@ -114,6 +114,7 @@ class _StorefrontState extends State<Storefront> {
         () async => MergedPager(
           tab.type == null ? postsBy([widget.uid]) : ofTypeBy(widget.uid, tab.type!),
           pageSize: 24,
+          showPaused: widget.isOwn,
           keep: (post) => !post.isStory,
         ),
       );

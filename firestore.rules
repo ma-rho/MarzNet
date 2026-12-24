@@ -16,6 +16,10 @@ service cloud.firestore {
     function usernamePath(name) {
       return /databases/$(database)/documents/usernames/$(name);
     }
+    // Whether [owner] has blocked the person asking.
+    function blockedBy(owner) {
+      return exists(/databases/$(database)/documents/users/$(owner)/blocked/$(request.auth.uid));
+    }
     function shortText(value, limit) {
       return value is string && value.size() <= limit;
     }
@@ -89,21 +93,31 @@ service cloud.firestore {
           request.resource.data.addedAt == request.time;
       }
 
+      // People this person does not want to hear from. Nobody else can see it.
+      match /blocked/{personId} {
+        allow read, delete: if isUser(userId);
+        allow create, update: if isUser(userId) && personId != userId &&
+          request.resource.data.keys().hasOnly(['blockedAt']) &&
+          request.resource.data.blockedAt == request.time;
+      }
+
       // The two halves of a follow must be written, or removed, together.
+      // Either person can end it, so blocking someone also stops them following.
       match /following/{targetId} {
         allow read: if true;
         allow create, update: if isUser(userId) && userId != targetId &&
           request.resource.data.size() == 0 &&
           existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(userId));
-        allow delete: if isUser(userId) &&
+        allow delete: if (isUser(userId) || isUser(targetId)) &&
           !existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(userId));
       }
       match /followers/{followerId} {
         allow read: if true;
         allow create, update: if isUser(followerId) && userId != followerId &&
           request.resource.data.size() == 0 &&
+          !blockedBy(userId) &&
           existsAfter(/databases/$(database)/documents/users/$(followerId)/following/$(userId));
-        allow delete: if isUser(followerId) &&
+        allow delete: if (isUser(followerId) || isUser(userId)) &&
           !existsAfter(/databases/$(database)/documents/users/$(followerId)/following/$(userId));
       }
     }
@@ -175,9 +189,10 @@ service cloud.firestore {
       }
 
       allow read: if true;
+      // Items for sale are saved by the server, which checks their price.
       allow create: if signedIn() &&
         request.resource.data.authorId == request.auth.uid &&
-        request.resource.data.type in ['main_post', 'music', 'product', 'video'] &&
+        request.resource.data.type in ['main_post', 'music', 'video'] &&
         // Up to 10 photos, or one video, with their sizes and small copies.
         request.resource.data.get('media', []) is list &&
         request.resource.data.get('media', []).size() <= 10 &&
@@ -185,12 +200,9 @@ service cloud.firestore {
         request.resource.data.likes == [] &&
         request.resource.data.commentCount == 0 &&
         shortText(request.resource.data.get('caption', ''), 2200) &&
-        shortText(request.resource.data.get('description', ''), 5000) &&
         request.resource.data.keys().hasOnly([
           'type', 'authorId', 'timestamp', 'likes', 'commentCount', 'caption',
-          'media', 'mediaUrl', 'musicUrl', 'title', 'artist',
-          'productImageUrl', 'productName', 'description', 'price', 'currency',
-          'productId'
+          'media', 'mediaUrl', 'musicUrl', 'title', 'artist', 'productId'
         ]) &&
         validItem();
       allow update: if signedIn() && (togglesOwnLike() || countsOwnComment());
@@ -204,6 +216,7 @@ service cloud.firestore {
           request.resource.data.timestamp == request.time &&
           shortText(request.resource.data.text, 2000) &&
           request.resource.data.text.size() > 0 &&
+          !blockedBy(get(/databases/$(database)/documents/posts/$(postId)).data.authorId) &&
           validParent() &&
           movesCount(commentId, 1);
         allow update: if false;
@@ -269,6 +282,10 @@ service cloud.firestore {
           chatId.split('_').size() == 2 &&
           request.auth.uid in chatId.split('_');
       }
+      function otherMember() {
+        let people = chatId.split('_');
+        return people[0] == request.auth.uid ? people[1] : people[0];
+      }
       function participantsMatchId() {
         let people = request.resource.data.participants;
         return people.size() == 2 && people[0] != people[1] &&
@@ -277,21 +294,24 @@ service cloud.firestore {
       }
       function validSummary() {
         return request.resource.data.keys().hasOnly(
-            ['participants', 'lastMessage', 'lastMessageText', 'lastMessageTimestamp']) &&
+            ['participants', 'lastMessage', 'lastMessageText', 'lastMessageTimestamp', 'about']) &&
           shortText(request.resource.data.get('lastMessageText', ''), 5000) &&
+          // The item the chat is about, by its post ID.
+          shortText(request.resource.data.get('about', ''), 128) &&
           request.resource.data.lastMessageTimestamp == request.time;
       }
 
       allow get: if isMember();
       allow list: if signedIn() && request.auth.uid in resource.data.participants;
-      allow create: if isMember() && participantsMatchId() && validSummary();
-      allow update: if isMember() && validSummary() &&
+      allow create: if isMember() && !blockedBy(otherMember()) &&
+        participantsMatchId() && validSummary();
+      allow update: if isMember() && !blockedBy(otherMember()) && validSummary() &&
         request.resource.data.participants == resource.data.participants;
       allow delete: if false;
 
       match /messages/{messageId} {
         allow read: if isMember();
-        allow create: if isMember() &&
+        allow create: if isMember() && !blockedBy(otherMember()) &&
           existsAfter(/databases/$(database)/documents/chats/$(chatId)) &&
           request.resource.data.keys().hasOnly(['senderId', 'text', 'timestamp']) &&
           request.resource.data.senderId == request.auth.uid &&
@@ -302,7 +322,8 @@ service cloud.firestore {
       }
     }
 
-    // Everything else is denied, including the unused "conversations"
+    // Everything else is denied, including reports and limits, which only the
+    // server uses, the unused "conversations"
     // collection and "ride_requests" (rides are not part of the product).
   }
 }

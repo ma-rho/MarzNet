@@ -1,0 +1,57 @@
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart';
+
+/// Something MarzNet's server would not do, in words to show the person.
+class ServerException implements Exception {
+  const ServerException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Asks MarzNet's server to do what the app may not do by itself.
+class Server {
+  /// Beside the database, in London. The same as in functions/src/index.ts.
+  static const _region = 'europe-west2';
+
+  static Future<Map<String, dynamic>> _call(String endpoint, Map<String, dynamic> input) async {
+    try {
+      final answer = await FirebaseFunctions.instanceFor(region: _region)
+          .httpsCallable(endpoint, options: HttpsCallableOptions(timeout: const Duration(seconds: 30)))
+          .call<Map<Object?, Object?>>(input);
+      return Map<String, dynamic>.from(answer.data);
+    } on FirebaseFunctionsException catch (e) {
+      debugPrint('$endpoint failed: ${e.code} ${e.message}');
+      throw ServerException(messageFor(e.code, e.message));
+    }
+  }
+
+  /// The server's own words where it chose them, and plain ones otherwise.
+  @visibleForTesting
+  static String messageFor(String code, String? message) => switch (code) {
+        'invalid-argument' || 'failed-precondition' || 'resource-exhausted' || 'unauthenticated'
+            when message != null && message.isNotEmpty =>
+          message,
+        'not-found' when message != null && message.contains(' ') => message,
+        'unavailable' || 'deadline-exceeded' =>
+          'MarzNet could not be reached. Check your connection, then try again.',
+        _ => 'That did not work. Please try again.',
+      };
+
+  /// Puts an item up for sale, or changes [id]. Returns its post's ID.
+  static Future<String> saveListing(Map<String, dynamic> item, {String? id}) async =>
+      (await _call('saveListing', {...item, if (id != null) 'id': id}))['id'] as String;
+
+  static Future<void> setListingStatus(String id, String status) =>
+      _call('setListingStatus', {'id': id, 'status': status});
+
+  static Future<void> report({
+    required String kind,
+    required String id,
+    required String reason,
+    required String details,
+  }) =>
+      _call('report', {'kind': kind, 'id': id, 'reason': reason, 'details': details});
+}

@@ -129,7 +129,7 @@ void main() {
     expect(feed.failed, isFalse);
   });
 
-  test('Discover filters by kind, words and price', () {
+  test('Discover filters by kind and words', () {
     Map<String, dynamic> item(String name, num price) =>
         {'productName': name, 'price': price, 'currency': 'GBP', 'productImageUrl': 'x'};
     final posts = [
@@ -138,20 +138,12 @@ void main() {
       _post('watch', type: 'product', more: item('Gold watch', 200)),
       _post('bag', type: 'product', more: item('Tote bag', 12.5)),
     ];
-    List<String> show(DiscoverCategory category, {String query = '', ProductSort? sort, double? max}) =>
-        _ids(discoverResults(
-          posts,
-          category: category,
-          query: query,
-          sort: sort ?? ProductSort.newest,
-          maxPrice: max,
-        ));
+    List<String> show(DiscoverCategory category, {String query = ''}) =>
+        _ids(discoverResults(posts, category: category, query: query));
     expect(show(DiscoverCategory.photos), ['photo']);
     expect(show(DiscoverCategory.videos), isEmpty);
     expect(show(DiscoverCategory.music), ['song']);
-    expect(show(DiscoverCategory.products), ['watch', 'bag']);
-    expect(show(DiscoverCategory.products, sort: ProductSort.cheapest), ['bag', 'watch']);
-    expect(show(DiscoverCategory.products, max: 50), ['bag']);
+    expect(show(DiscoverCategory.shop), ['watch', 'bag']);
     expect(show(DiscoverCategory.all, query: 'LEEDS'), ['photo']);
   });
 
@@ -217,9 +209,8 @@ void main() {
         children: [
           FeedTabs(labels: const ['For you', 'Following'], selected: 0, onSelected: tapped.add),
           CategoryBar(
-            selected: DiscoverCategory.products,
+            selected: DiscoverCategory.shop,
             onSelected: tapped.add,
-            onFilter: () => tapped.add('filter'),
           ),
           InboxIcon(unread: 2, onPressed: () => tapped.add('inbox')),
         ],
@@ -230,35 +221,8 @@ void main() {
     await tester.ensureVisible(find.text('Photos'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Photos'));
-    await tester.tap(find.byTooltip('Filter products'));
     await tester.tap(find.byTooltip('Inbox, 2 unread'));
-    expect(tapped, [1, DiscoverCategory.photos, 'filter', 'inbox']);
-  });
-
-  testWidgets('product filters return the choice, and digital is coming soon', (tester) async {
-    (ProductSort, double?)? chosen;
-    await pump(
-      tester,
-      Builder(
-        builder: (context) => TextButton(
-          onPressed: () async => chosen = await showModalBottomSheet(
-            context: context,
-            isScrollControlled: true,
-            builder: (_) => const ProductFilters(sort: ProductSort.newest, maxPrice: null),
-          ),
-          child: const Text('open'),
-        ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.text('Digital items: coming soon'), findsOneWidget);
-    await tester.tap(find.text('Price, low to high'));
-    await tester.enterText(find.byType(TextField), '50');
-    await tester.ensureVisible(find.text('Show products'));
-    await tester.tap(find.text('Show products'));
-    await tester.pumpAndSettle();
-    expect(chosen, (ProductSort.cheapest, 50.0));
+    expect(tapped, [1, DiscoverCategory.photos, 'inbox']);
   });
 
   testWidgets('the Activity tab shows a dot for something new', (tester) async {

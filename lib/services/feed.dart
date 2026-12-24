@@ -31,7 +31,10 @@ class FeedPost {
   bool get isStory => type == 'story';
   bool get isMusic => type == 'music';
   bool get isVideo => type == 'video';
-  bool get isForSale => Price.of(data) != null;
+  /// It has a price, and has not been sold or paused.
+  bool get isForSale => Price.of(data) != null && !isSold && !isPaused;
+  bool get isSold => type == 'product' && data['status'] == 'sold';
+  bool get isPaused => type == 'product' && data['status'] == 'paused';
   bool get isPhoto => type == 'main_post' && postImageUrl(data) != null;
 
   bool matches(String query) {
@@ -86,11 +89,14 @@ List<PostSource> postsBy(Iterable<String> authors) {
 
 /// Reads several sources as one list, newest first, a page at a time.
 class MergedPager {
-  MergedPager(List<PostSource> sources, {this.pageSize = 12, this.keep})
+  MergedPager(List<PostSource> sources, {this.pageSize = 12, this.keep, this.showPaused = false})
       : _sources = [for (final source in sources) _Source(source)];
 
   final int pageSize;
   final bool Function(FeedPost post)? keep;
+
+  /// Items their seller has paused, which only the seller sees.
+  final bool showPaused;
   final List<_Source> _sources;
 
   bool get done => _sources.every((source) => source.done);
@@ -110,6 +116,8 @@ class MergedPager {
       }
       if (newest == null) break;
       final post = newest.waiting.removeAt(0);
+      if (post.isPaused && !showPaused) continue;
+      if (blockedPeople.value.contains(post.authorId)) continue;
       if (keep == null || keep!(post)) page.add(post);
     }
     return page;
@@ -184,10 +192,14 @@ final ValueNotifier<int> postAdded = ValueNotifier(0);
 /// The post that was deleted last, so every feed can drop it.
 final ValueNotifier<String?> postRemoved = ValueNotifier(null);
 
+/// People the signed-in person has blocked. BlockService keeps it current.
+final ValueNotifier<Set<String>> blockedPeople = ValueNotifier(const {});
+
 /// One feed's posts and how loading them is going.
 class FeedController extends ChangeNotifier {
   FeedController(this._open, {this.arrange}) {
     postRemoved.addListener(_dropRemoved);
+    blockedPeople.addListener(_dropBlocked);
   }
 
   /// Starts the feed from the top.
@@ -237,6 +249,13 @@ class FeedController extends ChangeNotifier {
     _notify();
   }
 
+  void _dropBlocked() {
+    final blocked = blockedPeople.value;
+    if (!_posts.any((post) => blocked.contains(post.authorId))) return;
+    _posts = [for (final post in _posts) if (!blocked.contains(post.authorId)) post];
+    _notify();
+  }
+
   Future<void> _load(int run, {bool restart = false}) async {
     _loading = true;
     _failed = false;
@@ -271,6 +290,7 @@ class FeedController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     postRemoved.removeListener(_dropRemoved);
+    blockedPeople.removeListener(_dropBlocked);
     super.dispose();
   }
 }

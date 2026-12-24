@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/shop/listing.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 
 /// The price under a post that is for sale, with the ways to buy it.
@@ -12,6 +13,8 @@ class ShopBar extends StatelessWidget {
     required this.isOwn,
     required this.onCart,
     required this.onBuy,
+    this.isSold = false,
+    this.onOpen,
   });
 
   final String title;
@@ -20,6 +23,10 @@ class ShopBar extends StatelessWidget {
 
   /// People see the price of their own item, but cannot buy it.
   final bool isOwn;
+  final bool isSold;
+
+  /// Opens everything about the item.
+  final VoidCallback? onOpen;
   final VoidCallback onCart;
   final VoidCallback onBuy;
 
@@ -34,53 +41,82 @@ class ShopBar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          InkWell(
+            onTap: onOpen,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                price.label,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Text(
+                  price.label,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+                if (onOpen != null)
+                  Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+              ],
+            ),
           ),
           const SizedBox(height: 10),
-          if (isOwn)
+          if (isSold)
+            const Align(alignment: Alignment.centerLeft, child: StatusTag(ItemStatus.sold))
+          else if (isOwn)
             Text(
               'Your item',
               style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
             )
           else
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onCart,
-                    icon: MarzIcon(inCart ? MarzIcons.bagged : MarzIcons.bag, size: 22),
-                    label: FittedBox(child: Text(inCart ? 'In cart' : 'Add to cart')),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: onBuy,
-                    child: const FittedBox(child: Text('Buy now')),
-                  ),
-                ),
-              ],
-            ),
+            BuyButtons(inCart: inCart, onCart: onCart, onBuy: onBuy),
         ],
       ),
     );
   }
+}
+
+/// The two ways to buy.
+class BuyButtons extends StatelessWidget {
+  const BuyButtons({super.key, required this.inCart, required this.onCart, required this.onBuy});
+
+  final bool inCart;
+  final VoidCallback onCart;
+  final VoidCallback onBuy;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: onCart,
+              icon: MarzIcon(inCart ? MarzIcons.bagged : MarzIcons.bag, size: 22),
+              label: FittedBox(child: Text(inCart ? 'In cart' : 'Add to cart')),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FilledButton(
+              onPressed: onBuy,
+              child: const FittedBox(child: Text('Buy now')),
+            ),
+          ),
+        ],
+      );
+}
+
+/// Says that an item is sold or paused.
+class StatusTag extends StatelessWidget {
+  const StatusTag(this.status, {super.key});
+
+  final ItemStatus status;
+
+  @override
+  Widget build(BuildContext context) => _Tag(status.label);
 }
 
 /// A price laid over a picture, for grids.
@@ -90,14 +126,26 @@ class PriceTag extends StatelessWidget {
   final Price price;
 
   @override
+  Widget build(BuildContext context) => _Tag(price.label);
+}
+
+/// White on dark, so it reads over any picture and in both themes.
+class _Tag extends StatelessWidget {
+  const _Tag(this.text);
+
+  final String text;
+
+  @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: const Color(0xD90B1110),
+          // Keeps its shape on the dark theme's own background.
+          border: Border.all(color: const Color(0x40FFFFFF)),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
-          price.label,
+          text,
           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white),
         ),
       );

@@ -10,7 +10,9 @@ import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_service.dart';
+import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/shop/listing_form.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -47,9 +49,7 @@ class _PostPageState extends State<PostPage> {
   final _caption = TextEditingController();
   final _title = TextEditingController();
   final _artist = TextEditingController();
-  final _name = TextEditingController();
-  final _description = TextEditingController();
-  final _price = TextEditingController();
+  final _listing = ListingForm();
 
   PostKind _kind = PostKind.photos;
   List<StudioPhoto> _photos = const [];
@@ -57,9 +57,6 @@ class _PostPageState extends State<PostPage> {
   VideoDetails? _videoDetails;
   ChosenFile? _music;
   FeedPost? _item;
-  String _currency = 'GBP';
-  String? _nameError;
-  String? _priceError;
   String? _error;
   bool _picking = false;
   String? _step;
@@ -69,9 +66,10 @@ class _PostPageState extends State<PostPage> {
 
   @override
   void dispose() {
-    for (final field in [_caption, _title, _artist, _name, _description, _price]) {
+    for (final field in [_caption, _title, _artist]) {
       field.dispose();
     }
+    _listing.dispose();
     super.dispose();
   }
 
@@ -188,8 +186,6 @@ class _PostPageState extends State<PostPage> {
     String? error;
     PostDraft? draft;
     setState(() {
-      _nameError = null;
-      _priceError = null;
     });
     switch (_kind) {
       case PostKind.photos:
@@ -219,17 +215,15 @@ class _PostPageState extends State<PostPage> {
           );
         }
       case PostKind.product:
-        final price = readPrice(_price.text, _currency);
-        final name = _name.text.trim();
-        if (name.isEmpty) _nameError = 'Say what you are selling.';
-        if (price == null) _priceError = 'Enter a price above zero, like 12.50.';
-        if (_photos.isEmpty) error = 'Add at least one photo of the item.';
-        if (error == null && name.isNotEmpty && price != null) {
+        final details = _listing.read();
+        if (_photos.isEmpty) {
+          error = 'Add at least one photo of the item.';
+        } else if (details == null) {
+          error = 'Some details are missing. They are marked above.';
+        } else {
           draft = ProductDraft(
             photos: [for (final photo in _photos) photo.file],
-            name: name,
-            description: _description.text.trim(),
-            price: price,
+            details: details,
           );
         }
     }
@@ -262,6 +256,8 @@ class _PostPageState extends State<PostPage> {
       error = e.message;
     } on PhotoException catch (e) {
       error = '$e';
+    } on ServerException catch (e) {
+      error = e.message;
     } catch (e) {
       debugPrint('Could not share a post: $e');
       error = 'Your post could not be shared. Nothing was lost, so please try again.';
@@ -285,8 +281,9 @@ class _PostPageState extends State<PostPage> {
       _photos.isNotEmpty ||
       _video != null ||
       _music != null ||
-      [_caption, _title, _artist, _name, _description, _price]
-          .any((field) => field.text.trim().isNotEmpty);
+      [_caption, _title, _artist]
+          .any((field) => field.text.trim().isNotEmpty) ||
+      _listing.started;
 
   Future<void> _close() async {
     if (_sharing) return;
@@ -313,9 +310,10 @@ class _PostPageState extends State<PostPage> {
   }
 
   void _clear() {
-    for (final field in [_caption, _title, _artist, _name, _description, _price]) {
+    for (final field in [_caption, _title, _artist]) {
       field.clear();
     }
+    _listing.clear();
     _photos = const [];
     _video = null;
     _videoDetails = null;
@@ -496,7 +494,7 @@ class _PostPageState extends State<PostPage> {
 
   List<Widget> _captionField() => [
         const SizedBox(height: 16),
-        _Words(label: 'Caption', controller: _caption, limit: 2200, lines: 3),
+        WordsField(label: 'Caption', controller: _caption, limit: 2200, lines: 3),
         const SizedBox(height: 14),
         if (_item case final item?)
           ItemCard(
@@ -527,51 +525,16 @@ class _PostPageState extends State<PostPage> {
 
   List<Widget> _musicFields() => [
         const SizedBox(height: 16),
-        _Words(label: 'Title', controller: _title, limit: 120),
+        WordsField(label: 'Title', controller: _title, limit: 120),
         const SizedBox(height: 14),
-        _Words(label: 'Artist', controller: _artist, limit: 120),
+        WordsField(label: 'Artist', controller: _artist, limit: 120),
         const SizedBox(height: 14),
         const _SellingSoon(),
       ];
 
   List<Widget> _productFields() => [
         const SizedBox(height: 16),
-        _Words(label: 'What are you selling?', controller: _name, limit: 120, error: _nameError),
-        const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _Words(
-                label: 'Price',
-                controller: _price,
-                limit: 10,
-                error: _priceError,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              ),
-            ),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 116,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const _Label('Currency'),
-                  DropdownButtonFormField<String>(
-                    initialValue: _currency,
-                    items: [
-                      for (final currency in ['GBP', 'EUR', 'USD', 'CAD', 'AUD', 'JPY'])
-                        DropdownMenuItem(value: currency, child: Text(currency)),
-                    ],
-                    onChanged: (currency) => setState(() => _currency = currency ?? _currency),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        _Words(label: 'Description', controller: _description, limit: 5000, lines: 4),
+        ListingFields(form: _listing),
       ];
 }
 
@@ -888,61 +851,4 @@ class _Chosen extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      );
-}
-
-class _Words extends StatelessWidget {
-  const _Words({
-    required this.label,
-    required this.controller,
-    required this.limit,
-    this.lines = 1,
-    this.error,
-    this.keyboardType,
-  });
-
-  final String label;
-  final TextEditingController controller;
-  final int limit;
-  final int lines;
-  final String? error;
-  final TextInputType? keyboardType;
-
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ExcludeSemantics(child: _Label(label)),
-          Semantics(
-            label: label,
-            child: TextField(
-              controller: controller,
-              minLines: lines,
-              maxLines: lines == 1 ? 1 : lines + 4,
-              keyboardType: keyboardType,
-              textCapitalization: TextCapitalization.sentences,
-              inputFormatters: [LengthLimitingTextInputFormatter(limit)],
-              decoration: InputDecoration(errorText: error),
-            ),
-          ),
-        ],
-      );
 }

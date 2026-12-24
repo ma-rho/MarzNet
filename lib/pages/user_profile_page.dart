@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/pages/chat_page.dart';
 import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/services/feed.dart' show blockedPeople;
 import 'package:myapp/widgets/creators.dart';
+import 'package:myapp/widgets/report_sheet.dart';
 import 'package:myapp/widgets/storefront.dart';
 
 class UserProfilePage extends StatefulWidget {
@@ -17,47 +18,16 @@ class UserProfilePage extends StatefulWidget {
 
 class _UserProfilePageState extends State<UserProfilePage> {
   final String currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
-  bool _openingChat = false;
 
-  Future<void> _navigateToChat() async {
-    final currentUid = FirebaseAuth.instance.currentUser?.uid;
-    if (currentUid == null || currentUid.isEmpty) {
+  void _openChat() {
+    if (currentUserId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Sign in to send messages.')),
       );
       return;
     }
-
-    final participants = [currentUid, widget.userUid]..sort();
-    final chatId = participants.join('_');
-    final chatDocRef = FirebaseFirestore.instance.collection('chats').doc(chatId);
-    setState(() => _openingChat = true);
-    try {
-      final chatDoc = await chatDocRef.get();
-      if (!chatDoc.exists) {
-        await chatDocRef.set({
-          'participants': participants,
-          'lastMessage': '',
-          'lastMessageTimestamp': FieldValue.serverTimestamp(),
-        });
-      }
-    } catch (e) {
-      debugPrint('Could not open a chat: $e');
-      if (!mounted) return;
-      setState(() => _openingChat = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('That chat could not be opened. Please try again.')),
-      );
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _openingChat = false);
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => ChatPage(otherUserId: widget.userUid),
-      ),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ChatPage(otherUserId: widget.userUid)),
     );
   }
 
@@ -67,7 +37,27 @@ class _UserProfilePageState extends State<UserProfilePage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profile'),
-        actions: const [CartButton(), SizedBox(width: 4)],
+        actions: [
+          const CartButton(),
+          if (!isOwn)
+            ValueListenableBuilder(
+              valueListenable: blockedPeople,
+              builder: (context, people, _) {
+                final blocked = people.contains(widget.userUid);
+                return PopupMenuButton<bool>(
+                  tooltip: 'More options',
+                  onSelected: (report) => report
+                      ? reportThing(context, kind: 'person', id: widget.userUid)
+                      : toggleBlock(context, widget.userUid, blocked: blocked),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: true, child: Text('Report')),
+                    PopupMenuItem(value: false, child: Text(blocked ? 'Unblock' : 'Block')),
+                  ],
+                );
+              },
+            ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: Storefront(
         uid: widget.userUid,
@@ -77,7 +67,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
             : [
                 FollowButton(uid: widget.userUid),
                 OutlinedButton(
-                  onPressed: _openingChat ? null : _navigateToChat,
+                  onPressed: _openChat,
                   child: const Text('Message'),
                 ),
               ],
