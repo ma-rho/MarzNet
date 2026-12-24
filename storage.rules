@@ -2,25 +2,43 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    // Files can be opened by anyone who has the path, but never listed.
-    match /{allPaths=**} {
-      allow get: if true;
-      allow list: if false;
+    function isAudio() {
+      return request.resource.contentType.matches('audio/(mpeg|mp4|wav|x-wav)');
+    }
+    function isUser(userId) {
+      return request.auth != null && request.auth.uid == userId;
     }
 
-    // Each user may only write inside their own folder.
+    // Posts, stories and profile pictures. Anyone who has a file's path can
+    // open it, but files are never listed. Each user may only write inside
+    // their own folder.
     match /user_uploads/{userId}/{fileName} {
       function validMedia() {
         return
           (request.resource.contentType.matches('image/(jpeg|png|webp|gif|heic|heif)') &&
            request.resource.size < 10 * 1024 * 1024) ||
-          (request.resource.contentType.matches('audio/(mpeg|mp4|wav|x-wav)') &&
-           request.resource.size < 20 * 1024 * 1024) ||
+          (isAudio() && request.resource.size < 20 * 1024 * 1024) ||
           (request.resource.contentType.matches('video/(mp4|quicktime)') &&
            request.resource.size < 50 * 1024 * 1024);
       }
-      allow create, update: if request.auth != null && request.auth.uid == userId && validMedia();
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow get: if true;
+      allow create, update: if isUser(userId) && validMedia();
+      allow delete: if isUser(userId);
     }
+
+    // Original recordings on their way to the server. Nobody can open them,
+    // not even the person who sent them.
+    match /sound_uploads/{userId}/{fileName} {
+      allow create: if isUser(userId) && resource == null && isAudio() &&
+        request.resource.size < 50 * 1024 * 1024;
+    }
+
+    // Short previews for the sound library, made by the server.
+    match /sound_previews/{soundId}/{fileName} {
+      allow get: if true;
+    }
+
+    // Everything else is closed, including sound_files, which holds the
+    // copies that the server joins to posts.
   }
 }

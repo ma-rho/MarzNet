@@ -1,5 +1,5 @@
 #!/bin/bash
-# Publishes MarzNet's server, database rules and indexes to the TEST project.
+# Publishes MarzNet's server, database and file rules, and indexes to the TEST project.
 # It never touches the live one.
 cd "$(dirname "$0")/.." || exit 1
 stop() { printf '\n%s\n' "$1"; read -r -p "Press Return to close."; exit 1; }
@@ -25,7 +25,7 @@ echo "Checking your Google sign-in. A browser may open: use the account that own
 firebase login || stop "You are not signed in yet. Open this file again to retry."
 
 echo "Publishing to marznet-test. The first time takes a few minutes."
-firebase deploy --project marznet-test --only functions,firestore:rules,firestore:indexes ||
+firebase deploy --project marznet-test --only functions,firestore:rules,firestore:indexes,storage ||
   stop "Publishing did not finish. Send Claude a picture of this window."
 
 printf '\nThe test server is published. New indexes can take a few minutes to be ready.\n'

@@ -1,29 +1,15 @@
-import { initializeApp } from 'firebase-admin/app';
+import './setup.js';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
-import { setGlobalOptions } from 'firebase-functions';
-import { HttpsError, onCall } from 'firebase-functions/https';
-import { InputError, asInput, id, type Input } from './input.js';
+import { HttpsError } from 'firebase-functions/https';
+import { endpoint } from './endpoint.js';
+import { InputError, id } from './input.js';
+import { countToday } from './limits.js';
 import { listingFields, readListing, readPhotos, readStatus } from './listing.js';
 import { readReport, reportsADay } from './report.js';
 
-initializeApp();
+export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
+
 const db = getFirestore();
-
-// Beside the database, in London. The limit keeps a mistake from running up a bill.
-setGlobalOptions({ region: 'europe-west2', maxInstances: 5, memory: '256MiB' });
-
-/** Something only signed-in people can ask for. */
-const endpoint = <T>(answer: (uid: string, input: Input) => Promise<T>) =>
-  onCall(async (request) => {
-    const uid = request.auth?.uid;
-    if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
-    try {
-      return await answer(uid, asInput(request.data));
-    } catch (error) {
-      if (error instanceof InputError) throw new HttpsError('invalid-argument', error.message);
-      throw error;
-    }
-  });
 
 /** Someone's own listing, or an error if it is not theirs. */
 async function ownListing(uid: string, postId: string) {
@@ -69,27 +55,19 @@ export const setListingStatus = endpoint(async (uid, input) => {
 /** Tells MarzNet about a post or a person. Only staff can read reports. */
 export const report = endpoint(async (uid, input) => {
   const { kind, subjectId, reason, details } = readReport(input);
-  const subject = (await db.doc(`${kind === 'post' ? 'posts' : 'users'}/${subjectId}`).get()).data();
+  const folder = { post: 'posts', person: 'users', sound: 'sounds' }[kind];
+  const subject = (await db.doc(`${folder}/${subjectId}`).get()).data();
   if (!subject) throw new HttpsError('not-found', 'That is no longer on MarzNet.');
-  const personId = kind === 'post' ? String(subject.authorId ?? '') : subjectId;
+  const personId = kind === 'person' ? subjectId : String(subject.authorId ?? subject.creatorId ?? '');
   if (personId === uid) throw new InputError('You cannot report yourself.');
 
-  const today = new Date().toISOString().slice(0, 10);
-  const limits = db.doc(`limits/${uid}`);
-  await db.runTransaction(async (transaction) => {
-    const used = (await transaction.get(limits)).data();
-    const reports = used?.day === today ? Number(used.reports) : 0;
-    if (reports >= reportsADay) {
-      throw new HttpsError('resource-exhausted', 'That is a lot of reports for one day. Please try tomorrow.');
-    }
-    transaction.set(limits, { day: today, reports: reports + 1 });
-    // One report from each person about each thing. A second one replaces it.
-    transaction.set(db.doc(`reports/${kind}_${subjectId}_${uid}`), {
-      kind, subjectId, personId, reason, details,
-      reporterId: uid,
-      status: 'open',
-      createdAt: Timestamp.now(),
-    });
+  await countToday(uid, 'reports', reportsADay, 'That is a lot of reports for one day. Please try tomorrow.');
+  // One report from each person about each thing. A second one replaces it.
+  await db.doc(`reports/${kind}_${subjectId}_${uid}`).set({
+    kind, subjectId, personId, reason, details,
+    reporterId: uid,
+    status: 'open',
+    createdAt: Timestamp.now(),
   });
   return {};
 });

@@ -41,3 +41,19 @@ export function id(value: unknown): string {
   }
   return value;
 }
+
+/** Lower case, without accents or punctuation. */
+export function plain(value: string): string {
+  return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/** The starts of each word, as the database can only match whole entries. */
+export function wordStarts(value: string): string[] {
+  const starts = new Set<string>();
+  for (const word of plain(value).split(' ')) {
+    const letters = [...word].slice(0, 15);
+    for (let end = 2; end <= letters.length; end++) starts.add(letters.slice(0, end).join(''));
+  }
+  return [...starts].slice(0, 250);
+}
