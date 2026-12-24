@@ -148,3 +148,14 @@ test('saved items, cart and read markers are private to their owner', async () =
   await assertFails(setDoc(doc(eve, reads), { chats: {} }));
   await assertFails(setDoc(doc(ann, reads), { email: 'x' }));
 });
+
+test('posts: video and several photos are allowed, within limits', async () => {
+  const photo = { kind: 'photo', url: 'u', thumb: 't', width: 1440, height: 1920 };
+  const add = (extra) => addDoc(collection(ann, 'posts'), { ...post('ann'), ...extra });
+  await assertSucceeds(add({ media: Array(10).fill(photo) }));
+  await assertSucceeds(add({ type: 'video', media: [{ ...photo, kind: 'video', seconds: 12 }] }));
+  await assertFails(add({ media: Array(11).fill(photo) }));
+  await assertFails(add({ media: 'u' }));
+  await assertFails(add({ type: 'film' }));
+  await assertFails(addDoc(collection(eve, 'posts'), { ...post('ann'), type: 'video' }));
+});

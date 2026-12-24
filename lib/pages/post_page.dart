@@ -1,463 +1,763 @@
-import 'package:flutter/material.dart';
-import 'package:myapp/services/photos.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:myapp/services/feed.dart';
-import 'package:myapp/services/media_upload_service.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:myapp/pages/create_story_page.dart';
+import 'package:myapp/services/photos.dart';
+import 'package:myapp/services/post_service.dart';
+import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/widgets/form_controls.dart';
+
+enum PostKind {
+  photos('Photos', Icons.photo_library_outlined),
+  video('Video', Icons.videocam_outlined),
+  music('Music', Icons.music_note_outlined),
+  product('Sell', Icons.sell_outlined);
+
+  const PostKind(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
+
+/// Creates a post.
 class PostPage extends StatefulWidget {
-  const PostPage({Key? key}) : super(key: key);
+  const PostPage({super.key});
 
   @override
-  _PostPageState createState() => _PostPageState();
+  State<PostPage> createState() => _PostPageState();
 }
 
 class _PostPageState extends State<PostPage> {
-  String _selectedPostType = 'Main Post';
-  final ImagePicker _picker = ImagePicker();
-  XFile? _imageFile;
-  Uint8List? _imageBytes;
-  PlatformFile? _musicFile;
-  bool _isPosting = false;
+  static const _maxPhotos = 10;
+  static const _maxMusicBytes = 20 * 1024 * 1024;
+  static const _maxWavBytes = 100 * 1024 * 1024;
 
-  final TextEditingController _captionController = TextEditingController();
-  final TextEditingController _musicTitleController = TextEditingController();
-  final TextEditingController _musicArtistController = TextEditingController();
-  final TextEditingController _productNameController = TextEditingController();
-  final TextEditingController _productDescriptionController = TextEditingController();
-  final TextEditingController _productPriceController = TextEditingController();
-  String _selectedCurrency = 'GBP';
+  final _picker = ImagePicker();
+  final _posts = PostService();
+  final _caption = TextEditingController();
+  final _title = TextEditingController();
+  final _artist = TextEditingController();
+  final _name = TextEditingController();
+  final _description = TextEditingController();
+  final _price = TextEditingController();
 
-  void _showImageSourceSheet() {
-    showModalBottomSheet(
-      context: context,
-      builder: (BuildContext context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              ListTile(
-                leading: const Icon(Icons.photo_library),
-                title: const Text('Choose from Gallery'),
-                onTap: () {
-                  _pickImage(ImageSource.gallery);
-                  Navigator.pop(context);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.camera_alt),
-                title: const Text('Take a Photo'),
-                onTap: () {
-                  _pickImage(ImageSource.camera);
-                  Navigator.pop(context);
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  PostKind _kind = PostKind.photos;
+  List<ChosenFile> _photos = const [];
+  XFile? _video;
+  VideoDetails? _videoDetails;
+  ChosenFile? _music;
+  String _currency = 'GBP';
+  String? _nameError;
+  String? _priceError;
+  String? _error;
+  bool _picking = false;
+  String? _step;
+  double? _done;
+
+  bool get _sharing => _step != null;
+
+  @override
+  void dispose() {
+    for (final field in [_caption, _title, _artist, _name, _description, _price]) {
+      field.dispose();
+    }
+    super.dispose();
   }
 
-  void _pickImage(ImageSource source) async {
-    final XFile? image = await _picker.pickImage(source: source);
-    if (image != null) {
-      final bytes = await image.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _imageFile = image;
-        _imageBytes = bytes;
-      });
-    }
-  }
-
-  void _selectMusicFile() async {
-    final result = await FilePicker.platform.pickFiles(
-      // allowedExtensions is only valid with FileType.custom.
-      type: FileType.custom,
-      allowedExtensions: ['mp3', 'wav'],
-      withData: true,
-    );
-    if (result != null) {
-      setState(() {
-        _musicFile = result.files.first;
-      });
-    }
-  }
-
-  Future<void> _createPost() async {
-    if (FirebaseAuth.instance.currentUser == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('You must be logged in to post.')),
-      );
-      return;
-    }
-
+  /// Opens a picker once at a time, and explains what went wrong if it fails.
+  Future<void> _pick(Future<void> Function() pick) async {
+    if (_picking || _sharing) return;
+    FocusScope.of(context).unfocus();
     setState(() {
-      _isPosting = true;
+      _picking = true;
+      _error = null;
     });
-
-    Map<String, dynamic> postData = {};
-
+    String? error;
     try {
-      final price = double.tryParse(_productPriceController.text.trim().replaceAll(',', '.'));
-      if (_selectedPostType == 'Product' && (price == null || !price.isFinite || price <= 0)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Enter a price above zero, like 12.50.')),
-        );
-        return;
-      }
-      final isMusic = _selectedPostType == 'Music';
-      final fileName = isMusic ? _musicFile?.name : _imageFile?.name;
-      final bytes = isMusic ? _musicFile?.bytes : _imageBytes;
-      if (fileName == null || bytes == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please choose a file first.')),
-        );
-        return;
-      }
-
-      final mediaUrl = await MediaUploadService().upload(
-        uid: FirebaseAuth.instance.currentUser!.uid,
-        fileName: fileName,
-        bytes: bytes,
-      );
-
-      switch (_selectedPostType) {
-        case 'Story':
-          postData = {
-            'type': 'story',
-            'mediaUrl': mediaUrl,
-            'caption': _captionController.text,
-            'timestamp': FieldValue.serverTimestamp(),
-            'authorId': FirebaseAuth.instance.currentUser!.uid,
-            'likes': [], // Initialize with an empty array
-            'commentCount': 0, // Initialize with 0
-          };
-          break;
-        case 'Main Post':
-          postData = {
-            'type': 'main_post',
-            'mediaUrl': mediaUrl,
-            'caption': _captionController.text,
-            'timestamp': FieldValue.serverTimestamp(),
-            'authorId': FirebaseAuth.instance.currentUser!.uid,
-            'likes': [], // Initialize with an empty array
-            'commentCount': 0, // Initialize with 0
-          };
-          break;
-        case 'Music':
-          postData = {
-            'type': 'music',
-            'musicUrl': mediaUrl,
-            'title': _musicTitleController.text,
-            'artist': _musicArtistController.text,
-            'caption': _captionController.text,
-            'timestamp': FieldValue.serverTimestamp(),
-            'authorId': FirebaseAuth.instance.currentUser!.uid,
-            'likes': [], // Initialize with an empty array
-            'commentCount': 0, // Initialize with 0
-          };
-          break;
-        case 'Product':
-          postData = {
-            'type': 'product',
-            'productImageUrl': mediaUrl,
-            'productName': _productNameController.text,
-            'description': _productDescriptionController.text,
-            'price': (price! * 100).roundToDouble() / 100,
-            'currency': _selectedCurrency,
-            'timestamp': FieldValue.serverTimestamp(),
-            'authorId': FirebaseAuth.instance.currentUser!.uid,
-            'likes': [], // Initialize with an empty array
-            'commentCount': 0, // Initialize with 0
-          };
-          break;
-      }
-      
-      try {
-        await FirebaseFirestore.instance.collection('posts').add(postData);
-      } catch (_) {
-        // Nothing shows this file, so do not keep paying for it.
-        await MediaUploadService().deleteFiles([mediaUrl]);
-        rethrow;
-      }
-      postAdded.value++;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Post created successfully!')),
-      );
-      _clearFields();
+      await pick();
+    } on VideoException catch (e) {
+      error = e.message;
+    } on PlatformException catch (e) {
+      debugPrint('Could not open the picker: ${e.code}');
+      error = e.code.contains('denied')
+          ? 'Allow MarzNet to use your camera and photos in the phone\u2019s Settings.'
+          : 'That could not be opened. Please try again.';
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is PhotoException ? '$e' : 'Your post could not be shared. Please try again.',
-          ),
-        ),
-      );
-    } finally {
-      setState(() {
-        _isPosting = false;
-      });
+      debugPrint('Could not read a file: $e');
+      error = 'That file could not be opened. Please try another one.';
     }
-  }
-
-  void _clearFields() {
-    _captionController.clear();
-    _musicTitleController.clear();
-    _musicArtistController.clear();
-    _productNameController.clear();
-    _productDescriptionController.clear();
-    _productPriceController.clear();
+    if (!mounted) return;
     setState(() {
-      _imageFile = null;
-      _imageBytes = null;
-      _musicFile = null;
-      _selectedPostType = 'Main Post';
+      _picking = false;
+      _error = error;
     });
   }
 
-  Widget _buildPostTypeContent() {
-    switch (_selectedPostType) {
-      case 'Story':
-        return _buildStoryPostContent();
-      case 'Main Post':
-        return _buildMainPostContent();
-      case 'Music':
-        return _buildMusicPostContent();
-      case 'Product':
-        return _buildProductPostContent();
-      default:
-        return Container();
+  Future<void> _addPhotos({required bool camera}) => _pick(() async {
+        final room = _maxPhotos - _photos.length;
+        if (room <= 0) return;
+        final chosen = camera
+            ? [await _picker.pickImage(source: ImageSource.camera)].nonNulls.toList()
+            // The phone's picker only takes a limit of two or more.
+            : room == 1
+                ? [await _picker.pickImage(source: ImageSource.gallery)].nonNulls.toList()
+                : await _picker.pickMultiImage(limit: room);
+        final added = [
+          for (final photo in chosen.take(room))
+            (name: photo.name, bytes: await photo.readAsBytes()),
+        ];
+        if (mounted) setState(() => _photos = [..._photos, ...added]);
+      });
+
+  Future<void> _chooseVideo({required bool camera}) => _pick(() async {
+        final video = await _picker.pickVideo(
+          source: camera ? ImageSource.camera : ImageSource.gallery,
+          maxDuration: VideoLimits.length,
+        );
+        if (video == null) return;
+        final details = await VideoPrep().check(video);
+        if (!mounted) return;
+        setState(() {
+          _video = video;
+          _videoDetails = details;
+        });
+      });
+
+  Future<void> _chooseMusic() => _pick(() async {
+        final result = await FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['mp3', 'm4a', 'wav'],
+          withData: true,
+        );
+        final file = result?.files.first;
+        final bytes = file?.bytes;
+        if (file == null || bytes == null) return;
+        final wav = file.name.toLowerCase().endsWith('.wav') && !kIsWeb;
+        if (bytes.length >= (wav ? _maxWavBytes : _maxMusicBytes)) {
+          throw const VideoException('That track is too large. Music can be up to 20 MB.');
+        }
+        if (!mounted) return;
+        setState(() {
+          _music = (name: file.name, bytes: bytes);
+          if (_title.text.isEmpty) {
+            _title.text = file.name.replaceFirst(RegExp(r'\.\w+$'), '');
+          }
+        });
+      });
+
+  /// The draft, or null after showing what is missing.
+  PostDraft? _draft() {
+    final caption = _caption.text.trim();
+    String? error;
+    PostDraft? draft;
+    setState(() {
+      _nameError = null;
+      _priceError = null;
+    });
+    switch (_kind) {
+      case PostKind.photos:
+        if (_photos.isEmpty) {
+          error = 'Choose at least one photo.';
+        } else {
+          draft = PhotoDraft(photos: _photos, caption: caption);
+        }
+      case PostKind.video:
+        if (_video == null) {
+          error = 'Choose a video.';
+        } else {
+          draft = VideoDraft(video: _video!, caption: caption);
+        }
+      case PostKind.music:
+        if (_music == null) {
+          error = 'Choose a track.';
+        } else if (_title.text.trim().isEmpty) {
+          error = 'Give the track a title.';
+        } else {
+          draft = MusicDraft(
+            file: _music!,
+            title: _title.text.trim(),
+            artist: _artist.text.trim(),
+            caption: caption,
+          );
+        }
+      case PostKind.product:
+        final price = readPrice(_price.text, _currency);
+        final name = _name.text.trim();
+        if (name.isEmpty) _nameError = 'Say what you are selling.';
+        if (price == null) _priceError = 'Enter a price above zero, like 12.50.';
+        if (_photos.isEmpty) error = 'Add at least one photo of the item.';
+        if (error == null && name.isNotEmpty && price != null) {
+          draft = ProductDraft(
+            photos: _photos,
+            name: name,
+            description: _description.text.trim(),
+            price: price,
+          );
+        }
+    }
+    setState(() => _error = error);
+    return draft;
+  }
+
+  Future<void> _share() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || _sharing) return;
+    FocusScope.of(context).unfocus();
+    final draft = _draft();
+    if (draft == null) return;
+    setState(() => _step = 'Getting ready');
+    String? error;
+    try {
+      await _posts.share(
+        draft,
+        uid: uid,
+        onProgress: (step, done) {
+          if (mounted) {
+            setState(() {
+              _step = step;
+              _done = done;
+            });
+          }
+        },
+      );
+    } on VideoException catch (e) {
+      error = e.message;
+    } on PhotoException catch (e) {
+      error = '$e';
+    } catch (e) {
+      debugPrint('Could not share a post: $e');
+      error = 'Your post could not be shared. Nothing was lost, so please try again.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _step = null;
+      _done = null;
+      _error = error;
+      if (error == null) _clear();
+    });
+    if (error == null) {
+      HapticFeedback.mediumImpact();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Shared.')));
     }
   }
 
-  Widget _buildStoryPostContent() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GestureDetector(
-          onTap: _showImageSourceSheet,
-          child: Container(
-            height: 200,
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            child: _imageBytes == null
-                ? const Center(child: Text('Tap to select image/video'))
-                : Image.memory(_imageBytes!, fit: BoxFit.cover, cacheWidth: 1200),
-          ),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _captionController,
-          decoration: const InputDecoration(
-            hintText: 'Add a caption to your story...',
-            border: OutlineInputBorder(),
-          ),
-          maxLines: 3,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMainPostContent() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GestureDetector(
-          onTap: _showImageSourceSheet,
-          child: Container(
-            height: 200,
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            child: _imageBytes == null
-                ? const Center(child: Text('Tap to select image/video'))
-                : Image.memory(_imageBytes!, fit: BoxFit.cover, cacheWidth: 1200),
-          ),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _captionController,
-          decoration: const InputDecoration(
-            hintText: 'Write a caption...',
-            border: OutlineInputBorder(),
-          ),
-          maxLines: 5,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMusicPostContent() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GestureDetector(
-          onTap: _selectMusicFile,
-          child: Container(
-            height: 50,
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            child: Center(child: Text(_musicFile?.name ?? 'Tap to select music file')),
-          ),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _musicTitleController,
-          decoration: const InputDecoration(
-            hintText: 'Music Title',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _musicArtistController,
-          decoration: const InputDecoration(
-            hintText: 'Artist Name',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _captionController,
-          decoration: const InputDecoration(
-            hintText: 'Add a caption...',
-            border: OutlineInputBorder(),
-          ),
-          maxLines: 3,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProductPostContent() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GestureDetector(
-          onTap: _showImageSourceSheet,
-          child: Container(
-            height: 200,
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            child: _imageBytes == null
-                ? const Center(child: Text('Tap to select product image'))
-                : Image.memory(_imageBytes!, fit: BoxFit.cover, cacheWidth: 1200),
-          ),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _productNameController,
-          decoration: const InputDecoration(
-            hintText: 'Product Name',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _productDescriptionController,
-          decoration: const InputDecoration(
-            hintText: 'Product Description',
-            border: OutlineInputBorder(),
-          ),
-          maxLines: 5,
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              flex: 2,
-              child: TextField(
-                controller: _productPriceController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  hintText: 'Price',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              flex: 1,
-              child: DropdownButtonFormField<String>(
-                value: _selectedCurrency,
-                items: ['GBP', 'EUR', 'USD', 'CAD', 'AUD', 'JPY']
-                    .map((String currency) {
-                  return DropdownMenuItem<String>(
-                    value: currency,
-                    child: Text(currency),
-                  );
-                }).toList(),
-                onChanged: (String? newValue) {
-                  if (newValue != null) {
-                    setState(() {
-                      _selectedCurrency = newValue;
-                    });
-                  }
-                },
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
+  void _clear() {
+    for (final field in [_caption, _title, _artist, _name, _description, _price]) {
+      field.clear();
+    }
+    _photos = const [];
+    _video = null;
+    _videoDetails = null;
+    _music = null;
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Create Post'),
+        title: const Text('Create'),
+        centerTitle: false,
         automaticallyImplyLeading: false,
         actions: [
-          _isPosting
-              ? const CircularProgressIndicator()
-              : TextButton(
-                  onPressed: _createPost,
-                  child: const Text('Share'),
-                ),
+          TextButton.icon(
+            onPressed: _sharing
+                ? null
+                : () {
+                    final uid = FirebaseAuth.instance.currentUser?.uid;
+                    if (uid != null) createStory(context, uid: uid);
+                  },
+            icon: const Icon(Icons.add_circle_outline, size: 20),
+            label: const Text('Story'),
+          ),
+          const SizedBox(width: 8),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: ListView(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                Expanded(child: _buildPostTypeButton('Story')),
-                const SizedBox(width: 8),
-                Expanded(child: _buildPostTypeButton('Main Post')),
-                const SizedBox(width: 8),
-                Expanded(child: _buildPostTypeButton('Music')),
-                const SizedBox(width: 8),
-                Expanded(child: _buildPostTypeButton('Product')),
-              ],
+      body: Column(
+        children: [
+          Expanded(
+            child: AbsorbPointer(
+              absorbing: _sharing,
+              child: SingleChildScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        PostKindPicker(
+                          selected: _kind,
+                          onSelected: (kind) => setState(() {
+                            _kind = kind;
+                            _error = null;
+                          }),
+                        ),
+                        const SizedBox(height: 16),
+                        ...switch (_kind) {
+                          PostKind.photos => [_photoStrip(), ..._captionField()],
+                          PostKind.video => [_videoBox(scheme), ..._captionField()],
+                          PostKind.music => [_musicBox(), ..._musicFields(), ..._captionField()],
+                          PostKind.product => [_photoStrip(), ..._productFields()],
+                        },
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-            const SizedBox(height: 24),
-            _buildPostTypeContent(),
-          ],
-        ),
+          ),
+          _footer(scheme),
+        ],
       ),
     );
   }
 
-  Widget _buildPostTypeButton(String postType) {
-    return ElevatedButton(
-      onPressed: () {
-        setState(() {
-          _selectedPostType = postType;
-        });
-      },
-      style: ElevatedButton.styleFrom(
-        backgroundColor: _selectedPostType == postType ? null : Theme.of(context).colorScheme.surfaceContainer,
-        foregroundColor: _selectedPostType == postType ? null : Theme.of(context).colorScheme.onSurface,
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-      ),
-      child: Text(postType, textAlign: TextAlign.center),
+  Widget _footer(ColorScheme scheme) => DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: scheme.outlineVariant)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(_error!, style: TextStyle(fontSize: 15, color: scheme.error)),
+                  ),
+                ),
+              if (_sharing) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(_step!, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                    if (_step == 'Preparing your video')
+                      TextButton(onPressed: _posts.cancelVideo, child: const Text('Cancel')),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                LinearProgressIndicator(
+                  value: _done?.clamp(0, 1),
+                  minHeight: 4,
+                  borderRadius: BorderRadius.circular(2),
+                  color: scheme.secondary,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Keep MarzNet open until this finishes.',
+                  style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                ),
+              ] else
+                PrimaryButton(
+                  label: _kind == PostKind.product ? 'List item' : 'Share',
+                  onPressed: _picking ? null : _share,
+                ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _photoStrip() => PhotoStrip(
+        photos: [for (final photo in _photos) photo.bytes],
+        limit: _maxPhotos,
+        onCamera: () => _addPhotos(camera: true),
+        onGallery: () => _addPhotos(camera: false),
+        onRemove: (index) => setState(() => _photos = [..._photos]..removeAt(index)),
+      );
+
+  Widget _videoBox(ColorScheme scheme) {
+    final details = _videoDetails;
+    if (_video == null || details == null) {
+      return _Choice(
+        note: 'Up to 60 seconds. Tall videos look best.',
+        actions: [
+          ('Record', Icons.videocam_outlined, () => _chooseVideo(camera: true)),
+          ('Choose a video', Icons.video_library_outlined, () => _chooseVideo(camera: false)),
+        ],
+      );
+    }
+    final seconds = details.length.inSeconds;
+    return _Chosen(
+      icon: Icons.movie_outlined,
+      title: 'Video ready',
+      note: '${seconds < 1 ? 1 : seconds} seconds',
+      onRemove: () => setState(() {
+        _video = null;
+        _videoDetails = null;
+      }),
     );
   }
+
+  Widget _musicBox() => _music == null
+      ? _Choice(
+          note: 'MP3, M4A or WAV. Only share music you have the right to use.',
+          actions: [('Choose a track', Icons.library_music_outlined, _chooseMusic)],
+        )
+      : _Chosen(
+          icon: Icons.music_note,
+          title: _music!.name,
+          note: '${(_music!.bytes.length / 1024 / 1024).toStringAsFixed(1)} MB',
+          onRemove: () => setState(() => _music = null),
+        );
+
+  List<Widget> _captionField() => [
+        const SizedBox(height: 16),
+        _Words(label: 'Caption', controller: _caption, limit: 2200, lines: 3),
+      ];
+
+  List<Widget> _musicFields() => [
+        const SizedBox(height: 16),
+        _Words(label: 'Title', controller: _title, limit: 120),
+        const SizedBox(height: 14),
+        _Words(label: 'Artist', controller: _artist, limit: 120),
+      ];
+
+  List<Widget> _productFields() => [
+        const SizedBox(height: 16),
+        _Words(label: 'What are you selling?', controller: _name, limit: 120, error: _nameError),
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _Words(
+                label: 'Price',
+                controller: _price,
+                limit: 10,
+                error: _priceError,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 116,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const _Label('Currency'),
+                  DropdownButtonFormField<String>(
+                    initialValue: _currency,
+                    items: [
+                      for (final currency in ['GBP', 'EUR', 'USD', 'CAD', 'AUD', 'JPY'])
+                        DropdownMenuItem(value: currency, child: Text(currency)),
+                    ],
+                    onChanged: (currency) => setState(() => _currency = currency ?? _currency),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _Words(label: 'Description', controller: _description, limit: 5000, lines: 4),
+      ];
+}
+
+/// Photos, Video, Music or Sell.
+class PostKindPicker extends StatelessWidget {
+  const PostKindPicker({super.key, required this.selected, required this.onSelected});
+
+  final PostKind selected;
+  final ValueChanged<PostKind> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        for (final kind in PostKind.values)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(right: kind == PostKind.values.last ? 0 : 8),
+              child: Semantics(
+                button: true,
+                selected: kind == selected,
+                child: Material(
+                  color: kind == selected ? scheme.primaryContainer : scheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => onSelected(kind),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                      child: Column(
+                        children: [
+                          Icon(
+                            kind.icon,
+                            color: kind == selected
+                                ? scheme.onPrimaryContainer
+                                : scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 4),
+                          FittedBox(
+                            child: Text(
+                              kind.label,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: kind == selected
+                                    ? scheme.onPrimaryContainer
+                                    : scheme.onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The chosen photos in order, with ways to add more. The first is the cover.
+class PhotoStrip extends StatelessWidget {
+  const PhotoStrip({
+    super.key,
+    required this.photos,
+    required this.limit,
+    required this.onCamera,
+    required this.onGallery,
+    required this.onRemove,
+  });
+
+  final List<Uint8List> photos;
+  final int limit;
+  final VoidCallback onCamera;
+  final VoidCallback onGallery;
+  final ValueChanged<int> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    if (photos.isEmpty) {
+      return _Choice(
+        note: 'Up to $limit photos. The first one is the cover.',
+        actions: [
+          ('Camera', Icons.photo_camera_outlined, onCamera),
+          ('Choose photos', Icons.photo_library_outlined, onGallery),
+        ],
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 150,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: photos.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, index) => ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                children: [
+                  Image.memory(
+                    photos[index],
+                    width: 116,
+                    height: 150,
+                    fit: BoxFit.cover,
+                    // Camera photos are far larger than this.
+                    cacheWidth: 400,
+                    semanticLabel: 'Photo ${index + 1}',
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 116,
+                      color: scheme.surfaceContainer,
+                      child: const Icon(Icons.broken_image_outlined),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: IconButton(
+                      tooltip: 'Remove photo ${index + 1}',
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0x99000000),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.square(28),
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: const Icon(Icons.close, size: 16),
+                      onPressed: () => onRemove(index),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (photos.length < limit)
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton.icon(
+                onPressed: onGallery,
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
+                label: const Text('Add photos'),
+              ),
+              TextButton.icon(
+                onPressed: onCamera,
+                icon: const Icon(Icons.photo_camera_outlined, size: 20),
+                label: const Text('Camera'),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+/// An empty space with the ways to fill it.
+class _Choice extends StatelessWidget {
+  const _Choice({required this.note, required this.actions});
+
+  final String note;
+  final List<(String, IconData, VoidCallback)> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final (label, icon, onPressed) in actions)
+                OutlinedButton.icon(
+                  onPressed: onPressed,
+                  style: OutlinedButton.styleFrom(backgroundColor: scheme.surface),
+                  icon: Icon(icon, size: 20),
+                  label: Text(label),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            note,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A video or track that has been chosen.
+class _Chosen extends StatelessWidget {
+  const _Chosen({
+    required this.icon,
+    required this.title,
+    required this.note,
+    required this.onRemove,
+  });
+
+  final IconData icon;
+  final String title;
+  final String note;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainer,
+      borderRadius: BorderRadius.circular(16),
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+        leading: Icon(icon, color: scheme.secondary, size: 30),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(note),
+        trailing: IconButton(
+          tooltip: 'Remove',
+          icon: const Icon(Icons.close),
+          onPressed: onRemove,
+        ),
+      ),
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+}
+
+class _Words extends StatelessWidget {
+  const _Words({
+    required this.label,
+    required this.controller,
+    required this.limit,
+    this.lines = 1,
+    this.error,
+    this.keyboardType,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final int limit;
+  final int lines;
+  final String? error;
+  final TextInputType? keyboardType;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(child: _Label(label)),
+          Semantics(
+            label: label,
+            child: TextField(
+              controller: controller,
+              minLines: lines,
+              maxLines: lines == 1 ? 1 : lines + 4,
+              keyboardType: keyboardType,
+              textCapitalization: TextCapitalization.sentences,
+              inputFormatters: [LengthLimitingTextInputFormatter(limit)],
+              decoration: InputDecoration(errorText: error),
+            ),
+          ),
+        ],
+      );
 }

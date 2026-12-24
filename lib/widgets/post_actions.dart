@@ -1,0 +1,219 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/media_upload_service.dart';
+import 'package:myapp/services/post_list.dart';
+import 'package:myapp/services/post_media.dart';
+import 'package:myapp/services/share_service.dart';
+import 'package:myapp/widgets/comment_section.dart';
+import 'package:myapp/widgets/creators.dart';
+
+/// Everything someone can do with a post: like, comment, share, save, buy and
+/// delete. Shared by the post card and the full-screen video feed.
+mixin PostActions<T extends StatefulWidget> on State<T> {
+  String get postId;
+  Map<String, dynamic> get givenPost;
+
+  /// Called once the author has deleted this post.
+  VoidCallback? get onPostDeleted => null;
+
+  final String? me = FirebaseAuth.instance.currentUser?.uid;
+  late Map<String, dynamic> post = givenPost;
+  late bool isLiked;
+  late int likeCount;
+  bool liking = false;
+  bool sharing = false;
+  int hearts = 0;
+
+  DocumentReference<Map<String, dynamic>> get postRef =>
+      FirebaseFirestore.instance.collection('posts').doc(postId);
+  String get authorId => postText('authorId');
+  bool get isOwn => me != null && me == authorId;
+
+  @override
+  void initState() {
+    super.initState();
+    readLikes();
+  }
+
+  /// Takes in a newer copy of the post from a feed.
+  void updatePost(Map<String, dynamic> newer) {
+    if (identical(post, newer)) return;
+    post = newer;
+    if (!liking) readLikes();
+  }
+
+  void readLikes() {
+    final likes = post['likes'] is List ? post['likes'] as List : const [];
+    isLiked = me != null && likes.contains(me);
+    likeCount = likes.length;
+  }
+
+  String postText(String field) {
+    final value = post[field];
+    return value is String ? value.trim() : '';
+  }
+
+  void say(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> toggleLike() async {
+    if (me == null) return say('Sign in to like posts.');
+    if (liking) return;
+    final wasLiked = isLiked;
+    HapticFeedback.lightImpact();
+    setState(() {
+      liking = true;
+      isLiked = !wasLiked;
+      likeCount += wasLiked ? -1 : 1;
+    });
+    try {
+      final likes = await FirebaseFirestore.instance.runTransaction((transaction) async {
+        final stored = await transaction.get(postRef);
+        if (!stored.exists) throw StateError('This post was deleted.');
+        final likes = {...?(stored.data()?['likes'] as List?)};
+        wasLiked ? likes.remove(me) : likes.add(me);
+        transaction.update(postRef, {'likes': likes.toList(), 'likeCount': likes.length});
+        return likes.toList();
+      });
+      post = {...post, 'likes': likes};
+    } catch (e) {
+      debugPrint('Failed to like post: $e');
+      if (mounted) say('That did not work. Please try again.');
+    }
+    liking = false;
+    if (mounted) setState(readLikes);
+  }
+
+  void doubleTapLike() {
+    if (me == null) return say('Sign in to like posts.');
+    setState(() => hearts++);
+    if (!isLiked) toggleLike();
+  }
+
+  Future<void> openComments() async {
+    final reader = me;
+    if (reader == null) return say('Sign in to read and add comments.');
+    await showComments(
+      context,
+      CommentSection(postId: postId, postAuthorId: authorId, currentUserId: reader),
+    );
+    // Pick up the new count.
+    try {
+      final latest = (await postRef.get()).data();
+      if (mounted && latest != null) setState(() => post = latest);
+    } catch (e) {
+      debugPrint('Could not refresh the post: $e');
+    }
+  }
+
+  Future<void> share(BuildContext button) async {
+    if (sharing) return;
+    setState(() => sharing = true);
+    try {
+      await sharePost(button, post);
+    } catch (e) {
+      debugPrint('Could not share: $e');
+      if (mounted) say('That could not be shared. Please try again.');
+    }
+    if (mounted) setState(() => sharing = false);
+  }
+
+  /// Changes one of the person's lists, and says so if it fails.
+  Future<bool> changeList(Future<void> Function() change, {required String signIn}) async {
+    if (me == null) {
+      say(signIn);
+      return false;
+    }
+    HapticFeedback.selectionClick();
+    try {
+      await change();
+      return true;
+    } catch (e) {
+      debugPrint('List change failed: $e');
+      if (mounted) say('That did not work. Please try again.');
+      return false;
+    }
+  }
+
+  static const _cartSignIn = 'Sign in to add things to your cart.';
+
+  Future<void> tapCart() async {
+    if (PostList.cart.contains(postId)) return openCart(context);
+    await changeList(() => PostList.cart.add(postId), signIn: _cartSignIn);
+  }
+
+  // Payments are not built yet, so buying leads to the cart, which says so.
+  Future<void> buy() async {
+    final ready = PostList.cart.contains(postId) ||
+        await changeList(() => PostList.cart.add(postId), signIn: _cartSignIn);
+    if (ready && mounted) await openCart(context);
+  }
+
+  Future<void> openPostMenu() async {
+    final delete = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isOwn)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Delete post'),
+                textColor: Theme.of(context).colorScheme.error,
+                iconColor: Theme.of(context).colorScheme.error,
+                onTap: () => Navigator.pop(context, true),
+              )
+            else
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: const Text('View profile'),
+                onTap: () {
+                  Navigator.pop(context);
+                  openProfile(this.context, authorId);
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (delete == true && mounted) await deletePost();
+  }
+
+  Future<void> deletePost() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this post?'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await postRef.delete();
+      unawaited(MediaUploadService().deleteFiles(PostMedia.filesOf(post)));
+      if (mounted) say('Post deleted.');
+      postRemoved.value = postId;
+      onPostDeleted?.call();
+    } catch (e) {
+      debugPrint('Could not delete the post: $e');
+      if (mounted) say('That could not be deleted. Please try again.');
+    }
+  }
+}

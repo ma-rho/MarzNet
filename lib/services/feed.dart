@@ -30,6 +30,7 @@ class FeedPost {
 
   bool get isStory => type == 'story';
   bool get isMusic => type == 'music';
+  bool get isVideo => type == 'video';
   bool get isForSale => Price.of(data) != null;
   bool get isPhoto => type == 'main_post' && postImageUrl(data) != null;
 
@@ -54,6 +55,10 @@ PostSource _query(Query<Map<String, dynamic>> query) => (after, limit) async {
 
 /// Everyone's posts.
 List<PostSource> everyone() => [_query(FirebaseFirestore.instance.collection('posts'))];
+
+/// Everyone's posts of one [type], such as "video".
+List<PostSource> ofType(String type) =>
+    [_query(FirebaseFirestore.instance.collection('posts').where('type', isEqualTo: type))];
 
 /// Posts by [authors]. Firestore takes 30 people a query, so there may be
 /// several.

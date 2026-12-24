@@ -6,10 +6,16 @@ import 'package:myapp/services/photos.dart';
 /// Very tall or wide photos are cropped a little, so one post never takes more
 /// than the screen. Photos are decoded at the size shown, to save memory.
 class NetworkPhoto extends StatefulWidget {
-  const NetworkPhoto({super.key, required this.url, this.semanticLabel});
+  const NetworkPhoto({super.key, required this.url, this.semanticLabel, this.shape});
 
   final String url;
   final String? semanticLabel;
+
+  /// Width over height, when it is known before the photo arrives.
+  final double? shape;
+
+  /// The tallest and widest a post gets.
+  static double limit(double shape) => shape.clamp(0.8, 1.91).toDouble();
 
   @override
   State<NetworkPhoto> createState() => _NetworkPhotoState();
@@ -22,9 +28,9 @@ class _NetworkPhotoState extends State<NetworkPhoto> {
   ImageProvider? _photo;
   ImageStream? _stream;
   late final _listener = ImageStreamListener((info, _) {
-    final shape = (info.image.width / info.image.height).clamp(0.8, 1.91);
+    final shape = NetworkPhoto.limit(info.image.width / info.image.height);
     info.dispose();
-    if (_shapes[widget.url] == shape) return;
+    if (widget.shape != null || _shapes[widget.url] == shape) return;
     _shapes[widget.url] = shape;
     if (mounted) setState(() {});
   }, onError: (_, __) {});
@@ -58,7 +64,9 @@ class _NetworkPhotoState extends State<NetworkPhoto> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return AspectRatio(
-      aspectRatio: _shapes[widget.url] ?? 1,
+      aspectRatio: widget.shape != null
+          ? NetworkPhoto.limit(widget.shape!)
+          : _shapes[widget.url] ?? 1,
       child: ColoredBox(
         color: scheme.surfaceContainer,
         child: Image(

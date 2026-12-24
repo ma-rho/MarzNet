@@ -13,6 +13,13 @@ allprojects {
         google()
         mavenCentral()
     }
+    // The video player and the video compressor each ask for their own version
+    // of Android's media library, but all of its parts must match.
+    configurations.all {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "androidx.media3") useVersion("1.9.2")
+        }
+    }
 }
 
 val newBuildDir: Directory = rootProject.layout.buildDirectory.dir("../../build").get()

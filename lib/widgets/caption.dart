@@ -21,7 +21,7 @@ class _CaptionState extends State<Caption> {
     final words = TextSpan(
       style: style,
       children: [
-        TextSpan(
+        if (widget.author.isNotEmpty) TextSpan(
           text: '${widget.author} ',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
