@@ -134,6 +134,7 @@ void main() {
     final asked = <String>[];
     await _pump(
       tester,
+      height: 1200,
       CheckoutPage(
         postIds: const ['jacket', 'gone'],
         book: _Book([(id: 'home', address: _home), (id: 'work', address: _work)]),
