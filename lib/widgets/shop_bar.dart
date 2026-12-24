@@ -123,6 +123,8 @@ class CartIcon extends StatelessWidget {
         isLabelVisible: count > 0,
         backgroundColor: scheme.primary,
         textColor: scheme.onPrimary,
+        // Clear of the icon's coral detail.
+        offset: const Offset(9, -7),
         label: ExcludeSemantics(child: Text(count > 99 ? '99+' : '$count')),
         child: const MarzIcon(MarzIcons.bag, size: 26),
       ),

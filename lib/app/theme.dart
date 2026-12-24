@@ -215,7 +215,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       height: 60,
       iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
             color: states.contains(WidgetState.selected)
-                ? scheme.primary
+                ? scheme.onSurface
                 : scheme.onSurfaceVariant,
           )),
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -223,7 +223,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
         return TextStyle(
           fontSize: 11,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected ? scheme.primary : scheme.onSurfaceVariant,
+          color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
         );
       }),
     ),

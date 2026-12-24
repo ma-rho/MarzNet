@@ -4,7 +4,7 @@ import 'package:myapp/app/theme.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 
 /// Matches a picture that draws a path in [colour].
-Matcher _uses(Color colour) => paints
+PaintPattern _uses(Color colour) => paints
   ..something(
     (method, arguments) =>
         method == #drawPath &&

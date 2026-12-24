@@ -262,6 +262,8 @@ class InboxIcon extends StatelessWidget {
         isLabelVisible: unread > 0,
         backgroundColor: scheme.primary,
         textColor: scheme.onPrimary,
+        // Clear of the icon's coral detail.
+        offset: const Offset(9, -7),
         label: ExcludeSemantics(child: Text(unread > 9 ? '9+' : '$unread')),
         child: const MarzIcon(MarzIcons.chat, size: 26),
       ),
