@@ -27,6 +27,17 @@ enum MarzIcons {
   people,
   bin,
   bagged,
+  crop,
+  adjust,
+  filter,
+  text,
+  draw,
+  sticker,
+  undo,
+  redo,
+  compare,
+  rotate,
+  flip,
   close,
   sound,
   muted,
@@ -77,6 +88,51 @@ class MarzIcon extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Draws the MarzNet planet [side] across, from the top left.
+void paintPlanet(Canvas canvas, double side) {
+  canvas
+    ..save()
+    ..translate(side / 2, side / 2)
+    // The same grid as the app icon, without its background.
+    ..scale(side / 800);
+  void dot(double x, double y, double r, Color colour) =>
+      canvas.drawCircle(Offset(x, y), r, Paint()..color = colour);
+  dot(0, 0, 400, AppColors.coral);
+  for (final (x, y, rx, ry, turn) in const [
+    (-300.0, -22.0, 48.0, 82.0, 0.35),
+    (318.0, 48.0, 35.0, 51.0, 0.35),
+    (146.0, -316.0, 50.0, 22.0, 0.21),
+  ]) {
+    canvas
+      ..save()
+      ..translate(x, y)
+      ..rotate(turn)
+      ..drawOval(
+        Rect.fromCenter(center: Offset.zero, width: rx * 2, height: ry * 2),
+        Paint()..color = const Color(0xFFB62F29),
+      )
+      ..restore();
+  }
+  for (final (x, y) in const [
+    (-150.0, -188.0), (0.0, -188.0), (150.0, -188.0), (52.0, -64.0), //
+    (-52.0, 64.0), (-150.0, 188.0), (0.0, 188.0), (150.0, 188.0),
+  ]) {
+    dot(x, y, 55, AppColors.crater);
+  }
+  canvas.restore();
+}
+
+/// Draws [icon] on a white disc [side] across, from the top left.
+void paintIconSticker(Canvas canvas, MarzIcons icon, double side) {
+  canvas
+    ..drawCircle(Offset(side / 2, side / 2), side / 2, Paint()..color = Colors.white)
+    ..save()
+    ..translate(side * 0.19, side * 0.19);
+  _MarzIconPainter(icon: icon, ink: const Color(0xFF141413), accent: AppColors.coral, shadow: false)
+      .paint(canvas, Size.square(side * 0.62));
+  canvas.restore();
 }
 
 /// How a part of an icon is coloured.

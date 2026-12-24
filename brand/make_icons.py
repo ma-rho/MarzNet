@@ -151,6 +151,56 @@ ICONS = {
         ('ink', STROKE, BAG),
         ('mark', STROKE, 'M8.7 14.3 L11.1 16.6 L15.4 12.1'),
     ],
+    # MarzNet Studio.
+    'crop': [
+        ('ink', STROKE, 'M6.6 2.8 L6.6 17.4 L21.2 17.4 M2.8 6.6 L17.4 6.6 L17.4 21.2'),
+        ('mark', 0, circle(12, 12, 1.6)),
+    ],
+    'adjust': [
+        ('ink', STROKE, 'M6 3.6 L6 20.4 M12 3.6 L12 20.4 M18 3.6 L18 20.4'),
+        ('mark', 0, circle(6, 14.8, 2.6) + ' ' + circle(12, 8.2, 2.6) + ' ' + circle(18, 15.4, 2.6)),
+    ],
+    'filter': [
+        ('mark', 0, circle(12, 12.9, 1.7)),
+        ('ink', 2, circle(12, 8.7, 5.2)),
+        ('ink', 2, circle(8.4, 15.1, 5.2)),
+        ('ink', 2, circle(15.6, 15.1, 5.2)),
+    ],
+    'text': [
+        ('ink', STROKE, 'M4.6 7 L4.6 4.4 L19.4 4.4 L19.4 7 M12 4.4 L12 19.6'),
+        ('mark', STROKE, 'M8.8 19.8 L15.2 19.8'),
+    ],
+    'draw': [
+        ('ink', STROKE, 'M3.9 18.6 L5 14.2 L15.2 4 L18.8 7.6 L8.6 17.8 Z'),
+        ('mark', STROKE, 'M12.6 20.4 L20 20.4'),
+    ],
+    'sticker': [
+        ('ink', STROKE, circle(12, 12, 8.6)),
+        ('mark', 0, circle(9, 9.8, 1.35) + ' ' + circle(15, 9.8, 1.35)),
+        ('mark', 2, 'M8.2 14.2 A4.6 4.6 0 0 0 15.8 14.2'),
+    ],
+    'undo': [
+        ('ink', STROKE, 'M4.6 9 L14.4 9 A5.3 5.3 0 0 1 14.4 19.6 L9 19.6'),
+        ('mark', STROKE, 'M8.6 4.6 L4.2 9 L8.6 13.4'),
+    ],
+    'redo': [
+        ('ink', STROKE, 'M19.4 9 L9.6 9 A5.3 5.3 0 0 0 9.6 19.6 L15 19.6'),
+        ('mark', STROKE, 'M15.4 4.6 L19.8 9 L15.4 13.4'),
+    ],
+    'compare': [
+        ('mark', 0, 'M12 7.4 A4.6 4.6 0 0 1 12 16.6 Z'),
+        ('ink', STROKE, FRAME),
+        ('ink', STROKE, 'M12 3.4 L12 20.6'),
+    ],
+    'rotate': [
+        ('ink', STROKE, 'M19.7 12.4 A7.7 7.7 0 1 1 16.6 6.2'),
+        ('mark', STROKE, 'M17.2 2.6 L17 6.6 L13 6.6'),
+    ],
+    'flip': [
+        ('ink', STROKE, 'M9.2 5 L9.2 19 L3.6 19 Z'),
+        ('mark', 0, 'M14.8 5 L14.8 19 L20.4 19 Z'),
+        ('mark', STROKE, 'M14.8 5 L14.8 19 L20.4 19 Z'),
+    ],
     'close': [('ink', 2.6, 'M5.8 5.8 L18.2 18.2 M18.2 5.8 L5.8 18.2')],
     'sound': [
         ('ink', STROKE, SPEAKER),

@@ -11,6 +11,8 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_service.dart';
 import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/studio/photo_edit.dart';
+import 'package:myapp/studio/photo_studio_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/marz_icon.dart';
@@ -50,7 +52,7 @@ class _PostPageState extends State<PostPage> {
   final _price = TextEditingController();
 
   PostKind _kind = PostKind.photos;
-  List<ChosenFile> _photos = const [];
+  List<StudioPhoto> _photos = const [];
   XFile? _video;
   VideoDetails? _videoDetails;
   ChosenFile? _music;
@@ -113,10 +115,36 @@ class _PostPageState extends State<PostPage> {
                 : await _picker.pickMultiImage(limit: room);
         final added = [
           for (final photo in chosen.take(room))
-            (name: photo.name, bytes: await photo.readAsBytes()),
+            StudioPhoto(name: photo.name, original: await photo.readAsBytes()),
         ];
-        if (mounted) setState(() => _photos = [..._photos, ...added]);
+        if (!mounted || added.isEmpty) return;
+        final first = _photos.length;
+        setState(() => _photos = [..._photos, ...added]);
+        // Straight into the editor. Closing it keeps them as they came.
+        if (added.first.canEdit) await _openStudio(first);
       });
+
+  Future<void> _openStudio(int index) async {
+    FocusScope.of(context).unfocus();
+    // GIFs stay where they are, and out of the editor.
+    final photos = [for (final photo in _photos) if (photo.canEdit) photo];
+    final start = photos.indexOf(_photos[index]);
+    if (start < 0) return;
+    final edited = await openPhotoStudio(
+      context,
+      photos,
+      start: start,
+      purpose: _kind == PostKind.product ? PhotoPurpose.listing : PhotoPurpose.post,
+    );
+    if (edited == null || !mounted) return;
+    final next = edited.iterator;
+    setState(() {
+      _photos = [
+        for (final photo in _photos)
+          if (photo.canEdit && next.moveNext()) next.current else photo,
+      ];
+    });
+  }
 
   Future<void> _chooseVideo({required bool camera}) => _pick(() async {
         final video = await _picker.pickVideo(
@@ -168,7 +196,7 @@ class _PostPageState extends State<PostPage> {
         if (_photos.isEmpty) {
           error = 'Choose at least one photo.';
         } else {
-          draft = PhotoDraft(photos: _photos, caption: caption, itemId: _item?.id);
+          draft = PhotoDraft(photos: [for (final photo in _photos) photo.file], caption: caption, itemId: _item?.id);
         }
       case PostKind.video:
         if (_video == null) {
@@ -198,7 +226,7 @@ class _PostPageState extends State<PostPage> {
         if (_photos.isEmpty) error = 'Add at least one photo of the item.';
         if (error == null && name.isNotEmpty && price != null) {
           draft = ProductDraft(
-            photos: _photos,
+            photos: [for (final photo in _photos) photo.file],
             name: name,
             description: _description.text.trim(),
             price: price,
@@ -422,11 +450,12 @@ class _PostPageState extends State<PostPage> {
       );
 
   Widget _photoStrip() => PhotoStrip(
-        photos: [for (final photo in _photos) photo.bytes],
+        photos: [for (final photo in _photos) photo.file.bytes],
         limit: _maxPhotos,
         onCamera: () => _addPhotos(camera: true),
         onGallery: () => _addPhotos(camera: false),
         onRemove: (index) => setState(() => _photos = [..._photos]..removeAt(index)),
+        onEdit: (index) => _photos[index].canEdit ? _openStudio(index) : null,
       );
 
   Widget _videoBox(ColorScheme scheme) {
@@ -617,6 +646,7 @@ class PhotoStrip extends StatelessWidget {
     required this.onCamera,
     required this.onGallery,
     required this.onRemove,
+    this.onEdit,
   });
 
   final List<Uint8List> photos;
@@ -624,6 +654,9 @@ class PhotoStrip extends StatelessWidget {
   final VoidCallback onCamera;
   final VoidCallback onGallery;
   final ValueChanged<int> onRemove;
+
+  /// Opens a photo in the editor.
+  final ValueChanged<int>? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -650,20 +683,56 @@ class PhotoStrip extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               child: Stack(
                 children: [
-                  Image.memory(
-                    photos[index],
-                    width: 116,
-                    height: 150,
-                    fit: BoxFit.cover,
-                    // Camera photos are far larger than this.
-                    cacheWidth: 400,
-                    semanticLabel: 'Photo ${index + 1}',
-                    errorBuilder: (_, __, ___) => Container(
+                  GestureDetector(
+                    onTap: onEdit == null ? null : () => onEdit!(index),
+                    child: Image.memory(
+                      photos[index],
                       width: 116,
-                      color: scheme.surfaceContainer,
-                      child: const Icon(Icons.broken_image_outlined),
+                      height: 150,
+                      fit: BoxFit.cover,
+                      // Camera photos are far larger than this.
+                      cacheWidth: 400,
+                      semanticLabel: 'Photo ${index + 1}. Tap to edit.',
+                      errorBuilder: (_, __, ___) => Container(
+                        width: 116,
+                        color: scheme.surfaceContainer,
+                        child: const Icon(Icons.broken_image_outlined),
+                      ),
                     ),
                   ),
+                  if (onEdit != null)
+                    const Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: IgnorePointer(
+                        child: ExcludeSemantics(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Color(0x99000000),
+                              borderRadius: BorderRadius.all(Radius.circular(8)),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(7, 4, 9, 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  MarzIcon(MarzIcons.draw, size: 15, color: Colors.white),
+                                  SizedBox(width: 5),
+                                  Text(
+                                    'Edit',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   Positioned(
                     top: 0,
                     right: 0,
