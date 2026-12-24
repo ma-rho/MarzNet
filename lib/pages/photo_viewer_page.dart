@@ -68,23 +68,30 @@ class _PhotoViewerPageState extends State<PhotoViewerPage> {
           body: Stack(
             fit: StackFit.expand,
             children: [
-              Listener(
-                onPointerDown: (_) => _count(1),
-                onPointerUp: (_) => _count(-1),
-                onPointerCancel: (_) => _count(-1),
-                child: PageView.builder(
-                  controller: _pages,
-                  physics: _zoomed || _fingers > 1 ? const NeverScrollableScrollPhysics() : null,
-                  itemCount: widget.photos.length,
-                  onPageChanged: (index) => setState(() => _index = index),
-                  itemBuilder: (context, index) => _ZoomablePhoto(
-                    key: ValueKey(index),
-                    photo: widget.photos[index],
-                    label: several ? 'Photo ${index + 1} of ${widget.photos.length}' : 'Photo',
-                    onZoomed: (zoomed) {
-                      if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-                    },
-                    onClose: _close,
+              // Around the pages, so it works while one is still sliding.
+              GestureDetector(
+                onVerticalDragEnd: _zoomed
+                    ? null
+                    : (details) {
+                        if ((details.primaryVelocity ?? 0) > 300) _close();
+                      },
+                child: Listener(
+                  onPointerDown: (_) => _count(1),
+                  onPointerUp: (_) => _count(-1),
+                  onPointerCancel: (_) => _count(-1),
+                  child: PageView.builder(
+                    controller: _pages,
+                    physics: _zoomed || _fingers > 1 ? const NeverScrollableScrollPhysics() : null,
+                    itemCount: widget.photos.length,
+                    onPageChanged: (index) => setState(() => _index = index),
+                    itemBuilder: (context, index) => _ZoomablePhoto(
+                      key: ValueKey(index),
+                      photo: widget.photos[index],
+                      label: several ? 'Photo ${index + 1} of ${widget.photos.length}' : 'Photo',
+                      onZoomed: (zoomed) {
+                        if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -141,13 +148,11 @@ class _ZoomablePhoto extends StatefulWidget {
     required this.photo,
     required this.label,
     required this.onZoomed,
-    required this.onClose,
   });
 
   final PostMedia photo;
   final String label;
   final ValueChanged<bool> onZoomed;
-  final VoidCallback onClose;
 
   @override
   State<_ZoomablePhoto> createState() => _ZoomablePhotoState();
@@ -196,11 +201,6 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> with SingleTickerProvide
   Widget build(BuildContext context) => GestureDetector(
         onDoubleTapDown: (details) => _tappedAt = details.localPosition,
         onDoubleTap: _toggleZoom,
-        onVerticalDragEnd: _zoomed
-            ? null
-            : (details) {
-                if ((details.primaryVelocity ?? 0) > 300) widget.onClose();
-              },
         child: InteractiveViewer(
           transformationController: _place,
           minScale: 1,
