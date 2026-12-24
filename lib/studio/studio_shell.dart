@@ -108,7 +108,7 @@ class StudioShell extends StatelessWidget {
   }
 
   Widget _bar(ColorScheme scheme) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 4, 12, 6),
+        padding: const EdgeInsets.fromLTRB(4, 4, 10, 6),
         child: Row(
           children: [
             StudioAction(icon: MarzIcons.close, label: 'Close', size: 20, onPressed: onClose),
@@ -135,8 +135,8 @@ class StudioShell extends StatelessWidget {
                 backgroundColor: AppColors.coral,
                 foregroundColor: AppColors.crater,
                 disabledBackgroundColor: scheme.surfaceContainerHighest,
-                minimumSize: const Size(72, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 18),
+                minimumSize: const Size(64, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
               onPressed: onDone,
               child: const Text('Done'),

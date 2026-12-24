@@ -12,10 +12,10 @@ import 'package:myapp/widgets/marz_icon.dart';
 class PhotoPainter {
   PhotoPainter._(this._program);
 
-  static Future<PhotoPainter>? _loading;
+  static PhotoPainter? _loaded;
 
-  static Future<PhotoPainter> load() => _loading ??=
-      ui.FragmentProgram.fromAsset('shaders/photo_look.frag').then(PhotoPainter._);
+  static Future<PhotoPainter> load() async => _loaded ??=
+      PhotoPainter._(await ui.FragmentProgram.fromAsset('shaders/photo_look.frag'));
 
   final ui.FragmentProgram _program;
 
