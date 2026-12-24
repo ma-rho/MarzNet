@@ -36,6 +36,27 @@ echo "Using Node $(node --version)."
 
 firebase() { npx --yes firebase-tools@14 "$@"; }
 
+# Where emails come from, and who the test server may write to. Kept on this
+# Mac only, as the repository is public. Delete the file to be asked again.
+email_settings="functions/.env.marznet-test"
+if ! grep -q '^EMAIL_SENDER=.' "$email_settings" 2>/dev/null; then
+  printf '\nEmail settings, asked once.\n'
+  is_email() { [[ "$1" =~ ^[^[:space:]@,=\"\']+@[^[:space:]@,=\"\']+\.[A-Za-z]{2,}$ ]]; }
+  ask() {
+    local answer
+    while true; do
+      read -r -p "$1 " answer
+      answer="${answer//[[:space:]]/}"
+      is_email "$answer" && break
+      echo "That is not an email address. Please try again." >&2
+    done
+    printf '%s' "$answer"
+  }
+  from="$(ask "Send emails from (an address at the domain you set up in Brevo):")"
+  own="$(ask "Your own email address, which gets the test emails:")"
+  printf 'EMAIL_SENDER=%s\nEMAIL_SUPPORT=%s\nEMAIL_TEST_LIST=%s\n' "$from" "$from" "$own" > "$email_settings"
+fi
+
 echo "Preparing the server..."
 npm --prefix functions install --no-fund --no-audit ||
   stop "The server's parts could not be downloaded. Check your connection, then try again."
