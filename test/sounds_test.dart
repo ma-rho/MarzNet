@@ -160,6 +160,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked.last.query, 'zebra');
     expect(find.text('No sounds match'), findsOneWidget);
+    await tester.ensureVisible(find.text('Clear'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
     expect(find.byType(SoundRow), findsNWidgets(2));
