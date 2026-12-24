@@ -177,7 +177,7 @@ class _PostPageState extends State<PostPage> {
         }
       case PostKind.music:
         if (_music == null) {
-          error = 'Choose a track.';
+          error = 'Choose a song, beat or sound.';
         } else if (_title.text.trim().isEmpty) {
           error = 'Give the track a title.';
         } else {
@@ -410,8 +410,9 @@ class _PostPageState extends State<PostPage> {
 
   Widget _musicBox() => _music == null
       ? _Choice(
-          note: 'MP3, M4A or WAV. Only share music you have the right to use.',
-          actions: [('Choose a track', Icons.library_music_outlined, _chooseMusic)],
+          note: 'A song, beat or sound, as MP3, M4A or WAV. '
+              'Only share what you have the right to use.',
+          actions: [('Choose a file', Icons.library_music_outlined, _chooseMusic)],
         )
       : _Chosen(
           icon: Icons.music_note,
@@ -456,6 +457,8 @@ class _PostPageState extends State<PostPage> {
         _Words(label: 'Title', controller: _title, limit: 120),
         const SizedBox(height: 14),
         _Words(label: 'Artist', controller: _artist, limit: 120),
+        const SizedBox(height: 14),
+        const _SellingSoon(),
       ];
 
   List<Widget> _productFields() => [
@@ -694,6 +697,43 @@ class _Choice extends StatelessWidget {
             note,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Selling files is planned. Until buyers can pay and the full file can be
+/// kept from people who have not, this only says that it is coming.
+class _SellingSoon extends StatelessWidget {
+  const _SellingSoon();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return MergeSemantics(
+      child: Row(
+        children: [
+          Icon(Icons.sell_outlined, size: 22, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Sell this song, beat or sound',
+              style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Text(
+              'Coming soon',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),

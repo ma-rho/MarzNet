@@ -37,7 +37,10 @@ enum StorefrontTab {
   (String, String) empty({required bool isOwn}) => switch (this) {
         posts => ('No posts yet', isOwn ? 'Share your first one from Create.' : 'Check back soon.'),
         videos => ('No videos yet', isOwn ? 'Record one from Create.' : 'Check back soon.'),
-        music => ('No music yet', isOwn ? 'Add a track from Create.' : 'Check back soon.'),
+        music => (
+            'No music yet',
+            isOwn ? 'Add a song, beat or sound from Create.' : 'Check back soon.',
+          ),
         shop => (
             'Nothing for sale yet',
             isOwn ? 'List an item with Sell, in Create.' : 'Check back soon.',

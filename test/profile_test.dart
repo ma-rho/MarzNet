@@ -110,7 +110,7 @@ void main() {
   testWidgets('a profile shows who it is and opens followers', (tester) async {
     var opened = 0;
     await _pump(tester, onFollowers: () => opened++);
-    for (final text in ['ann.makes', 'Ann Adeyemi', 'Workwear, repaired and resold.', '1.2k']) {
+    for (final text in ['ann.makes', 'Ann Adeyemi', 'Workwear, repaired and resold.', '12.5k']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
     await tester.tap(find.text('Followers'));
