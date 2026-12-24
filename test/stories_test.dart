@@ -257,7 +257,7 @@ void main() {
   testWidgets('you can see who saw your story', (tester) async {
     source.viewers = 1;
     await _open(tester, source, [[_story('v1', 'me', audience: StoryAudience.followers)]]);
-    expect(find.bySemanticsLabel('Followers only'), findsOneWidget);
+    expect(find.byIcon(Icons.people_alt_outlined), findsOneWidget);
     await tester.tap(find.text('Seen by 1'));
     await _settle(tester);
     expect(find.text('name-ben'), findsOneWidget);
