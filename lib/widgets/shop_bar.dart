@@ -140,6 +140,8 @@ class _Tag extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: const Color(0xD90B1110),
+          // Keeps its shape on the dark theme's own background.
+          border: Border.all(color: const Color(0x40FFFFFF)),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
