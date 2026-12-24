@@ -396,6 +396,9 @@ void main() {
       await tester.tap(find.text('open'));
       await settle(tester);
       await settle(tester);
+      // The tools scroll when they do not all fit.
+      await tester.ensureVisible(find.text('Stickers'));
+      await settle(tester);
       await tester.tap(find.text('Stickers'));
       await settle(tester);
       await tester.tap(find.text('😀'));
