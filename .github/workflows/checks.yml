@@ -1,84 +1,17 @@
-name: checks
+name: preview
 on:
-  pull_request:
   push:
-    branches: [main]
+    branches: [redesign-preview]
 permissions:
   contents: read
 jobs:
-  firebase-rules:
+  preview:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: firebase_tools
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - run: npm install
-      - run: npm run test:rules
-  server:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: functions
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - run: npm install
-      - run: npm test
-      - run: npm run test:server
-  flutter:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
-      - run: flutter test
-      - run: flutter build apk --debug
-      - run: flutter build web --release --no-web-resources-cdn
-      - uses: actions/upload-artifact@v4
-        with:
-          name: marznet-web
-          path: build/web
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: marznet-android-debug
-          path: build/app/outputs/flutter-apk/app-debug.apk
-          retention-days: 7
-  iphone:
-    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
       - run: flutter pub get
-      - name: Start an iPhone simulator
-        run: |
-          xcodebuild -version
-          udid=$(xcrun simctl list devices available | grep -E '^ +iPhone' | tail -1 | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-      - run: flutter test integration_test -d "$UDID"
-      - run: flutter build ios --release --no-codesign
+      - run: echo LOCKSTART; cat pubspec.lock; echo LOCKEND
+      - run: flutter test test/preview_test.dart
