@@ -152,7 +152,11 @@ void main() {
   testWidgets('the listing form marks what is missing, then reads the item', (tester) async {
     final form = ListingForm();
     addTearDown(form.dispose);
-    await _pump(tester, SingleChildScrollView(child: ListingFields(form: form)));
+    await _pump(
+      tester,
+      size: const Size(320, 1800),
+      SingleChildScrollView(child: ListingFields(form: form)),
+    );
     expect(form.started, isFalse);
     expect(form.read(), isNull);
     await tester.pump();
