@@ -232,6 +232,7 @@ class _SoundBrowserState extends State<SoundBrowser> {
       );
 
   Widget _finder(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
