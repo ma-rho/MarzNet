@@ -11,6 +11,7 @@ import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
 import 'package:myapp/widgets/linked_item.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
@@ -347,18 +348,20 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
         },
       );
 
+  static Widget _icon(MarzIcons icon, {bool on = true}) =>
+      MarzIcon(icon, on: on, size: 30, color: Colors.white, shadow: true);
+
   Widget _actions(int comments) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           _Action(
-            icon: isLiked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-            color: isLiked ? Theme.of(context).colorScheme.tertiary : Colors.white,
+            icon: _icon(MarzIcons.heart, on: isLiked),
             tooltip: isLiked ? 'Unlike' : 'Like',
             count: likeCount,
             onPressed: toggleLike,
           ),
           _Action(
-            icon: CupertinoIcons.chat_bubble,
+            icon: _icon(MarzIcons.comment),
             tooltip: 'Comments',
             count: comments,
             onPressed: openComments,
@@ -368,8 +371,7 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             builder: (context, _) {
               final saved = PostList.saved.contains(postId);
               return _Action(
-                icon: saved ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark,
-                color: saved ? Theme.of(context).colorScheme.primary : Colors.white,
+                icon: _icon(MarzIcons.bookmark, on: saved),
                 tooltip: saved ? 'Remove from saved' : 'Save',
                 onPressed: () => changeList(
                   () => PostList.saved.toggle(postId),
@@ -380,13 +382,18 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
           ),
           Builder(
             builder: (button) => _Action(
-              icon: CupertinoIcons.paperplane,
+              icon: _icon(MarzIcons.share),
               tooltip: 'Share',
               onPressed: sharing ? null : () => share(button),
             ),
           ),
           _Action(
-            icon: CupertinoIcons.ellipsis,
+            icon: const Icon(
+              CupertinoIcons.ellipsis,
+              size: 29,
+              color: Colors.white,
+              shadows: _shadow,
+            ),
             tooltip: 'More options',
             onPressed: openPostMenu,
           ),
@@ -400,14 +407,12 @@ class _Action extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.count = 0,
-    this.color = Colors.white,
   });
 
-  final IconData icon;
+  final Widget icon;
   final String tooltip;
   final VoidCallback? onPressed;
   final int count;
-  final Color color;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -417,7 +422,7 @@ class _Action extends StatelessWidget {
             IconButton(
               tooltip: tooltip,
               onPressed: onPressed,
-              icon: Icon(icon, size: 29, color: color, shadows: _shadow),
+              icon: icon,
             ),
             if (count > 0)
               Text(

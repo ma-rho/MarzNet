@@ -3,6 +3,7 @@ import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/shop_bar.dart';
 
 /// One post in a grid.
@@ -50,10 +51,9 @@ class PostTile extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            post.isMusic ? Icons.music_note : Icons.notes,
-                            color: scheme.secondary,
-                          ),
+                          post.isMusic
+                              ? MarzIcon(MarzIcons.music, color: scheme.onSurface)
+                              : Icon(Icons.notes, color: scheme.secondary),
                           const SizedBox(height: 6),
                           Flexible(
                             child: Text(

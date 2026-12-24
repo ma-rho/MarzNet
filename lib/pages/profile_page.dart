@@ -1,11 +1,11 @@
 // This is the updated ProfilePage with the "Edit Profile" button functionality.
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/saved_page.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/pages/edit_profile_page.dart'; // Import the new edit profile page
 import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/storefront.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -101,7 +101,7 @@ class _ProfilePageState extends State<ProfilePage> {
               },
             ),
             ListTile(
-              leading: const Icon(CupertinoIcons.bookmark),
+              leading: const MarzIcon(MarzIcons.bookmark),
               title: const Text('Saved'),
               onTap: () {
                 Navigator.pop(context);

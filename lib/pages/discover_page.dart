@@ -10,6 +10,7 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/creators.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_tile.dart';
 
@@ -225,7 +226,14 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 autocorrect: false,
                 decoration: InputDecoration(
                   hintText: 'Search people, posts and items',
-                  prefixIcon: const Icon(Icons.search),
+                  prefixIcon: const Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: MarzIcon(MarzIcons.search, size: 22),
+                    ),
+                  ),
                   suffixIcon: _search.text.isEmpty
                       ? null
                       : IconButton(

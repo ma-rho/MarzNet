@@ -7,6 +7,7 @@ import 'package:myapp/services/photos.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/shop_bar.dart';
 
@@ -226,7 +227,7 @@ class _CartRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final placeholder = ColoredBox(
       color: scheme.surfaceContainer,
-      child: Icon(CupertinoIcons.bag, color: scheme.onSurfaceVariant),
+      child: Center(child: MarzIcon(MarzIcons.bag, on: false, color: scheme.onSurfaceVariant)),
     );
     return InkWell(
       onTap: onOpen,

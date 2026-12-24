@@ -6,6 +6,7 @@ import 'package:myapp/pages/discover_page.dart';
 import 'package:myapp/pages/home_page.dart';
 import 'package:myapp/pages/post_page.dart';
 import 'package:myapp/pages/profile_page.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 
 /// The five main tabs. Each keeps its place while another is open.
 class AppShell extends StatefulWidget {
@@ -81,24 +82,28 @@ class _AppShellState extends State<AppShell> {
           },
           destinations: [
             const NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
+              icon: MarzIcon(MarzIcons.home, on: false),
+              selectedIcon: MarzIcon(MarzIcons.home),
               label: 'Home',
             ),
-            const NavigationDestination(icon: Icon(Icons.search), label: 'Discover'),
             const NavigationDestination(
-              icon: Icon(Icons.add_box_outlined),
-              selectedIcon: Icon(Icons.add_box),
+              icon: MarzIcon(MarzIcons.search, on: false),
+              selectedIcon: MarzIcon(MarzIcons.search),
+              label: 'Discover',
+            ),
+            const NavigationDestination(
+              icon: MarzIcon(MarzIcons.add, on: false),
+              selectedIcon: MarzIcon(MarzIcons.add),
               label: 'Create',
             ),
             NavigationDestination(
-              icon: _ActivityIcon(widget.newActivity, Icons.notifications_none),
-              selectedIcon: _ActivityIcon(widget.newActivity, Icons.notifications),
+              icon: _ActivityIcon(widget.newActivity, on: false),
+              selectedIcon: _ActivityIcon(widget.newActivity, on: true),
               label: 'Activity',
             ),
             const NavigationDestination(
-              icon: Icon(Icons.person_outline),
-              selectedIcon: Icon(Icons.person),
+              icon: MarzIcon(MarzIcons.person, on: false),
+              selectedIcon: MarzIcon(MarzIcons.person),
               label: 'Profile',
             ),
           ],
@@ -109,21 +114,25 @@ class _AppShellState extends State<AppShell> {
 }
 
 class _ActivityIcon extends StatelessWidget {
-  const _ActivityIcon(this.isNew, this.icon);
+  const _ActivityIcon(this.isNew, {required this.on});
 
   final ValueListenable<bool>? isNew;
-  final IconData icon;
+  final bool on;
 
   @override
   Widget build(BuildContext context) => isNew == null
-      ? Icon(icon)
+      ? MarzIcon(MarzIcons.bell, on: on)
       : ValueListenableBuilder(
           valueListenable: isNew!,
           builder: (context, isNew, _) => Badge(
             isLabelVisible: isNew,
             smallSize: 8,
             backgroundColor: Theme.of(context).colorScheme.tertiary,
-            child: Icon(icon, semanticLabel: isNew ? 'New activity' : null),
+            child: MarzIcon(
+              MarzIcons.bell,
+              on: on,
+              semanticLabel: isNew ? 'New activity' : null,
+            ),
           ),
         );
 }

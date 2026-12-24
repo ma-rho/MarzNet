@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Draws every MarzNet icon from one place.
+
+Run it from the project folder after changing a shape here:
+
+    python3 brand/make_icons.py
+
+It writes brand/svg, brand/png, the iPhone, Android and web app icons, and
+lib/widgets/marz_icon_paths.dart. It needs rsvg-convert (librsvg).
+"""
+import math
+import pathlib
+import subprocess
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OBSIDIAN, CORAL, CRATER, SHADE = '#0F0E0E', '#FC5343', '#470112', '#B62F29'
+WARM, INK = '#F9F3EA', '#141413'
+
+
+def circle(x, y, r):
+    return f'M{x - r:g} {y:g} A{r:g} {r:g} 0 1 1 {x + r:g} {y:g} A{r:g} {r:g} 0 1 1 {x - r:g} {y:g} Z'
+
+
+# --- Interface icons, on a 24 x 24 grid -----------------------------------
+# Each part is (what, width, path):
+#   ink    an outline in the text colour
+#   inside a coral shape behind the outline, left out when the icon is off
+#   mark   a coral detail that takes the text colour when the icon is off
+# A width of 0 fills the shape.
+STROKE = 2.3
+BUBBLE = ('M7.4 3.7 L16.6 3.7 A4.1 4.1 0 0 1 20.7 7.8 L20.7 13 A4.1 4.1 0 0 1 16.6 17.1 '
+          'L11.2 17.1 L6.9 20.6 L6.7 17 A4.1 4.1 0 0 1 3.3 13 L3.3 7.8 A4.1 4.1 0 0 1 7.4 3.7 Z')
+HEART = ('M12 20.5 L4.5 13.1 C2.3 10.9 2.3 7.4 4.5 5.3 C6.6 3.2 10 3.4 12 6.2 '
+         'C14 3.4 17.4 3.2 19.5 5.3 C21.7 7.4 21.7 10.9 19.5 13.1 Z')
+BOOKMARK = 'M5.8 4.6 A1.2 1.2 0 0 1 7 3.4 L17 3.4 A1.2 1.2 0 0 1 18.2 4.6 L18.2 20.5 L12 15.7 L5.8 20.5 Z'
+DOOR = 'M9.4 20.3 L9.4 16 A2.6 2.6 0 0 1 14.6 16 L14.6 20.3'
+ARROW = 'M13.9 4.2 L20.8 9.6 L13.9 15 Z'
+ICONS = {
+    'home': [
+        ('inside', 0, DOOR + ' Z'),
+        ('ink', STROKE, DOOR),
+        ('ink', STROKE, 'M12 3.1 L20.3 9.7 L20.3 18.8 A1.5 1.5 0 0 1 18.8 20.3 L5.2 20.3 '
+                        'A1.5 1.5 0 0 1 3.7 18.8 L3.7 9.7 Z'),
+    ],
+    'search': [
+        ('mark', 0, circle(12.5, 7.9, 1.5)),
+        ('ink', STROKE, circle(10.3, 10.3, 6.9)),
+        ('ink', STROKE, 'M15.4 15.4 L20.6 20.6'),
+    ],
+    'add': [
+        ('ink', STROKE, 'M7.5 3.4 L16.5 3.4 A4.1 4.1 0 0 1 20.6 7.5 L20.6 16.5 A4.1 4.1 0 0 1 16.5 20.6 '
+                        'L7.5 20.6 A4.1 4.1 0 0 1 3.4 16.5 L3.4 7.5 A4.1 4.1 0 0 1 7.5 3.4 Z'),
+        ('mark', STROKE, 'M12 8.2 L12 15.8 M8.2 12 L15.8 12'),
+    ],
+    'bell': [
+        ('mark', 0, 'M8.9 18.4 L15.1 18.4 A3.1 3.3 0 0 1 8.9 18.4 Z'),
+        ('ink', 0, circle(12, 3.3, 1.7)),
+        ('ink', STROKE, 'M3.9 17.6 C6 15.4 6.3 13.6 6.3 10.2 A5.7 5.7 0 0 1 17.7 10.2 '
+                        'C17.7 13.6 18 15.4 20.1 17.6 Z'),
+    ],
+    'person': [
+        ('inside', 0, circle(12, 7.3, 4.2)),
+        ('ink', STROKE, circle(12, 7.3, 4.2)),
+        ('ink', STROKE, 'M3.9 20.4 C3.9 16.2 7.5 13.2 12 13.2 C16.5 13.2 20.1 16.2 20.1 20.4 Z'),
+    ],
+    'chat': [
+        ('ink', STROKE, BUBBLE),
+        ('mark', 0, ' '.join(circle(x, 10.5, 1.3) for x in (8, 12, 16))),
+    ],
+    'heart': [('inside', 0, HEART), ('ink', STROKE, HEART)],
+    'comment': [
+        ('ink', STROKE, BUBBLE),
+        ('mark', 2, 'M8.2 8.9 L15.8 8.9 M8.2 12.4 L13.2 12.4'),
+    ],
+    'share': [
+        ('inside', 0, ARROW),
+        ('ink', STROKE, ARROW),
+        ('ink', STROKE, 'M3.6 19.8 C3.9 13.6 7.6 9.6 13.4 9.6'),
+    ],
+    'bookmark': [('inside', 0, BOOKMARK), ('ink', STROKE, BOOKMARK)],
+    'bag': [
+        ('ink', STROKE, 'M8.5 8.2 L8.5 6.9 A3.5 3.5 0 0 1 15.5 6.9 L15.5 8.2'),
+        ('ink', STROKE, 'M6.9 8.3 L17.1 8.3 A1.4 1.4 0 0 1 18.5 9.4 L20.5 18.6 A1.4 1.4 0 0 1 19.1 20.4 '
+                        'L4.9 20.4 A1.4 1.4 0 0 1 3.5 18.6 L5.5 9.4 A1.4 1.4 0 0 1 6.9 8.3 Z'),
+        ('mark', 0, circle(15.7, 12.3, 1.4)),
+    ],
+    'music': [
+        ('inside', 0, circle(6, 17.8, 2.6) + ' ' + circle(17, 15.7, 2.6)),
+        ('ink', STROKE, circle(6, 17.8, 2.6)),
+        ('ink', STROKE, circle(17, 15.7, 2.6)),
+        ('ink', STROKE, 'M8.6 17.8 L8.6 6.6 L19.6 3.6 L19.6 15.7'),
+    ],
+}
+
+
+def interface_svg(parts, ink=INK):
+    lines = []
+    for what, width, path in parts:
+        colour = ink if what == 'ink' else CORAL
+        look = (f'fill="none" stroke="{colour}" stroke-width="{width:g}" stroke-linecap="round" stroke-linejoin="round"'
+                if width else f'fill="{colour}"')
+        lines.append(f'  <path {look} d="{path}"/>')
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">\n' + '\n'.join(lines) + '\n</svg>\n')
+
+
+# --- App icon, on a 1024 x 1024 grid --------------------------------------
+# The craters spell a Z: three, two on the diagonal, three.
+DOTS = [(-150, -188), (0, -188), (150, -188), (52, -64), (-52, 64), (-150, 188), (0, 188), (150, 188)]
+SIDES = [(-300, -22, 48, 82, 20), (318, 48, 35, 51, 20), (146, -316, 50, 22, 12)]
+
+
+def planet(body, dots, sides, scale=1.0):
+    shapes = []
+    if body:
+        shapes.append(f'<circle r="400" fill="{body}"/>')
+    if sides:
+        shapes += [f'<ellipse rx="{rx}" ry="{ry}" transform="translate({x} {y}) rotate({turn})" fill="{sides}"/>'
+                   for x, y, rx, ry, turn in SIDES]
+    shapes += [f'<circle cx="{x}" cy="{y}" r="55" fill="{dots}"/>' for x, y in DOTS]
+    return f'<g transform="translate(512 512) scale({scale:g})">' + ''.join(shapes) + '</g>'
+
+
+def tile(background, art, radius=0):
+    behind = f'<rect width="1024" height="1024" rx="{radius}" fill="{background}"/>' if background else ''
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">{behind}{art}</svg>\n'
+
+
+APP = {
+    'dark': (OBSIDIAN, planet(CORAL, CRATER, SHADE)),
+    'light': (WARM, planet(CORAL, CRATER, SHADE)),
+    'minimal': (CORAL, planet(None, CRATER, None, 1.25)),
+    'monochrome': (WARM, planet('#000000', WARM, WARM)),
+}
+
+
+def png(svg, target, size, opaque=False):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(size), '-o', str(target)],
+                   input=svg.encode(), check=True)
+    if opaque:  # The App Store refuses an icon with transparency.
+        subprocess.run(['convert', str(target), '-alpha', 'off', '-strip', str(target)], check=True)
+
+
+def android_path(path, colour):
+    return f'    <path android:fillColor="{colour}" android:pathData="{path}"/>'
+
+
+def android_vector(parts):
+    """Android masks the icon and may move it, so the planet stays in the middle two thirds."""
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<!-- Made by brand/make_icons.py -->\n'
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            '    android:width="108dp" android:height="108dp"\n'
+            '    android:viewportWidth="1024" android:viewportHeight="1024">\n'
+            '  <group android:translateX="512" android:translateY="512" android:scaleX="0.72" android:scaleY="0.72">\n'
+            + '\n'.join(parts) + '\n  </group>\n</vector>\n')
+
+
+def side_path(x, y, rx, ry, turn):
+    dx, dy = rx * math.cos(math.radians(turn)), rx * math.sin(math.radians(turn))
+    ax, ay, bx, by = (round(v, 1) for v in (x - dx, y - dy, x + dx, y + dy))
+    return f'M{ax:g} {ay:g} A{rx} {ry} {turn} 1 1 {bx:g} {by:g} A{rx} {ry} {turn} 1 1 {ax:g} {ay:g} Z'
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def main():
+    out = ROOT / 'brand'
+    for name, parts in ICONS.items():
+        write(out / 'svg' / 'interface' / f'{name}.svg', interface_svg(parts))
+        write(out / 'svg' / 'interface-on-dark' / f'{name}.svg', interface_svg(parts, WARM))
+        png(interface_svg(parts), out / 'png' / 'interface' / f'{name}.png', 192)
+        png(interface_svg(parts, WARM), out / 'png' / 'interface-on-dark' / f'{name}.png', 192)
+    for name, (background, art) in APP.items():
+        write(out / 'svg' / 'app-icon' / f'{name}.svg', tile(background, art))
+        png(tile(background, art), out / 'png' / 'app-icon' / f'{name}-1024.png', 1024, opaque=True)
+
+    background, art = APP['dark']
+    dark = tile(background, art)
+
+    ios = ROOT / 'ios/Runner/Assets.xcassets/AppIcon.appiconset'
+    for file in ios.glob('Icon-App-*.png'):
+        points, times = file.stem.removeprefix('Icon-App-').split('@')
+        png(dark, file, round(float(points.split('x')[0]) * int(times[0])), opaque=True)
+
+    res = ROOT / 'android/app/src/main/res'
+    rounded = tile(background, art, radius=230)
+    for density, size in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
+        png(rounded, res / f'mipmap-{density}' / 'ic_launcher.png', size)
+    dots = ' '.join(circle(x, y, 55) for x, y in DOTS)
+    sides = ' '.join(side_path(*side) for side in SIDES)
+    write(res / 'drawable' / 'ic_launcher_foreground.xml', android_vector([
+        android_path(circle(0, 0, 400), CORAL), android_path(sides, SHADE), android_path(dots, CRATER)]))
+    # Android tints this one, so the craters are holes.
+    write(res / 'drawable' / 'ic_launcher_monochrome.xml', android_vector([
+        '    <path android:fillColor="#000000" android:fillType="evenOdd"\n'
+        f'        android:pathData="{circle(0, 0, 400)} {sides} {dots}"/>']))
+    write(res / 'values' / 'ic_launcher_background.xml',
+          '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+          f'    <color name="ic_launcher_background">{OBSIDIAN}</color>\n</resources>\n')
+    write(res / 'mipmap-anydpi-v26' / 'ic_launcher.xml',
+          '<?xml version="1.0" encoding="utf-8"?>\n'
+          '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+          '    <background android:drawable="@color/ic_launcher_background"/>\n'
+          '    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n'
+          '    <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>\n'
+          '</adaptive-icon>\n')
+
+    web = ROOT / 'web'
+    inset = tile(OBSIDIAN, planet(CORAL, CRATER, SHADE, 0.9))
+    for size in (192, 512):
+        png(rounded, web / 'icons' / f'Icon-{size}.png', size)
+        png(inset, web / 'icons' / f'Icon-maskable-{size}.png', size)
+    png(rounded, web / 'favicon.png', 64)
+
+    lines = ["// Made by brand/make_icons.py. Change the shapes there, not here.",
+             "part of 'marz_icon.dart';", '',
+             'const _parts = <MarzIcons, List<_Part>>{']
+    for name, parts in ICONS.items():
+        lines.append(f'  MarzIcons.{name}: [')
+        for what, width, path in parts:
+            lines += ['    _Part(', f'      _Role.{what},', f'      {width:g},', f"      '{path}',", '    ),']
+        lines.append('  ],')
+    write(ROOT / 'lib/widgets/marz_icon_paths.dart', '\n'.join(lines + ['};', '']))
+
+
+if __name__ == '__main__':
+    main()

@@ -10,6 +10,7 @@ import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
 import 'package:myapp/widgets/linked_item.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/music_player.dart';
 import 'package:myapp/widgets/photo_carousel.dart';
 import 'package:myapp/widgets/post_actions.dart';
@@ -194,15 +195,15 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
         children: [
           IconButton(
             tooltip: isLiked ? 'Unlike' : 'Like',
-            color: isLiked ? scheme.tertiary : scheme.onSurface,
-            icon: Icon(isLiked ? CupertinoIcons.heart_fill : CupertinoIcons.heart, size: 25),
+            color: scheme.onSurface,
+            icon: MarzIcon(MarzIcons.heart, on: isLiked, size: 26),
             onPressed: toggleLike,
           ),
           if (likeCount > 0) Text('$likeCount', style: count),
           IconButton(
             tooltip: 'Comments',
             color: scheme.onSurface,
-            icon: const Icon(CupertinoIcons.chat_bubble, size: 24),
+            icon: const MarzIcon(MarzIcons.comment, size: 25),
             onPressed: openComments,
           ),
           if (comments > 0) Text('$comments', style: count),
@@ -210,7 +211,7 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
             builder: (button) => IconButton(
               tooltip: 'Share',
               color: scheme.onSurface,
-              icon: const Icon(CupertinoIcons.paperplane, size: 23),
+              icon: const MarzIcon(MarzIcons.share, size: 25),
               onPressed: sharing ? null : () => share(button),
             ),
           ),
@@ -221,11 +222,8 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
               final saved = PostList.saved.contains(postId);
               return IconButton(
                 tooltip: saved ? 'Remove from saved' : 'Save',
-                color: saved ? scheme.primary : scheme.onSurface,
-                icon: Icon(
-                  saved ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark,
-                  size: 23,
-                ),
+                color: scheme.onSurface,
+                icon: MarzIcon(MarzIcons.bookmark, on: saved, size: 25),
                 onPressed: () => changeList(
                   () => PostList.saved.toggle(postId),
                   signIn: 'Sign in to save posts.',
@@ -257,12 +255,7 @@ class LikeBurst extends StatelessWidget {
             child: child,
           ),
         ),
-        child: const Icon(
-          CupertinoIcons.heart_fill,
-          size: 96,
-          color: Colors.white,
-          shadows: [Shadow(blurRadius: 16, color: Color(0x66000000))],
-        ),
+        child: const MarzIcon(MarzIcons.heart, size: 96, color: Colors.white, shadow: true),
       ),
     );
   }

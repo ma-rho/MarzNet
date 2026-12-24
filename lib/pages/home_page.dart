@@ -1,5 +1,4 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +14,7 @@ import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/main_logo_widget.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_widget.dart';
 import 'package:myapp/widgets/skeleton.dart';
@@ -263,7 +263,7 @@ class InboxIcon extends StatelessWidget {
         backgroundColor: scheme.primary,
         textColor: scheme.onPrimary,
         label: ExcludeSemantics(child: Text(unread > 9 ? '9+' : '$unread')),
-        child: const Icon(CupertinoIcons.tray, size: 25),
+        child: const MarzIcon(MarzIcons.chat, size: 26),
       ),
     );
   }

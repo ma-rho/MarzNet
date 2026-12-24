@@ -15,6 +15,9 @@ abstract final class AppColors {
   /// The brand teal, for accents, icons and selected states.
   static const brand = Color(0xFF009688);
 
+  /// The coral of the MarzNet planet, for the app icon and icon details.
+  static const coral = Color(0xFFFC5343);
+
   /// A darker teal for anything carrying white text: white on [brand] is too
   /// faint to read at normal sizes.
   static const brandDark = Color(0xFF00796B);

@@ -9,6 +9,7 @@ import 'package:myapp/services/price.dart';
 import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
@@ -231,11 +232,15 @@ class _Row extends StatelessWidget {
                 child: url == null
                     ? ColoredBox(
                         color: scheme.surfaceContainer,
-                        child: Icon(
-                          post.isMusic ? Icons.music_note : Icons.notes,
-                          size: 20,
-                          color: scheme.secondary,
-                        ),
+                        child: post.isMusic
+                            ? Center(
+                                child: MarzIcon(
+                                  MarzIcons.music,
+                                  size: 20,
+                                  color: scheme.onSurface,
+                                ),
+                              )
+                            : Icon(Icons.notes, size: 20, color: scheme.secondary),
                       )
                     : Image(
                         image: networkPhoto(url, width: 132),
