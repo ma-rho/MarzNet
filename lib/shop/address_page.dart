@@ -160,54 +160,54 @@ class _AddressFormState extends State<AddressForm> {
   Widget build(BuildContext context) => PopScope(
         canPop: !_saving,
         child: Scaffold(
-        appBar: AppBar(
-          title: Text(widget.saved == null ? 'Add an address' : 'Edit address'),
-          actions: [
-            if (widget.saved != null)
-              TextButton(onPressed: _saving ? null : _remove, child: const Text('Remove')),
-          ],
-        ),
-        body: FormBody(
-          busy: _saving,
-          error: _error,
-          button: 'Save address',
-          onDone: _save,
-          children: [
-            WordsField(
-              label: 'Full name',
-              controller: _name,
-              limit: 80,
-              error: _missing(_name, 'Say who it is for.'),
-            ),
-            WordsField(
-              label: 'House number and street',
-              controller: _line1,
-              limit: 100,
-              error: _missing(_line1, 'Add the house number and street.'),
-            ),
-            WordsField(label: 'Flat or building, if any', controller: _line2, limit: 100),
-            WordsField(
-              label: 'Town or city',
-              controller: _town,
-              limit: 60,
-              error: _missing(_town, 'Add the town or city.'),
-            ),
-            WordsField(
-              label: 'Postcode',
-              controller: _postcode,
-              limit: 10,
-              error: _tried && tidyPostcode(_postcode.text) == null
-                  ? 'Enter a full UK postcode, like SE15 4QN.'
-                  : null,
-            ),
-            WordsField(
-              label: 'Help finding it, if needed',
-              controller: _note,
-              limit: 200,
-              lines: 2,
-            ),
-          ],
-        ),
+          appBar: AppBar(
+            title: Text(widget.saved == null ? 'Add an address' : 'Edit address'),
+            actions: [
+              if (widget.saved != null)
+                TextButton(onPressed: _saving ? null : _remove, child: const Text('Remove')),
+            ],
+          ),
+          body: FormBody(
+            busy: _saving,
+            error: _error,
+            button: 'Save address',
+            onDone: _save,
+            children: [
+              WordsField(
+                label: 'Full name',
+                controller: _name,
+                limit: 80,
+                error: _missing(_name, 'Say who it is for.'),
+              ),
+              WordsField(
+                label: 'House number and street',
+                controller: _line1,
+                limit: 100,
+                error: _missing(_line1, 'Add the house number and street.'),
+              ),
+              WordsField(label: 'Flat or building, if any', controller: _line2, limit: 100),
+              WordsField(
+                label: 'Town or city',
+                controller: _town,
+                limit: 60,
+                error: _missing(_town, 'Add the town or city.'),
+              ),
+              WordsField(
+                label: 'Postcode',
+                controller: _postcode,
+                limit: 10,
+                error: _tried && tidyPostcode(_postcode.text) == null
+                    ? 'Enter a full UK postcode, like SE15 4QN.'
+                    : null,
+              ),
+              WordsField(
+                label: 'Help finding it, if needed',
+                controller: _note,
+                limit: 200,
+                lines: 2,
+              ),
+            ],
+          ),
         ),
       );
 }

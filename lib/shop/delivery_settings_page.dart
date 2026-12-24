@@ -340,27 +340,27 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
         // Leaving while it saves would close the page behind this one too.
         canPop: !_saving,
         child: Scaffold(
-        appBar: AppBar(
-          title: Text(widget.method.label),
-          actions: [
-            if (widget.saved != null)
-              TextButton(
-                onPressed: _saving ? null : () => _send(() => {'on': false}),
-                child: const Text('Turn off'),
-              ),
-          ],
-        ),
-        body: FormBody(
-          busy: _saving,
-          error: _error,
-          button: widget.saved == null ? 'Turn on' : 'Save changes',
-          onDone: () => _send(_read),
-          children: [
-            if (widget.method.isPosted) ..._postedFields,
-            if (widget.method == DeliveryMethod.local) ..._localFields,
-            if (!widget.method.isPosted) ..._placeFields,
-          ],
-        ),
+          appBar: AppBar(
+            title: Text(widget.method.label),
+            actions: [
+              if (widget.saved != null)
+                TextButton(
+                  onPressed: _saving ? null : () => _send(() => {'on': false}),
+                  child: const Text('Turn off'),
+                ),
+            ],
+          ),
+          body: FormBody(
+            busy: _saving,
+            error: _error,
+            button: widget.saved == null ? 'Turn on' : 'Save changes',
+            onDone: () => _send(_read),
+            children: [
+              if (widget.method.isPosted) ..._postedFields,
+              if (widget.method == DeliveryMethod.local) ..._localFields,
+              if (!widget.method.isPosted) ..._placeFields,
+            ],
+          ),
         ),
       );
 }
