@@ -58,14 +58,14 @@ class PostGrid extends StatelessWidget {
           }
           return SliverMainAxisGroup(
             slivers: [
-              _posts(posts),
+              _posts(context, posts),
               SliverFeedEnd(feed: feed),
             ],
           );
         },
       );
 
-  Widget _posts(List<FeedPost> posts) => switch (layout) {
+  Widget _posts(BuildContext context, List<FeedPost> posts) => switch (layout) {
         PostLayout.squares => SliverGrid.builder(
             gridDelegate: postGridDelegate,
             itemCount: posts.length,
