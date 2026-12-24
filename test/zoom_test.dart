@@ -99,10 +99,10 @@ void main() {
     await tester.tap(find.byType(PhotoCarousel));
     await _settle(tester);
     expect(find.byType(PhotoViewerPage), findsOneWidget);
-    await tester.fling(find.byType(InteractiveViewer).first, const Offset(-300, 0), 1200);
+    await tester.flingFrom(const Offset(350, 422), const Offset(-300, 0), 1200);
     await _settle(tester);
     expect(find.text('2/3'), findsOneWidget);
-    await tester.fling(find.byType(InteractiveViewer).first, const Offset(0, 300), 1200);
+    await tester.flingFrom(const Offset(195, 300), const Offset(0, 300), 1200);
     await _settle(tester);
     expect(find.byType(PhotoViewerPage), findsNothing);
     expect(find.text('2/3'), findsOneWidget);
