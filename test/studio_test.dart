@@ -395,6 +395,7 @@ void main() {
       expect(find.byType(PhotoStudioPage), findsNothing);
       await tester.tap(find.text('open'));
       await settle(tester);
+      await settle(tester);
       await tester.tap(find.text('Stickers'));
       await settle(tester);
       await tester.tap(find.text('😀'));
