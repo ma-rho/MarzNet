@@ -65,9 +65,13 @@ Map<String, dynamic> _answer({bool near = true}) => {
           'itemsPence': 2000,
           'feePence': 149,
           'options': [
+            {
+              'method': 'collection', 'name': '', 'pence': 0, 'earliest': '2026-12-28',
+              'latest': '2026-12-28', 'from': '10:00', 'to': '18:00', 'district': 'SE15',
+            },
             if (near)
               {
-                'method': 'local', 'name': '', 'pence': 0, 'earliest': '2026-12-29',
+                'method': 'local', 'name': '', 'pence': 300, 'earliest': '2026-12-29',
                 'latest': '2026-12-29', 'from': '10:00', 'to': '18:00', 'district': null,
               },
             {
@@ -142,7 +146,8 @@ void main() {
     );
     expect(asked, ['jacket gone to home']);
     expect(find.text('From sam.makes'), findsOneWidget);
-    expect(find.text('£21.49'), findsOneWidget);
+    // Local delivery is chosen, not free collection: £20, £1.49 and £3.
+    expect(find.text('£24.49'), findsOneWidget);
     expect(find.textContaining('no longer for sale'), findsOneWidget);
     await tester.tap(find.text('Royal Mail'));
     await tester.pump();

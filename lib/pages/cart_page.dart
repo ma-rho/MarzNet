@@ -224,7 +224,7 @@ class CartView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Expanded(
-                        child: Text('Items total', style: TextStyle(fontSize: 16)),
+                        child: Text('Items, with buyer fee', style: TextStyle(fontSize: 16)),
                       ),
                       Text(
                         total == 0 ? '\u2013' : pounds(total),

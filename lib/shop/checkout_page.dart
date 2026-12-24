@@ -91,8 +91,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
     setState(() => _addressId = id);
   }
 
+  /// What they chose, or the cheapest that comes to them. Collecting is never
+  /// assumed, though it is free.
   DeliveryOption? _optionFor(SellerQuote seller) =>
       seller.options.where((one) => one.method == _chosen[seller.sellerId]).firstOrNull ??
+      seller.options.where((one) => one.method != DeliveryMethod.collection).firstOrNull ??
       seller.options.firstOrNull;
 
   @override
