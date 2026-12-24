@@ -39,6 +39,8 @@ dependencies:
   firebase_auth: ^6.0.2
   firebase_core: ^4.0.0
   cloud_firestore: ^6.0.1
+  # Asks MarzNet's own server to do what the app may not do by itself.
+  cloud_functions: ^6.0.0
   image_picker: ^1.2.0
   uuid: ^4.3.3
   file_picker: ^10.3.3 # Use the latest version

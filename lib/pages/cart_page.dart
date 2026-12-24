@@ -40,7 +40,7 @@ class CartLine {
       title: post == null
           ? 'This item was removed'
           : (name is String && name.isNotEmpty ? name : 'Item'),
-      price: post == null ? null : Price.of(post),
+      price: post == null || !FeedPost(id: postId, data: post).isForSale ? null : Price.of(post),
       imageUrl: post == null ? null : postImageUrl(post),
     );
   }

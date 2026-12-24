@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// A text field with its label above it, an error below it and, for passwords,
@@ -139,4 +140,64 @@ class GoogleButton extends StatelessWidget {
       label: const Text('Continue with Google'),
     );
   }
+}
+
+/// The small label above a field.
+class FieldLabel extends StatelessWidget {
+  const FieldLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+}
+
+/// Text with a limit, over one or more lines.
+class WordsField extends StatelessWidget {
+  const WordsField({
+    super.key,
+    required this.label,
+    required this.controller,
+    required this.limit,
+    this.lines = 1,
+    this.error,
+    this.keyboardType,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final int limit;
+  final int lines;
+  final String? error;
+  final TextInputType? keyboardType;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(child: FieldLabel(label)),
+          Semantics(
+            label: label,
+            child: TextField(
+              controller: controller,
+              minLines: lines,
+              maxLines: lines == 1 ? 1 : lines + 4,
+              keyboardType: keyboardType,
+              textCapitalization: TextCapitalization.sentences,
+              inputFormatters: [LengthLimitingTextInputFormatter(limit)],
+              decoration: InputDecoration(errorText: error),
+            ),
+          ),
+        ],
+      );
 }

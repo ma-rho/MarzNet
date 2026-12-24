@@ -12,6 +12,7 @@ import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/share_service.dart';
 import 'package:myapp/widgets/comment_section.dart';
 import 'package:myapp/widgets/creators.dart';
+import 'package:myapp/widgets/report_sheet.dart';
 
 /// Everything someone can do with a post: like, comment, share, save, buy and
 /// delete. Shared by the post card and the full-screen video feed.
@@ -171,7 +172,7 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
                 iconColor: Theme.of(context).colorScheme.error,
                 onTap: () => Navigator.pop(context, true),
               )
-            else
+            else ...[
               ListTile(
                 leading: const Icon(Icons.person_outline),
                 title: const Text('View profile'),
@@ -180,6 +181,23 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
                   openProfile(this.context, authorId);
                 },
               ),
+              ListTile(
+                leading: const Icon(Icons.flag_outlined),
+                title: const Text('Report'),
+                onTap: () {
+                  Navigator.pop(context);
+                  reportThing(this.context, kind: 'post', id: postId);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.block),
+                title: const Text('Block this person'),
+                onTap: () {
+                  Navigator.pop(context);
+                  toggleBlock(this.context, authorId, blocked: false);
+                },
+              ),
+            ],
             const SizedBox(height: 8),
           ],
         ),

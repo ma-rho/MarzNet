@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/video_feed_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
@@ -106,6 +107,8 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                   price: price,
                   inCart: PostList.cart.contains(postId),
                   isOwn: isOwn,
+                  isSold: FeedPost(id: postId, data: post).isSold,
+                  onOpen: () => openPost(context, FeedPost(id: postId, data: post)),
                   onCart: tapCart,
                   onBuy: buy,
                 ),

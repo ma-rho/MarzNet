@@ -5,10 +5,12 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/shop/listing.dart';
 import 'package:myapp/widgets/linked_item.dart' show itemName;
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_tile.dart';
+import 'package:myapp/widgets/shop_bar.dart';
 
 /// How a list of posts is laid out.
 enum PostLayout { squares, tall, tracks, items }
@@ -93,31 +95,43 @@ class PostGrid extends StatelessWidget {
               onTap: () => openPost(context, posts[index]),
             ),
           ),
-        PostLayout.items => SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            sliver: SliverLayoutBuilder(
-              builder: (context, box) {
-                final columns = (box.crossAxisExtent / 200).ceil().clamp(2, 5);
-                final width = (box.crossAxisExtent - 12 * (columns - 1)) / columns;
-                // Room for a name and a price, however large the text is.
-                final words = MediaQuery.textScalerOf(context).scale(16) * 1.5 * 2 + 14;
-                return SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 16,
-                    mainAxisExtent: width + words,
-                  ),
-                  itemCount: posts.length,
-                  itemBuilder: (context, index) => ItemTile(
-                    post: posts[index],
-                    onTap: () => openPost(context, posts[index]),
-                  ),
-                );
-              },
-            ),
-          ),
+        PostLayout.items => ItemGrid(items: posts, onOpen: (item) => openPost(context, item)),
       };
+}
+
+/// Items for sale, two or more to a row.
+class ItemGrid extends StatelessWidget {
+  const ItemGrid({super.key, required this.items, required this.onOpen});
+
+  final List<FeedPost> items;
+  final ValueChanged<FeedPost> onOpen;
+
+  @override
+  Widget build(BuildContext context) => SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        sliver: SliverLayoutBuilder(
+          builder: (context, box) {
+            final columns = (box.crossAxisExtent / 200).ceil().clamp(2, 5);
+            final width = (box.crossAxisExtent - 12 * (columns - 1)) / columns;
+            // Room for a name and a price, however large the text is.
+            final words = MediaQuery.textScalerOf(context).scale(16) * 1.5 * 2 + 14;
+            return SliverGrid.builder(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 16,
+                mainAxisExtent: width + words,
+              ),
+              itemCount: items.length,
+              itemBuilder: (context, index) => ItemTile(
+                key: ValueKey(items[index].id),
+                post: items[index],
+                onTap: () => onOpen(items[index]),
+              ),
+            );
+          },
+        ),
+      );
 }
 
 /// An item for sale, with its name and price under the picture.
@@ -133,9 +147,14 @@ class ItemTile extends StatelessWidget {
     final picture = PostMedia.thumbOf(post.data);
     final price = Price.of(post.data)?.label ?? 'No longer for sale';
     final blank = ColoredBox(color: scheme.surfaceContainer);
+    final status = post.isSold
+        ? ItemStatus.sold
+        : post.isPaused
+            ? ItemStatus.paused
+            : null;
     return Semantics(
       button: true,
-      label: '${itemName(post)}, $price',
+      label: '${itemName(post)}, $price${status == null ? '' : ', ${status.label}'}',
       excludeSemantics: true,
       onTap: onTap,
       child: GestureDetector(
@@ -147,16 +166,18 @@ class ItemTile extends StatelessWidget {
             Expanded(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  width: double.infinity,
-                  color: scheme.surfaceContainer,
-                  child: picture == null
-                      ? blank
-                      : Image(
-                          image: networkPhoto(picture, width: 600),
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => blank,
-                        ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    picture == null
+                        ? blank
+                        : Image(
+                            image: networkPhoto(picture, width: 600),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => blank,
+                          ),
+                    if (status != null) Positioned(left: 8, top: 8, child: StatusTag(status)),
+                  ],
                 ),
               ),
             ),

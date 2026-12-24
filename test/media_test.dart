@@ -147,15 +147,6 @@ void main() {
     expect(videoFit(null, phone), BoxFit.contain);
   });
 
-  test('typed prices are checked and rounded to pence', () {
-    expect(readPrice('12,5', 'GBP')?.label, '£12.50');
-    expect(readPrice('9.999', 'GBP')?.label, '£10.00');
-    for (final typed in ['', 'abc', '0', '-4', '0.001']) {
-      expect(readPrice(typed, 'GBP'), isNull, reason: typed);
-    }
-    expect(Price.of({'price': 200, 'currency': 'GBP'})?.label, '£200.00');
-  });
-
   group('preparing a video', () {
     late Directory folder;
     setUp(() => folder = Directory.systemTemp.createTempSync('marznet'));

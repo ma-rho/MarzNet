@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/comment_service.dart';
+import 'package:myapp/services/feed.dart' show blockedPeople;
 import 'package:myapp/services/people.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -78,7 +79,10 @@ class _CommentSectionState extends State<CommentSection> {
   Widget build(BuildContext context) => StreamBuilder(
         stream: _comments,
         builder: (context, snapshot) {
-          final threads = threadComments(snapshot.data ?? const []);
+          final threads = threadComments([
+            for (final comment in snapshot.data ?? const <Comment>[])
+              if (!blockedPeople.value.contains(comment.authorId)) comment,
+          ]);
           return CommentsPanel(
             loading: !snapshot.hasData && !snapshot.hasError,
             failed: snapshot.hasError,

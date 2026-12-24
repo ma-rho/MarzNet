@@ -23,7 +23,7 @@ class PostTile extends StatelessWidget {
         : media.length > 1
             ? Icons.collections_outlined
             : null;
-    final price = Price.of(post.data);
+    final price = post.isForSale ? Price.of(post.data) : null;
     final title = [post.data['productName'], post.data['title'], post.data['caption']]
         .whereType<String>()
         .firstWhere((text) => text.trim().isNotEmpty, orElse: () => 'Post');

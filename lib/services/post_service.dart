@@ -6,8 +6,9 @@ import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/post_media.dart';
-import 'package:myapp/services/price.dart';
+import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/shop/listing.dart';
 
 typedef ChosenFile = ({String name, Uint8List bytes});
 
@@ -51,15 +52,11 @@ class MusicDraft extends PostDraft {
 class ProductDraft extends PostDraft {
   const ProductDraft({
     required this.photos,
-    required this.name,
-    required this.description,
-    required this.price,
+    required this.details,
   });
 
   final List<ChosenFile> photos;
-  final String name;
-  final String description;
-  final Price price;
+  final ItemDetails details;
 }
 
 /// What sharing is doing now, and how far along it is when that is known.
@@ -83,17 +80,16 @@ class PostService {
             'media': [for (final photo in media) photo.toMap()],
             'caption': caption,
           };
-        case ProductDraft(:final photos, :final name, :final description, :final price):
+        case ProductDraft(:final photos, :final details):
           final media = await _photos(uid, photos, onProgress, (done) => fields = {'media': done});
-          fields = {
-            'type': 'product',
-            'productImageUrl': media.first.url,
+          onProgress('Listing your item', null);
+          // The server checks the price and adds the post.
+          await Server.saveListing({
+            ...details.toMap(),
             'media': [for (final photo in media) photo.toMap()],
-            'productName': name,
-            'description': description,
-            'price': price.amount,
-            'currency': price.currency,
-          };
+          });
+          postAdded.value++;
+          return;
         case VideoDraft(:final video, :final caption):
           onProgress('Preparing your video', 0);
           final ready = await _videos.prepare(
@@ -171,12 +167,4 @@ class PostService {
   }
 
   Future<void> cancelVideo() => _videos.cancel();
-}
-
-/// Turns what was typed into a price, or null when it is not one.
-Price? readPrice(String typed, String currency) {
-  final amount = double.tryParse(typed.trim().replaceAll(',', '.'));
-  if (amount == null || !amount.isFinite) return null;
-  final rounded = (amount * 100).roundToDouble() / 100;
-  return rounded <= 0 ? null : Price(rounded, currency);
 }

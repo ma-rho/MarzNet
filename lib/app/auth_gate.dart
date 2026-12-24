@@ -6,6 +6,7 @@ import 'package:myapp/app/session.dart';
 import 'package:myapp/pages/complete_profile_page.dart';
 import 'package:myapp/pages/login_page.dart';
 import 'package:myapp/services/activity_service.dart';
+import 'package:myapp/services/block_service.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Shows sign-in, profile set-up or the app, whichever the person needs next.
@@ -74,6 +75,7 @@ class _ProfileGateState extends State<_ProfileGate> {
   void initState() {
     super.initState();
     ActivityService.instance.load();
+    BlockService.instance.start();
   }
 
   @override

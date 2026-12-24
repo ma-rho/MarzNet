@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/shop/item_page.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_widget.dart';
 
 Future<void> openPost(BuildContext context, FeedPost post) => Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => PostDetailPage(post: post)),
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            post.type == 'product' ? ItemPage(post: post) : PostDetailPage(post: post),
+      ),
     );
 
 /// The post that was tapped, followed by the rest from the same person.
