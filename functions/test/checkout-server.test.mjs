@@ -85,15 +85,15 @@ test('a basket is priced for each seller, whatever the app claims', async () => 
 });
 
 test('items that cannot be bought are named, with the reason', async () => {
-  await item(sam, 'gone', { status: 'sold' });
+  await item(sam, 'was-sold', { status: 'sold' });
   await item(sam, 'old', { pricePence: null });
   await item(bea, 'own');
   await item(tess, 'hidden');
   await db.doc(`users/${tess.uid}/blocked/${bea.uid}`).set({});
-  const { sellers, unavailable } = await bea.call('getDeliveryOptions', { items: ['gone', 'old', 'own', 'hidden', 'never-was'], addressId: null });
+  const { sellers, unavailable } = await bea.call('getDeliveryOptions', { items: ['was-sold', 'old', 'own', 'hidden', 'never-was'], addressId: null });
   assert.deepEqual(sellers, []);
   const reasons = Object.fromEntries(unavailable.map(({ id, reason }) => [id, reason]));
-  assert.match(reasons.gone, /no longer/);
+  assert.match(reasons['was-sold'], /no longer/);
   assert.match(reasons.old, /update/);
   assert.match(reasons.own, /your own/);
   assert.equal(reasons.hidden, 'This item is not available.');

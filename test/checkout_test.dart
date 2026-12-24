@@ -127,7 +127,7 @@ void main() {
   });
 
   testWidgets('checkout adds up as in the plan, and cannot take money yet', (tester) async {
-    final asked = <(List<String>, String?)>[];
+    final asked = <String>[];
     await _pump(
       tester,
       CheckoutPage(
@@ -135,12 +135,12 @@ void main() {
         book: _Book([(id: 'home', address: _home), (id: 'work', address: _work)]),
         sellerName: (_) async => 'sam.makes',
         price: (postIds, addressId) async {
-          asked.add((postIds, addressId));
+          asked.add('${postIds.join(' ')} to $addressId');
           return Quote.read(_answer(near: addressId == 'home'));
         },
       ),
     );
-    expect(asked, [(['jacket', 'gone'], 'home')]);
+    expect(asked, ['jacket gone to home']);
     expect(find.text('From sam.makes'), findsOneWidget);
     expect(find.text('£21.49'), findsOneWidget);
     expect(find.textContaining('no longer for sale'), findsOneWidget);
@@ -154,8 +154,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Bea at work'));
     await _settle(tester);
-    expect(asked.last.$2, 'work');
-    expect(asked, hasLength(2));
+    expect(asked, ['jacket gone to home', 'jacket gone to work']);
     expect(find.text('Delivered by the seller'), findsNothing);
     expect(find.text('The seller does not deliver to M1.'), findsOneWidget);
   });
@@ -219,10 +218,9 @@ void main() {
     });
   });
 
-  testWidgets('local delivery opens with what was saved, and can be turned off', (tester) async {
+  testWidgets('local delivery opens with what was saved', (tester) async {
     final sent = <Map<String, dynamic>>[];
-    Widget page() => DeliveryMethodPage(
-          key: UniqueKey(),
+    final page = DeliveryMethodPage(
           method: DeliveryMethod.local,
           saved: const {
             'feePence': 350, 'miles': 3, 'districts': ['SE1'], 'minOrderPence': 0,
@@ -231,7 +229,7 @@ void main() {
           },
           save: (change) async => sent.add(change),
         );
-    await _pump(tester, page(), height: 1500, textScale: 1.3);
+    await _pump(tester, page, height: 1500, textScale: 1.3);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Tue'));
     await tester.tap(find.text('Sun'));
@@ -243,10 +241,21 @@ void main() {
       'miles': 3, 'districts': ['SE1', 'NW1'], 'feePence': 350, 'minOrderPence': 0,
       'freeOverPence': 5000,
     });
-    await _pump(tester, page(), height: 1500);
+  });
+
+  testWidgets('a way of delivering can be turned off', (tester) async {
+    final sent = <Map<String, dynamic>>[];
+    await _pump(
+      tester,
+      DeliveryMethodPage(
+        method: DeliveryMethod.collection,
+        saved: const {'days': [1], 'origin': {'postcode': 'SE15 4QN'}},
+        save: (change) async => sent.add(change),
+      ),
+    );
     await tester.tap(find.text('Turn off'));
     await _settle(tester);
-    expect(sent.last, {'method': 'local', 'on': false});
+    expect(sent, [{'method': 'collection', 'on': false}]);
   });
 
   testWidgets('an item without delivery tells its seller what to do', (tester) async {

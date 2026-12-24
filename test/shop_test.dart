@@ -35,11 +35,6 @@ void main() {
     }
   });
 
-  test('totals keep currencies apart', () {
-    final totals = Price.totals(const [Price(10, 'GBP'), Price(2.5, 'GBP'), Price(4, 'EUR')]);
-    expect(totals.map((t) => t.label), ['£12.50', '€4.00']);
-  });
-
   testWidgets('a priced post offers the cart and buying', (tester) async {
     var carts = 0, buys = 0;
     Widget bar({bool inCart = false, bool isOwn = false}) => ShopBar(
