@@ -280,3 +280,19 @@ test('stories: seen by the right people, for 24 hours', async () => {
   await assertFails(getDoc(doc(eve, 'stories/ann/items/closed/views/ben')));
   await assertSucceeds(deleteDoc(doc(ann, 'stories/ann/items/closed/views/ben')));
 });
+
+test('bios: your own, short, and never anything private beside them', async () => {
+  const me = doc(ann, 'users/ann');
+  await assertSucceeds(updateDoc(me, { bio: 'Workwear, repaired.' }));
+  await assertSucceeds(updateDoc(me, { bio: 'x'.repeat(150) }));
+  await assertSucceeds(updateDoc(me, { bio: '' }));
+  await assertFails(updateDoc(me, { bio: 'x'.repeat(151) }));
+  await assertFails(updateDoc(me, { bio: 5 }));
+  await assertFails(updateDoc(me, { bio: 'hi', email: 'ann@x.test' }));
+  await assertFails(updateDoc(doc(eve, 'users/ann'), { bio: 'x' }));
+  await assertSucceeds(getDoc(doc(guest, 'users/ann')));
+});
+
+test('posts: a story can no longer be shared as a public post', async () => {
+  await assertFails(addDoc(collection(ann, 'posts'), { ...post('ann'), type: 'story' }));
+});

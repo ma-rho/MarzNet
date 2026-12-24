@@ -5,6 +5,7 @@ import 'package:myapp/app/app_shell.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/discover_page.dart';
 import 'package:myapp/pages/home_page.dart';
+import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/services/share_service.dart';
@@ -281,5 +282,35 @@ void main() {
     isNew.value = true;
     await tester.pump();
     expect(dot(), isTrue);
+  });
+
+  testWidgets('a feed below a tall grid waits until it is reached', (tester) async {
+    final source = _Fake([for (var i = 0; i < 300; i++) _post('p$i', minutesAgo: i)]);
+    final feed = FeedController(() async => MergedPager([source.call], pageSize: 30));
+    addTearDown(feed.dispose);
+    await feed.loadMore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ListenableBuilder(
+          listenable: feed,
+          builder: (context, _) => CustomScrollView(
+            slivers: [
+              SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3),
+                itemCount: feed.posts.length,
+                itemBuilder: (_, __) => const SizedBox(),
+              ),
+              SliverFeedEnd(feed: feed),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(source.asked, 1);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(source.asked, greaterThan(1));
+    expect(source.asked, lessThan(5));
   });
 }

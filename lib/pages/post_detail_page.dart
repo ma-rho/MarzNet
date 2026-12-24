@@ -65,6 +65,23 @@ class _PostDetailPageState extends State<PostDetailPage> {
       );
 }
 
+/// [FeedEnd] for a page made of slivers.
+///
+/// Flutter builds a lone sliver even when it is far below the screen, which
+/// would load every page at once. This waits until it is nearly reached.
+class SliverFeedEnd extends StatelessWidget {
+  const SliverFeedEnd({super.key, required this.feed});
+
+  final FeedController feed;
+
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+        builder: (context, box) => SliverToBoxAdapter(
+          child: box.remainingCacheExtent > 0 ? FeedEnd(feed: feed) : const SizedBox(height: 80),
+        ),
+      );
+}
+
 /// The last thing in a feed. Coming into view, it loads the next page.
 class FeedEnd extends StatefulWidget {
   const FeedEnd({super.key, required this.feed, this.message});

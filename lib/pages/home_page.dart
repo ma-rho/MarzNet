@@ -285,13 +285,16 @@ class FeedTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
+    return Container(
+      width: double.infinity,
       decoration: BoxDecoration(
         color: scheme.surface,
         border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: SingleChildScrollView(
+        // Only moves when large text or many tabs need more room.
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(left: 16),
         child: Row(
           children: [
             for (final (index, label) in labels.indexed)

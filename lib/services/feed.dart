@@ -60,6 +60,16 @@ List<PostSource> everyone() => [_query(FirebaseFirestore.instance.collection('po
 List<PostSource> ofType(String type) =>
     [_query(FirebaseFirestore.instance.collection('posts').where('type', isEqualTo: type))];
 
+/// One person's posts of one [type], such as "video".
+List<PostSource> ofTypeBy(String author, String type) => [
+      _query(
+        FirebaseFirestore.instance
+            .collection('posts')
+            .where('authorId', isEqualTo: author)
+            .where('type', isEqualTo: type),
+      ),
+    ];
+
 /// Posts by [authors]. Firestore takes 30 people a query, so there may be
 /// several.
 List<PostSource> postsBy(Iterable<String> authors) {

@@ -17,13 +17,17 @@ import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
 import 'package:myapp/widgets/user_avatar.dart';
 import 'package:myapp/widgets/when_watched.dart';
 
-/// Opens the full-screen videos, starting with [post].
-Future<void> openVideos(BuildContext context, FeedPost post) async {
+/// Opens the full-screen videos, starting with [post]. The rest come from
+/// [more], or from everyone.
+Future<void> openVideos(BuildContext context, FeedPost post, {FeedController? more}) async {
   final wasMuted = Playback.muted.value;
   // Opening a video is asking to watch it, so it has sound.
   Playback.muted.value = false;
   await Navigator.of(context).push(
-    MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => VideoFeedPage(first: post)),
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => VideoFeedPage(first: post, more: more),
+    ),
   );
   Playback.muted.value = wasMuted;
 }
