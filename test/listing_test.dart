@@ -145,7 +145,12 @@ void main() {
   test('server errors are shown in words people understand', () {
     expect(Server.messageFor('invalid-argument', 'Choose a size.'), 'Choose a size.');
     expect(Server.messageFor('internal', 'INTERNAL'), 'That did not work. Please try again.');
-    expect(Server.messageFor('not-found', 'NOT_FOUND'), 'That did not work. Please try again.');
+    for (final missing in ['NOT_FOUND', 'NOT FOUND', null]) {
+      expect(Server.messageFor('not-found', missing), contains('not ready yet'));
+    }
+    expect(Server.messageFor('unauthenticated', 'UNAUTHENTICATED'), contains('not ready yet'));
+    expect(Server.messageFor('unauthenticated', 'Sign in first.'), 'Sign in first.');
+    expect(Server.messageFor('not-found', 'That item could not be found.'), contains('item'));
     expect(Server.messageFor('unavailable', null), contains('connection'));
   });
 

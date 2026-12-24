@@ -1,4 +1,4 @@
-import { InputError, id, oneOf, text, whole, type Input } from './input.js';
+import { InputError, id, oneOf, plain, text, whole, wordStarts, type Input } from './input.js';
 
 // The app has the same lists in lib/shop/listing.dart.
 export const categories = [
@@ -91,7 +91,7 @@ export function readPhotos(value: unknown, uid: string): Media[] {
   });
 }
 
-function ownUpload(value: unknown, uid: string): string {
+export function ownUpload(value: unknown, uid: string): string {
   const problem = 'A photo could not be used. Please add it again.';
   if (typeof value !== 'string' || value.length > 2048 || !URL.canParse(value)) {
     throw new InputError(problem);
@@ -123,20 +123,8 @@ export function listingFields(listing: Listing) {
   };
 }
 
-function plain(value: string): string {
-  return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
-/** The starts of each word, as the database can only match whole entries. */
 export function searchWords(listing: Pick<Listing, 'productName' | 'brand' | 'colour' | 'category'>): string[] {
-  const starts = new Set<string>();
-  const words = plain([listing.productName, listing.brand, listing.colour, listing.category].join(' '));
-  for (const word of words.split(' ')) {
-    const letters = [...word].slice(0, 15);
-    for (let end = 2; end <= letters.length; end++) starts.add(letters.slice(0, end).join(''));
-  }
-  return [...starts].slice(0, 250);
+  return wordStarts([listing.productName, listing.brand, listing.colour, listing.category].join(' '));
 }
 
 export function readStatus(input: Input) {

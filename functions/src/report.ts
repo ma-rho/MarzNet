@@ -1,6 +1,6 @@
 import { InputError, id, oneOf, text, type Input } from './input.js';
 
-export const reportKinds = ['post', 'person'] as const;
+export const reportKinds = ['post', 'person', 'sound'] as const;
 
 // The app has the same list in lib/widgets/report_sheet.dart.
 export const reasons = [

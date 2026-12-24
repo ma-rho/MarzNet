@@ -93,6 +93,20 @@ service cloud.firestore {
           request.resource.data.addedAt == request.time;
       }
 
+      // Sounds they keep, and the ones they played last.
+      match /savedSounds/{soundId} {
+        allow read, delete: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(['addedAt']) &&
+          request.resource.data.addedAt == request.time;
+      }
+      match /recentSounds/{soundId} {
+        allow read, delete: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(['playedAt']) &&
+          request.resource.data.playedAt == request.time;
+      }
+
       // People this person does not want to hear from. Nobody else can see it.
       match /blocked/{personId} {
         allow read, delete: if isUser(userId);
@@ -226,6 +240,16 @@ service cloud.firestore {
       }
     }
 
+    // --- Sounds. Only the server writes them, after checking the rights. ---
+    // Who owns a sound, and its files, are under private/ and stay closed.
+    match /sounds/{soundId} {
+      allow read: if resource.data.status == 'live' || isUser(resource.data.creatorId);
+    }
+    // MarzNet's own staff, added by hand in the Firebase console.
+    match /staff/{userId} {
+      allow get: if isUser(userId);
+    }
+
     // --- Stories ---
     // stories/{person} says which stories someone has up, so Home needs one
     // read per person. The stories themselves are only given out one at a time,
@@ -323,7 +347,7 @@ service cloud.firestore {
     }
 
     // Everything else is denied, including reports and limits, which only the
-    // server uses, the unused "conversations"
+    // server uses, the prints of known recordings, the unused "conversations"
     // collection and "ride_requests" (rides are not part of the product).
   }
 }

@@ -16,10 +16,14 @@ class Server {
   /// Beside the database, in London. The same as in functions/src/index.ts.
   static const _region = 'europe-west2';
 
-  static Future<Map<String, dynamic>> _call(String endpoint, Map<String, dynamic> input) async {
+  static Future<Map<String, dynamic>> _call(
+    String endpoint,
+    Map<String, dynamic> input, {
+    Duration wait = const Duration(seconds: 30),
+  }) async {
     try {
       final answer = await FirebaseFunctions.instanceFor(region: _region)
-          .httpsCallable(endpoint, options: HttpsCallableOptions(timeout: const Duration(seconds: 30)))
+          .httpsCallable(endpoint, options: HttpsCallableOptions(timeout: wait))
           .call<Map<Object?, Object?>>(input);
       return Map<String, dynamic>.from(answer.data);
     } on FirebaseFunctionsException catch (e) {
@@ -30,15 +34,24 @@ class Server {
 
   /// The server's own words where it chose them, and plain ones otherwise.
   @visibleForTesting
-  static String messageFor(String code, String? message) => switch (code) {
-        'invalid-argument' || 'failed-precondition' || 'resource-exhausted' || 'unauthenticated'
-            when message != null && message.isNotEmpty =>
-          message,
-        'not-found' when message != null && message.contains(' ') => message,
-        'unavailable' || 'deadline-exceeded' =>
-          'MarzNet could not be reached. Check your connection, then try again.',
-        _ => 'That did not work. Please try again.',
-      };
+  static String messageFor(String code, String? message) {
+    // Google answers in capitals when it never reached MarzNet's code.
+    final chosen = message != null && message != message.toUpperCase();
+    return switch (code) {
+      'invalid-argument' ||
+      'failed-precondition' ||
+      'resource-exhausted' ||
+      'unauthenticated' ||
+      'not-found' when chosen =>
+        message,
+      // Not published yet, or published in the last few minutes.
+      'not-found' || 'unauthenticated' =>
+        'This part of MarzNet is not ready yet. Please try again in a few minutes.',
+      'unavailable' || 'deadline-exceeded' =>
+        'MarzNet could not be reached. Check your connection, then try again.',
+      _ => 'That did not work. Please try again.',
+    };
+  }
 
   /// Puts an item up for sale, or changes [id]. Returns its post's ID.
   static Future<String> saveListing(Map<String, dynamic> item, {String? id}) async =>
@@ -46,6 +59,15 @@ class Server {
 
   static Future<void> setListingStatus(String id, String status) =>
       _call('setListingStatus', {'id': id, 'status': status});
+
+  /// Turns an uploaded recording into a sound. Long ones take a little while.
+  static Future<void> createSound(Map<String, dynamic> sound) =>
+      _call('createSound', sound, wait: const Duration(minutes: 3));
+
+  static Future<void> changeSound(String id, Map<String, dynamic> change) =>
+      _call('changeSound', {...change, 'id': id});
+
+  static Future<void> deleteSound(String id) => _call('deleteSound', {'id': id});
 
   static Future<void> report({
     required String kind,

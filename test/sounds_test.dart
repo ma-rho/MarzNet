@@ -1,0 +1,370 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:myapp/app/theme.dart';
+import 'package:myapp/services/feed.dart';
+import 'package:myapp/sounds/sound.dart';
+import 'package:myapp/sounds/sound_library_page.dart';
+import 'package:myapp/sounds/sound_page.dart';
+import 'package:myapp/sounds/sound_preview.dart';
+import 'package:myapp/sounds/sound_row.dart';
+import 'package:myapp/sounds/sound_trim_page.dart';
+import 'package:myapp/sounds/sound_upload_page.dart';
+import 'package:myapp/sounds/waveform.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+import 'fake_player.dart';
+
+FeedPost _record(String id, [Map<String, dynamic> more = const {}]) => FeedPost(
+      id: id,
+      data: {
+        'title': 'Night drive',
+        'artist': 'Lo Waves',
+        'creatorId': 'ann',
+        'kind': 'beat',
+        'genre': 'lofi',
+        'moods': ['calm', 'dreamy', 'unknown'],
+        'seconds': 125.4,
+        'previewStart': 60,
+        'previewUrl': 'https://x.test/$id.m4a',
+        'waveform': [for (var i = 0; i < 100; i++) i],
+        'licence': 'creator',
+        'credit': 'Night drive by Lo Waves',
+        'allowReuse': true,
+        'allowCommercial': false,
+        'maxClipSeconds': 30,
+        'status': 'live',
+        ...more,
+      },
+    );
+Sound _sound(String id, [Map<String, dynamic> more = const {}]) => Sound(_record(id, more));
+
+Future<void> _pump(
+  WidgetTester tester,
+  Widget child, {
+  double textScale = 1,
+  Size size = const Size(320, 900),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(),
+      builder: (context, page) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: page!,
+      ),
+      home: Scaffold(body: child),
+    ),
+  );
+}
+
+/// Stands in for the phone's audio tools, with a ten-second file.
+class _Cutter extends SoundCutter {
+  final cuts = <SoundPart?>[];
+  bool broken = false;
+
+  @override
+  Future<({Duration length, List<int> bars})> open(String path) async =>
+      (length: const Duration(seconds: 10), bars: [for (var i = 0; i < 100; i++) i]);
+
+  @override
+  Future<Uint8List> cut(String path, SoundPart? part) async {
+    cuts.add(part);
+    if (broken) throw Exception('no room');
+    return Uint8List(3);
+  }
+}
+
+void main() {
+  test('sounds read safely, whatever is stored', () {
+    final sound = _sound('a');
+    expect(clock(sound.length), '2:05');
+    expect(sound.moods, [SoundMood.calm, SoundMood.dreamy]);
+    final (start, end) = sound.previewPart;
+    expect(start, closeTo(0.478, 0.01));
+    expect(end, closeTo(0.718, 0.01));
+    const empty = Sound(FeedPost(id: 'x', data: {}));
+    expect(empty.title, 'Untitled sound');
+    expect(empty.previewPart, (0.0, 1.0));
+    expect(empty.allowReuse, isFalse);
+    expect(empty.waveform, isEmpty);
+  });
+
+  test('the library filters by kind, genre, mood and words', () {
+    final sound = _sound('a');
+    for (final (filters, fits) in [
+      (const SoundFilters(), true),
+      (const SoundFilters(kind: SoundKind.beat), true),
+      (const SoundFilters(kind: SoundKind.effect), false),
+      (const SoundFilters(genre: SoundGenre.lofi), true),
+      (const SoundFilters(genre: SoundGenre.jazz), false),
+      (const SoundFilters(mood: SoundMood.calm), true),
+      (const SoundFilters(mood: SoundMood.epic), false),
+      (const SoundFilters(query: 'night WAVES'), true),
+      (const SoundFilters(query: 'lofi'), true),
+      (const SoundFilters(query: 'ight'), false),
+    ]) {
+      expect(filters.matches(sound), fits, reason: filters.query);
+    }
+    expect(const SoundFilters(query: 'a night').searchWord, 'night');
+    expect(const SoundFilters(query: 'a').searchWord, isNull);
+  });
+
+  testWidgets('one preview plays at a time, and leaving stops it', (tester) async {
+    final player = FakePlayer();
+    VideoPlayerPlatform.instance = player;
+    final played = <String>[];
+    final preview = SoundPreview(onPlayed: played.add);
+    final (a, b) = (_sound('a'), _sound('b', {'title': 'Second'}));
+    await _pump(
+      tester,
+      Column(
+        children: [
+          for (final sound in [a, b]) SoundRow(sound: sound, onOpen: () {}, preview: preview),
+        ],
+      ),
+    );
+    await tester.tap(find.byTooltip('Play Night drive'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(player.isPlaying('https://x.test/a.m4a'), isTrue);
+    expect(find.byTooltip('Pause Night drive'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play Second'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(player.isPlaying('https://x.test/a.m4a'), isFalse);
+    expect(player.isPlaying('https://x.test/b.m4a'), isTrue);
+    expect(played, ['a', 'b']);
+    preview.stop();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(player.isPlaying('https://x.test/b.m4a'), isFalse);
+    expect(find.byTooltip('Play Second'), findsOneWidget);
+  });
+
+  testWidgets('browsing asks for what was chosen, and hides blocked people', (tester) async {
+    final asked = <SoundFilters>[];
+    blockedPeople.value = {'eve'};
+    addTearDown(() => blockedPeople.value = const {});
+    await _pump(
+      tester,
+      SoundBrowser(
+        preview: SoundPreview(),
+        open: (filters) {
+          asked.add(filters);
+          return (after, limit) async => after != null
+              ? const []
+              : [
+                  _record('a'),
+                  _record('b', {'title': 'Pop', 'kind': 'effect', 'genre': ''}),
+                  _record('c', {'title': 'Hidden', 'creatorId': 'eve'}),
+                ];
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SoundRow), findsNWidgets(2));
+    expect(find.text('Hidden'), findsNothing);
+    await tester.tap(find.text('Kind'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Sound effect'));
+    await tester.pumpAndSettle();
+    expect(asked.last.kind, SoundKind.effect);
+    expect(find.byType(SoundRow), findsOneWidget);
+    // Effects have no genre to choose.
+    expect(find.text('Genre'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'zebra');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(asked.last.query, 'zebra');
+    expect(find.text('No sounds match'), findsOneWidget);
+    await tester.ensureVisible(find.text('Clear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SoundRow), findsNWidgets(2));
+  });
+
+  testWidgets('a sound shows its licence and fits large text on a small phone', (tester) async {
+    await _pump(
+      tester,
+      textScale: 1.8,
+      SingleChildScrollView(
+        child: SoundDetails(sound: _sound('a'), preview: SoundPreview(), showCreator: false),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    for (final text in ['Night drive', 'Lo Waves', 'Shared by its creator', 'Plays a 30-second preview']) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+  });
+
+  testWidgets('tapping the waveform seeks inside the preview', (tester) async {
+    final sought = <double>[];
+    await _pump(
+      tester,
+      Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: 200,
+          child: Waveform(bars: const [10, 50, 90, 20], part: const (0.5, 1), onSeek: sought.add),
+        ),
+      ),
+    );
+    await tester.tapAt(const Offset(150, 30));
+    await tester.tapAt(const Offset(20, 30));
+    expect(sought.first, closeTo(0.5, 0.01));
+    expect(sought.last, 0);
+  });
+
+  testWidgets('creators control reuse, and shops only with it', (tester) async {
+    final changes = <Map<String, dynamic>>[];
+    Widget controls(Sound sound) =>
+        SoundControls(sound: sound, onChange: changes.add, onDelete: () {});
+    await _pump(tester, controls(_sound('a')));
+    await tester.tap(find.text('Including posts that sell something'));
+    await tester.tap(find.text('Withdraw'));
+    expect(changes, [
+      {'allowCommercial': true},
+      {'status': 'withdrawn'},
+    ]);
+    changes.clear();
+    await _pump(tester, controls(_sound('a', {'allowReuse': false, 'status': 'withdrawn'})));
+    await tester.tap(find.text('Including posts that sell something'));
+    await tester.tap(find.text('Put it back'));
+    expect(changes, [
+      {'status': 'live'},
+    ]);
+  });
+
+  testWidgets('the form asks about rights before anything can be shared', (tester) async {
+    final form = SoundForm();
+    addTearDown(form.dispose);
+    await _pump(
+      tester,
+      size: const Size(320, 2400),
+      SingleChildScrollView(
+        child: StatefulBuilder(
+          builder: (context, setState) =>
+              SoundFields(form: form, onChanged: () => setState(() {})),
+        ),
+      ),
+    );
+    Future<void> tap(String text) async {
+      await tester.tap(find.text(text));
+      await tester.pump();
+    }
+
+    expect(form.problem, contains('title'));
+    await tester.enterText(find.byType(TextField).at(0), 'Night drive');
+    await tester.enterText(find.byType(TextField).at(1), 'Lo Waves');
+    expect(form.problem, contains('kind'));
+    await tap('Beat');
+    expect(form.problem, contains('genre'));
+    await tap('Lo-fi');
+    for (final mood in ['Happy', 'Calm', 'Epic', 'Sad']) {
+      await tap(mood);
+    }
+    expect(form.moods, hasLength(3));
+    await tester.enterText(find.byType(TextField).at(2), 'Ann Adeyemi');
+    expect(form.problem, contains('PRS'));
+    await tap('Not sure');
+    expect(find.text('Others may use it in their posts'), findsNothing);
+    await tap('No');
+    await tap('Others may use it in their posts');
+    await tap('15 seconds');
+    expect(form.problem, contains('Confirm'));
+    form.confirmed = true;
+    expect(form.problem, isNull);
+    expect(form.toMap(), containsPair('allowReuse', true));
+    expect(form.toMap(), containsPair('maxClipSeconds', 15));
+    // Changing the answer takes the permission away again.
+    form.collecting = 'yes';
+    expect(form.toMap(), containsPair('allowReuse', false));
+    expect(find.textContaining('free library'), findsNothing);
+  });
+
+  testWidgets('a sound can be trimmed, heard and put back', (tester) async {
+    final player = FakePlayer();
+    VideoPlayerPlatform.instance = player;
+    final cutter = _Cutter();
+    TrimmedSound? result;
+    await _pump(
+      tester,
+      size: const Size(320, 640),
+      textScale: 1.3,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => result = await Navigator.push<TrimmedSound>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => SoundTrimPage(path: '/tmp/a.mp3', cutter: cutter),
+            ),
+          ),
+          child: const Text('Open'),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> tap(String tooltip) async {
+      await tester.ensureVisible(find.byTooltip(tooltip));
+      await tester.tap(find.byTooltip(tooltip));
+      await settle();
+    }
+
+    await tester.tap(find.text('Open'));
+    await settle();
+    expect(find.text('Use the whole sound'), findsOneWidget);
+    expect(find.text('0:10.0'), findsOneWidget);
+    await tap('Start half a second later');
+    await tap('Start half a second later');
+    await tap('End half a second earlier');
+    expect(find.text('0:01.0'), findsOneWidget);
+    expect(find.text('0:09.5'), findsOneWidget);
+    expect(find.text('0:08.5 chosen'), findsOneWidget);
+
+    const file = 'file:///tmp/a.mp3';
+    await tap('Play this part');
+    expect(player.isPlaying(file), isTrue);
+    // It stops at the end of the part, not the end of the file.
+    player.positions[player.idOf(file)] = const Duration(milliseconds: 9600);
+    await settle();
+    expect(player.isPlaying(file), isFalse);
+
+    // The ends cannot cross.
+    final slider = tester.widget<RangeSlider>(find.byType(RangeSlider));
+    slider.onChanged!(const RangeValues(9400, 9500));
+    await tester.pump();
+    expect(find.text('0:01.0 chosen'), findsOneWidget);
+
+    cutter.broken = true;
+    await tester.tap(find.text('Use this part'));
+    await settle();
+    expect(find.textContaining('could not be cut out'), findsOneWidget);
+    cutter.broken = false;
+    await tester.tap(find.text('Use this part'));
+    await settle();
+    expect(find.text('Open'), findsOneWidget);
+    expect(result!.part, (
+      start: const Duration(milliseconds: 8500),
+      end: const Duration(milliseconds: 9500),
+    ));
+    expect(trimmedName('My song.v2.mp3'), 'My song.v2.m4a');
+
+    await tester.tap(find.text('Open'));
+    await settle();
+    await tap('End half a second earlier');
+    await tester.tap(find.text('Use it all'));
+    await tester.pump();
+    await tester.tap(find.text('Use the whole sound'));
+    await settle();
+    expect(cutter.cuts.last, isNull);
+  });
+}

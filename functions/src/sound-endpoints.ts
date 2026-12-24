@@ -1,0 +1,137 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, rm, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
+import { HttpsError } from 'firebase-functions/https';
+import { makePreview, makeSocial, measure } from './audio.js';
+import { endpoint } from './endpoint.js';
+import { InputError, id } from './input.js';
+import { countToday } from './limits.js';
+import { readChange, readSound, readUpload } from './sound.js';
+
+const db = () => getFirestore();
+const bucket = () => getStorage().bucket();
+
+/** The address of a file that anyone may listen to. */
+function publicUrl(path: string, token: string) {
+  const local = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+  const host = local ? `http://${local}` : 'https://firebasestorage.googleapis.com';
+  return `${host}/v0/b/${bucket().name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+}
+
+async function ownSound(uid: string, soundId: string) {
+  const ref = db().doc(`sounds/${soundId}`);
+  const sound = (await ref.get()).data();
+  if (!sound || sound.creatorId !== uid) throw new HttpsError('not-found', 'That sound could not be found.');
+  return { ref, sound };
+}
+
+/**
+ * Turns an uploaded file into a sound: checks the rights and the audio, then
+ * makes the copies MarzNet plays. If anything fails, nothing is kept except
+ * the upload, so the person can try again.
+ */
+export const createSound = endpoint(async (uid, input) => {
+  const upload = readUpload(input.upload, uid);
+  const staff = input.library !== undefined && (await db().doc(`staff/${uid}`).get()).exists;
+  const { details, rights } = readSound(input, uid, { staff });
+  const original = bucket().file(upload);
+  if (!(await original.exists())[0]) throw new InputError('Choose the audio file again.');
+
+  await countToday(uid, 'sounds', 20, 'You can add up to 20 sounds a day. Please carry on tomorrow.');
+
+  const ref = db().collection('sounds').doc();
+  const folder = await mkdtemp(join(tmpdir(), 'sound-'));
+  const made: string[] = [];
+  try {
+    const local = join(folder, 'original');
+    await original.download({ destination: local });
+    const hash = createHash('sha256').update(await readFile(local)).digest('hex');
+    const { seconds, waveform, previewStart } = await measure(local);
+    await makeSocial(local, join(folder, 'social.m4a'));
+    await makePreview(local, join(folder, 'preview.m4a'), previewStart, seconds);
+
+    const token = randomUUID();
+    const social = `sound_files/${ref.id}/social.m4a`;
+    const preview = `sound_previews/${ref.id}/${randomUUID()}.m4a`;
+    made.push(social, preview);
+    await bucket().upload(join(folder, 'social.m4a'), { destination: social, metadata: { contentType: 'audio/mp4' } });
+    await bucket().upload(join(folder, 'preview.m4a'), {
+      destination: preview,
+      metadata: {
+        contentType: 'audio/mp4',
+        cacheControl: 'private, max-age=31536000',
+        metadata: { firebaseStorageDownloadTokens: token },
+      },
+    });
+
+    await db().runTransaction(async (transaction) => {
+      // The same file twice is a copy, whoever sends it.
+      const print = db().doc(`soundPrints/${hash}`);
+      if ((await transaction.get(print)).exists) {
+        throw new InputError('This recording is already on MarzNet. If it is yours, report the other one.');
+      }
+      transaction.set(print, { soundId: ref.id });
+      transaction.set(ref, {
+        ...details,
+        maxClipSeconds: Number(details.maxClipSeconds),
+        creatorId: uid,
+        seconds, waveform, previewStart,
+        previewUrl: publicUrl(preview, token),
+        status: 'live',
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      transaction.set(ref.collection('private').doc('rights'), { ...rights, confirmedAt: FieldValue.serverTimestamp() });
+      transaction.set(ref.collection('private').doc('files'), { original: upload, social, preview, hash });
+    });
+    return { id: ref.id };
+  } catch (error) {
+    await Promise.allSettled(made.map((path) => bucket().file(path).delete()));
+    throw error;
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}, { memory: '1GiB', timeoutSeconds: 180, concurrency: 1, maxInstances: 3 });
+
+/** Withdraws a sound, brings it back, or changes who may use it. */
+export const changeSound = endpoint(async (uid, input) => {
+  const { id: soundId, change } = readChange(input);
+  const { ref, sound } = await ownSound(uid, soundId);
+  if (!['live', 'withdrawn'].includes(sound.status)) {
+    throw new InputError('MarzNet has removed this sound, so it cannot be changed.');
+  }
+  const rights = (await ref.collection('private').doc('rights').get()).data();
+  const allowReuse = change.allowReuse ?? sound.allowReuse;
+  if (change.allowReuse && rights?.collecting !== 'no') {
+    throw new InputError('Others cannot use this yet, because a music rights group may be involved.');
+  }
+  await ref.update({
+    ...change,
+    // Shops are a kind of reuse, so one ends with the other.
+    allowCommercial: allowReuse && (change.allowCommercial ?? sound.allowCommercial),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { id: soundId };
+});
+
+/** Deletes a sound and every copy of it. */
+export const deleteSound = endpoint(async (uid, input) => {
+  const { ref, sound } = await ownSound(uid, id(input.id));
+  // A sound under dispute is evidence, so it stays until that is settled.
+  if (!['live', 'withdrawn'].includes(sound.status)) {
+    throw new InputError('This sound is being looked at, so it cannot be deleted yet.');
+  }
+  const files = (await ref.collection('private').doc('files').get()).data() ?? {};
+  await Promise.all([files.original, files.social, files.preview]
+    .filter((path) => typeof path === 'string')
+    .map((path) => bucket().file(path).delete({ ignoreNotFound: true })));
+  const batch = db().batch();
+  if (files.hash) batch.delete(db().doc(`soundPrints/${files.hash}`));
+  batch.delete(ref.collection('private').doc('files'));
+  batch.delete(ref.collection('private').doc('rights'));
+  batch.delete(ref);
+  await batch.commit();
+  return {};
+});

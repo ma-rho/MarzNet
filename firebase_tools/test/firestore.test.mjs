@@ -351,3 +351,34 @@ test('reports: nobody can read or write them from the app', async () => {
   await assertFails(getDocs(collection(ann, 'reports')));
   await assertFails(setDoc(doc(ben, 'limits/ben'), { reports: 0 }));
 });
+test('sounds: live ones are public, the rest and the rights are not', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'sounds/live'), { creatorId: 'ann', status: 'live', title: 'A' });
+    await setDoc(doc(db, 'sounds/gone'), { creatorId: 'ann', status: 'withdrawn', title: 'B' });
+    await setDoc(doc(db, 'sounds/live/private/rights'), { rightsHolder: 'Ann' });
+    await setDoc(doc(db, 'staff/eve'), {});
+  });
+  await assertSucceeds(getDoc(doc(guest, 'sounds/live')));
+  await assertFails(getDoc(doc(ben, 'sounds/gone')));
+  await assertSucceeds(getDoc(doc(ann, 'sounds/gone')));
+  await assertFails(getDoc(doc(ann, 'sounds/live/private/rights')));
+  await assertSucceeds(getDocs(query(collection(guest, 'sounds'), where('status', '==', 'live'))));
+  await assertSucceeds(getDocs(query(collection(ann, 'sounds'), where('creatorId', '==', 'ann'))));
+  await assertFails(getDocs(collection(ben, 'sounds')));
+  await assertFails(getDocs(query(collection(ben, 'sounds'), where('creatorId', '==', 'ann'))));
+  await assertFails(setDoc(doc(ann, 'sounds/mine'), { creatorId: 'ann', status: 'live' }));
+  await assertFails(updateDoc(doc(ann, 'sounds/live'), { allowReuse: true }));
+  await assertSucceeds(getDoc(doc(eve, 'staff/eve')));
+  await assertFails(getDoc(doc(ben, 'staff/eve')));
+  await assertFails(setDoc(doc(ben, 'staff/ben'), {}));
+});
+test('saved and recent sounds are private to their owner', async () => {
+  for (const [list, field] of [['savedSounds', 'addedAt'], ['recentSounds', 'playedAt']]) {
+    await assertSucceeds(setDoc(doc(ben, `users/ben/${list}/s1`), { [field]: serverTimestamp() }));
+    await assertFails(setDoc(doc(ben, `users/ben/${list}/s1`), { [field]: serverTimestamp(), title: 'x' }));
+    await assertFails(setDoc(doc(eve, `users/ben/${list}/s1`), { [field]: serverTimestamp() }));
+    await assertFails(getDocs(collection(eve, `users/ben/${list}`)));
+    await assertSucceeds(deleteDoc(doc(ben, `users/ben/${list}/s1`)));
+  }
+});
