@@ -4,16 +4,35 @@
 cd "$(dirname "$0")/.." || exit 1
 stop() { printf '\n%s\n' "$1"; read -r -p "Press Return to close."; exit 1; }
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-if ! command -v npm >/dev/null; then
-  if command -v brew >/dev/null; then
-    echo "Installing Node, which publishing needs..."
-    brew install node || stop "Node could not be installed. Send Claude a picture of this window."
-  else
-    open "https://nodejs.org/en/download"
-    stop "Install Node from the page that just opened, then open this file again."
-  fi
+# Finds Node wherever it was installed: by its own installer, Homebrew, or a
+# version manager, whose settings a double-clicked file does not get.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin"
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+find_node() {
+  command -v npm >/dev/null && return
+  local bin
+  while IFS= read -r bin; do
+    [ -x "$bin/npm" ] && export PATH="$bin:$PATH" && return
+  done < <(ls -d "$NVM_DIR"/versions/node/*/bin \
+    "$HOME"/.local/share/fnm/node-versions/*/installation/bin \
+    "$HOME/Library/Application Support"/fnm/node-versions/*/installation/bin 2>/dev/null | sort -rV)
+  return 1
+}
+if ! find_node && [ -s "$NVM_DIR/nvm.sh" ]; then
+  echo "Installing Node with nvm..."
+  . "$NVM_DIR/nvm.sh" --no-use
+  nvm install --lts
+  find_node
 fi
+if ! find_node && command -v brew >/dev/null; then
+  echo "Installing Node, which publishing needs..."
+  brew install node
+fi
+if ! find_node; then
+  open "https://nodejs.org/en/download"
+  stop "Node could not be found. On the page that just opened, use the macOS Installer (.pkg) button, then open this file again."
+fi
+echo "Using Node $(node --version)."
 
 firebase() { npx --yes firebase-tools@14 "$@"; }
 
