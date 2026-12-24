@@ -44,8 +44,17 @@ echo "Checking your Google sign-in. A browser may open: use the account that own
 firebase login || stop "You are not signed in yet. Open this file again to retry."
 
 echo "Publishing to marznet-test. The first time takes a few minutes."
-firebase deploy --project marznet-test --only functions,firestore:rules,firestore:indexes,storage ||
-  stop "Publishing did not finish. Send Claude a picture of this window."
+publish() {
+  firebase deploy --project marznet-test --only functions,firestore:rules,firestore:indexes,storage
+}
+# The first time, Google may still be setting things up when the server
+# arrives, and refuse part of it. Parts that did arrive are not sent again.
+if ! publish; then
+  printf '\nPart of the server was refused, which is common the first time.\n'
+  echo "Waiting two minutes, then trying once more. Leave this window open."
+  sleep 120
+  publish || stop "Publishing did not finish. Copy the text in this window and send it to Claude."
+fi
 
 printf '\nThe test server is published. New indexes can take a few minutes to be ready.\n'
 read -r -p "Press Return to close."

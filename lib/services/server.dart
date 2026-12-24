@@ -38,7 +38,10 @@ class Server {
         'invalid-argument' || 'failed-precondition' || 'resource-exhausted' || 'unauthenticated'
             when message != null && message.isNotEmpty =>
           message,
-        'not-found' when message != null && message.contains(' ') => message,
+        // Google's own words, for a part of the server that was not published.
+        'not-found' when message == null || message == message.toUpperCase() =>
+          'This part of MarzNet is not ready yet. Please try again later.',
+        'not-found' => message,
         'unavailable' || 'deadline-exceeded' =>
           'MarzNet could not be reached. Check your connection, then try again.',
         _ => 'That did not work. Please try again.',
