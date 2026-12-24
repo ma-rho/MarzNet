@@ -23,7 +23,7 @@ class ActivityPage extends StatefulWidget {
 
 class _ActivityPageState extends State<ActivityPage> {
   final _activity = ActivityService.instance;
-  Set<ActivityComment> _new = const {};
+  Set<Object> _new = const {};
 
   @override
   void initState() {
@@ -46,7 +46,10 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// Keeps the marks on screen after telling the account they were seen.
   void _seeNew() {
-    final fresh = _activity.comments.where(_activity.isNew).toSet();
+    final fresh = <Object>{
+      ..._activity.comments.where(_activity.isNew),
+      ..._activity.messages.where(_activity.isNewMessage),
+    };
     if (fresh.isEmpty || !mounted) return;
     setState(() => _new = fresh);
     ReadsService.instance.markActivitySeen();
@@ -70,7 +73,10 @@ class _ActivityPageState extends State<ActivityPage> {
                 : const Center(child: OrbitLoader(size: 48));
           }
           final empty =
-              _activity.comments.isEmpty && _activity.liked.isEmpty && _activity.followers.isEmpty;
+              _activity.comments.isEmpty &&
+                  _activity.liked.isEmpty &&
+                  _activity.followers.isEmpty &&
+                  _activity.messages.isEmpty;
           return RefreshIndicator(
             onRefresh: _refresh,
             child: empty
@@ -89,6 +95,9 @@ class _ActivityPageState extends State<ActivityPage> {
                 : ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
+                      if (_activity.messages.isNotEmpty) const _Heading('From MarzNet'),
+                      for (final message in _activity.messages)
+                        MessageRow(message: message, isNew: _new.contains(message)),
                       if (_activity.comments.isNotEmpty) const _Heading('Comments'),
                       for (final comment in _activity.comments)
                         _CommentRow(comment: comment, isNew: _new.contains(comment)),
@@ -120,6 +129,57 @@ class _Heading extends StatelessWidget {
           child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         ),
       );
+}
+
+/// Something about the person's account or orders.
+class MessageRow extends StatelessWidget {
+  const MessageRow({super.key, required this.message, this.isNew = false});
+
+  final AccountMessage message;
+  final bool isNew;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 12,
+            child: isNew
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Semantics(
+                      label: 'New',
+                      child: CircleAvatar(radius: 4, backgroundColor: scheme.secondary),
+                    ),
+                  )
+                : null,
+          ),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                style: const TextStyle(fontSize: 15, height: 1.4),
+                children: [
+                  TextSpan(
+                    text: message.title,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  TextSpan(
+                    text: '  ${shortAge(message.sentAt)}\n',
+                    style: TextStyle(color: scheme.onSurfaceVariant),
+                  ),
+                  TextSpan(text: message.body),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _CommentRow extends StatelessWidget {

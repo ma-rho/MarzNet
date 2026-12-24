@@ -382,3 +382,13 @@ test('saved and recent sounds are private to their owner', async () => {
     await assertSucceeds(deleteDoc(doc(ben, `users/ben/${list}/s1`)));
   }
 });
+
+test('messages from MarzNet: only their owner reads them, only the server writes', async () => {
+  await assertSucceeds(getDocs(collection(ann, 'users/ann/notifications')));
+  await assertFails(getDocs(collection(eve, 'users/ann/notifications')));
+  await assertFails(setDoc(doc(ann, 'users/ann/notifications/x'), { title: 'x' }));
+  for (const path of ['outbox/x', 'emailBlocks/x', 'settings/email', 'users/ann/devices/x', 'users/ann/private/security']) {
+    await assertFails(getDoc(doc(ann, path)));
+    await assertFails(setDoc(doc(ann, path), { uid: 'ann' }));
+  }
+});

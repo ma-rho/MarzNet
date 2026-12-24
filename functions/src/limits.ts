@@ -2,7 +2,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/https';
 
 /** Counts something towards today's limit, and refuses once it is reached. */
-export async function countToday(uid: string, what: 'reports' | 'sounds', most: number, problem: string) {
+export async function countToday(uid: string, what: 'reports' | 'sounds' | 'devices', most: number, problem: string) {
   const db = getFirestore();
   const today = new Date().toISOString().slice(0, 10);
   const limits = db.doc(`limits/${uid}`);

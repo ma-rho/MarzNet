@@ -78,6 +78,12 @@ service cloud.firestore {
           request.resource.data.get('chats', {}) is map;
       }
 
+      // What MarzNet told this person, written by the server. Known devices and
+      // private/security are not listed, so only the server sees those.
+      match /notifications/{messageId} {
+        allow read: if isUser(userId);
+      }
+
       // Private lists of post IDs. The post itself stays the only source of a
       // price, so nobody can save a cheaper one here.
       match /saved/{postId} {
@@ -346,8 +352,8 @@ service cloud.firestore {
       }
     }
 
-    // Everything else is denied, including reports and limits, which only the
-    // server uses, the prints of known recordings, the unused "conversations"
+    // Everything else is denied, including reports, limits, settings, the email
+    // outbox and emailBlocks, which only the server uses, the prints of known recordings, the unused "conversations"
     // collection and "ride_requests" (rides are not part of the product).
   }
 }

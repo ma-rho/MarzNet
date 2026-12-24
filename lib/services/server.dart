@@ -67,6 +67,10 @@ class Server {
   static Future<void> changeSound(String id, Map<String, dynamic> change) =>
       _call('changeSound', {...change, 'id': id});
 
+  /// Lets the server notice a device this account has not used before.
+  static Future<void> registerDevice(String deviceId, String platform) =>
+      _call('registerDevice', {'deviceId': deviceId, 'platform': platform});
+
   static Future<void> deleteSound(String id) => _call('deleteSound', {'id': id});
 
   static Future<void> report({
