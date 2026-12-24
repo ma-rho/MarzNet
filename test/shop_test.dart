@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/shop_bar.dart';
 
 Future<void> _pump(WidgetTester tester, Widget child, {double textScale = 1}) async {
@@ -96,5 +98,40 @@ void main() {
   testWidgets('an empty cart says how to fill it', (tester) async {
     await _pump(tester, CartView(lines: const [], onRemove: (_) {}));
     expect(find.text('Your cart is empty'), findsOneWidget);
+  });
+
+  const listing = FeedPost(
+    id: 'jacket',
+    data: {'type': 'product', 'productName': 'Green work jacket', 'price': 45, 'currency': 'GBP'},
+  );
+
+  testWidgets('a linked item shows its price, and nothing once it is gone', (tester) async {
+    for (final overVideo in [false, true]) {
+      await _pump(
+        tester,
+        LinkedItem(
+          key: ValueKey(overVideo),
+          itemId: 'jacket',
+          overVideo: overVideo,
+          load: (_) async => listing,
+        ),
+        textScale: 1.6,
+      );
+      await tester.pump();
+      expect(find.text('£45.00'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    await _pump(tester, LinkedItem(itemId: 'gone', load: (_) async => null));
+    await tester.pump();
+    expect(find.byType(ItemCard), findsNothing);
+  });
+
+  testWidgets('choosing an item explains when there are none', (tester) async {
+    await _pump(tester, ItemPicker(items: Future.value(const [])));
+    await tester.pump();
+    expect(find.textContaining('nothing for sale yet'), findsOneWidget);
+    await _pump(tester, ItemPicker(key: UniqueKey(), items: Future.value(const [listing])));
+    await tester.pump();
+    expect(find.text('Green work jacket'), findsOneWidget);
   });
 }

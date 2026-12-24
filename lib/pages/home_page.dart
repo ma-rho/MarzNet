@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart' show setEquals;
@@ -36,13 +35,7 @@ class _HomePageState extends State<HomePage> {
   bool _following = false;
   Set<String> _followedInFeed = const {};
 
-  // Only the last day, so this stays small however many posts there are.
-  final Stream<QuerySnapshot<Map<String, dynamic>>> _recent = FirebaseFirestore.instance
-      .collection('posts')
-      .where('timestamp', isGreaterThan: Timestamp.fromDate(DateTime.now().subtract(Story.lifetime)))
-      .orderBy('timestamp', descending: true)
-      .limit(200)
-      .snapshots();
+  late Stream<Map<String, Map<String, dynamic>>> _storyRecords = StoryService.watch();
 
   late final _forYouFeed = FeedController(
     () async {
@@ -99,7 +92,7 @@ class _HomePageState extends State<HomePage> {
     createStory(context, uid: me);
   }
 
-  void _openStories(List<List<Story>> groups, int start, ValueChanged<String> onSeen) {
+  void _openStories(List<List<Story>> groups, int start) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
@@ -107,9 +100,7 @@ class _HomePageState extends State<HomePage> {
           groups: groups,
           start: start,
           currentUserId: _me,
-          loadPerson: People.instance.load,
-          onSeen: onSeen,
-          onDelete: StoryService().delete,
+          source: StorySource.live(_me),
         ),
       ),
     );
@@ -130,6 +121,8 @@ class _HomePageState extends State<HomePage> {
       body: RefreshIndicator(
         onRefresh: () {
           HapticFeedback.lightImpact();
+          // Starts the last 24 hours again from now.
+          setState(() => _storyRecords = StoryService.watch());
           return _feed.refresh();
         },
         child: CustomScrollView(
@@ -153,20 +146,22 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _stories() => StreamBuilder(
-        stream: _recent,
-        builder: (context, snapshot) {
-          final now = DateTime.now();
-          return StoriesRow(
-            groups: Story.byAuthor([
-              for (final doc in snapshot.data?.docs ?? const [])
-                if (Story.fromPost(doc.id, doc.data(), now: now) case final story?) story,
-            ]),
+        stream: _storyRecords,
+        builder: (context, snapshot) => ListenableBuilder(
+          listenable: FollowService.instance,
+          builder: (context, _) => StoriesRow(
+            groups: Story.arrange(
+              snapshot.data ?? const {},
+              now: DateTime.now(),
+              following: FollowService.instance.ids,
+              me: _me,
+            ),
             currentUserId: _me,
             loadPerson: People.instance.load,
             onAdd: _addStory,
             onOpen: _openStories,
-          );
-        },
+          ),
+        ),
       );
 
   Widget _posts() {

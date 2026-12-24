@@ -9,6 +9,7 @@ import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
+import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/music_player.dart';
 import 'package:myapp/widgets/photo_carousel.dart';
 import 'package:myapp/widgets/post_actions.dart';
@@ -106,6 +107,14 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                   isOwn: isOwn,
                   onCart: tapCart,
                   onBuy: buy,
+                ),
+              ),
+            if (price == null && postText('productId').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: LinkedItem(
+                  key: ValueKey('item ${postText('productId')}'),
+                  itemId: postText('productId'),
                 ),
               ),
             _actions(comments),

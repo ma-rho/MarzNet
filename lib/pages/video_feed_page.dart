@@ -10,6 +10,7 @@ import 'package:myapp/services/post_media.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
+import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
 import 'package:myapp/widgets/user_avatar.dart';
@@ -269,6 +270,11 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (postText('productId').isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: LinkedItem(itemId: postText('productId'), overVideo: true),
+                ),
               Row(
                 children: [
                   Flexible(

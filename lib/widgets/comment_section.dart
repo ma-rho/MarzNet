@@ -1,6 +1,7 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:myapp/services/comment_service.dart';
 import 'package:myapp/services/people.dart';
+import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
@@ -31,95 +32,239 @@ class CommentSection extends StatefulWidget {
 }
 
 class _CommentSectionState extends State<CommentSection> {
+  late final _service = CommentService(widget.postId);
   // Kept here so typing or dragging does not load everything again.
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _comments = FirebaseFirestore.instance
-      .collection('posts')
-      .doc(widget.postId)
-      .collection('comments')
-      .orderBy('timestamp', descending: true)
-      .snapshots();
+  late final Stream<List<Comment>> _comments = _service.latest();
+  final _replyTo = ValueNotifier<ReplyTarget?>(null);
 
-  Future<void> _addComment(String text) async {
-    final postRef = FirebaseFirestore.instance.collection('posts').doc(widget.postId);
-    final commentRef = postRef.collection('comments').doc();
-
-    // The comment and the count must be written together: the security rules
-    // reject a count change that has no matching comment.
-    final batch = FirebaseFirestore.instance.batch();
-    batch.set(commentRef, {
-      'text': text,
-      'authorId': widget.currentUserId,
-      'timestamp': FieldValue.serverTimestamp(),
-    });
-    batch.update(postRef, {
-      'commentCount': FieldValue.increment(1),
-      'lastCommentId': commentRef.id,
-    });
-    await batch.commit();
+  @override
+  void dispose() {
+    _replyTo.dispose();
+    super.dispose();
   }
 
-  Widget _tile(Map<String, dynamic> comment) {
-    final authorId = comment['authorId'] as String? ?? '';
-    if (authorId.isEmpty) {
-      return CommentTile(username: 'User', text: comment['text'] as String? ?? '');
-    }
-    return FutureBuilder(
-      future: People.instance.load(authorId),
-      builder: (context, snapshot) => CommentTile(
-        username: snapshot.data?.name ?? '',
-        imageUrl: snapshot.data?.imageUrl,
-        text: comment['text'] as String? ?? '',
+  Future<void> _send(String text) =>
+      _service.add(text, uid: widget.currentUserId, parentId: _replyTo.value?.threadId);
+
+  Future<void> _delete(Comment comment) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this comment?'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
       ),
     );
+    if (sure != true) return;
+    try {
+      await _service.delete(comment.id);
+    } catch (e) {
+      debugPrint('Could not delete a comment: $e');
+      messenger.showSnackBar(
+        const SnackBar(content: Text('That could not be deleted. Please try again.')),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) => StreamBuilder(
         stream: _comments,
         builder: (context, snapshot) {
-          final comments = snapshot.data?.docs;
+          final threads = threadComments(snapshot.data ?? const []);
           return CommentsPanel(
-            loading: comments == null && !snapshot.hasError,
+            loading: !snapshot.hasData && !snapshot.hasError,
             failed: snapshot.hasError,
-            count: comments?.length ?? 0,
-            itemBuilder: (context, index) => KeyedSubtree(
-              key: ValueKey(comments![index].id),
-              child: _tile(comments[index].data()),
+            count: threads.length,
+            replyTo: _replyTo,
+            itemBuilder: (context, index) => CommentThreadView(
+              key: ValueKey(threads[index].id),
+              thread: threads[index],
+              currentUserId: widget.currentUserId,
+              loadPerson: People.instance.load,
+              onReply: (target) => _replyTo.value = target,
+              onDelete: _delete,
             ),
-            onSend: _addComment,
+            onSend: _send,
           );
         },
       );
 }
 
+/// The conversation a reply goes to, and who is being answered.
+class ReplyTarget {
+  const ReplyTarget({required this.threadId, required this.name, this.toReply = false});
+
+  final String threadId;
+  final String name;
+
+  /// Answering someone inside the conversation, so their name goes first.
+  final bool toReply;
+}
+
+/// A comment with its replies. Long conversations start folded.
+class CommentThreadView extends StatefulWidget {
+  const CommentThreadView({
+    super.key,
+    required this.thread,
+    required this.currentUserId,
+    required this.loadPerson,
+    required this.onReply,
+    required this.onDelete,
+  });
+
+  final CommentThread thread;
+  final String currentUserId;
+  final Future<Person> Function(String uid) loadPerson;
+  final ValueChanged<ReplyTarget> onReply;
+  final ValueChanged<Comment> onDelete;
+
+  @override
+  State<CommentThreadView> createState() => _CommentThreadViewState();
+}
+
+class _CommentThreadViewState extends State<CommentThreadView> {
+  static const _folded = 2;
+  bool _open = false;
+
+  Widget _tile(Comment comment, {bool reply = false}) => FutureBuilder(
+        key: ValueKey(comment.id),
+        future: comment.authorId.isEmpty ? null : widget.loadPerson(comment.authorId),
+        builder: (context, snapshot) {
+          final name = snapshot.data?.name ?? '';
+          return CommentTile(
+            username: name,
+            imageUrl: snapshot.data?.imageUrl,
+            text: comment.text,
+            age: shortAge(comment.postedAt),
+            indented: reply,
+            onReply: () => widget.onReply(
+              ReplyTarget(threadId: widget.thread.id, name: name, toReply: reply),
+            ),
+            onDelete:
+                comment.authorId == widget.currentUserId ? () => widget.onDelete(comment) : null,
+          );
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final (id: _, :comment, :replies) = widget.thread;
+    // The latest replies stay in view, so your own never lands out of sight.
+    final hidden = _open || replies.length <= _folded + 1 ? 0 : replies.length - _folded;
+    final quiet = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (comment != null)
+          _tile(comment)
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(64, 10, 16, 6),
+            child: Text(
+              'This comment is no longer here.',
+              style: TextStyle(fontSize: 15, color: quiet),
+            ),
+          ),
+        if (hidden > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 56),
+            child: TextButton(
+              style: TextButton.styleFrom(foregroundColor: quiet),
+              onPressed: () => setState(() => _open = true),
+              child: Text('View $hidden earlier replies'),
+            ),
+          ),
+        for (final reply in replies.skip(hidden)) _tile(reply, reply: true),
+      ],
+    );
+  }
+}
+
 class CommentTile extends StatelessWidget {
-  const CommentTile({super.key, required this.username, required this.text, this.imageUrl});
+  const CommentTile({
+    super.key,
+    required this.username,
+    required this.text,
+    this.imageUrl,
+    this.age,
+    this.indented = false,
+    this.onReply,
+    this.onDelete,
+  });
 
   final String username;
   final String text;
   final String? imageUrl;
+  final String? age;
+  final bool indented;
+  final VoidCallback? onReply;
+  final VoidCallback? onDelete;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            UserAvatar(name: username, imageUrl: imageUrl, radius: 18),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(username, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(text, style: const TextStyle(fontSize: 15, height: 1.35)),
-                ],
-              ),
+  Widget build(BuildContext context) {
+    final quiet = Theme.of(context).colorScheme.onSurfaceVariant;
+    Widget action(String label, VoidCallback onPressed) => TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: quiet,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: const Size(44, 36),
+            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          onPressed: onPressed,
+          child: Text(label),
+        );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(indented ? 64 : 16, indented ? 4 : 10, 16, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          UserAvatar(name: username, imageUrl: imageUrl, radius: indented ? 14 : 18),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        username,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (age != null)
+                      Text('  ·  $age', style: TextStyle(fontSize: 13, color: quiet)),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(text, style: const TextStyle(fontSize: 15, height: 1.35)),
+                if (onReply != null || onDelete != null)
+                  Transform.translate(
+                    // Lines the words up with the comment above them.
+                    offset: const Offset(-8, 0),
+                    child: Row(
+                      children: [
+                        if (onReply != null) action('Reply', onReply!),
+                        if (onDelete != null) action('Delete', onDelete!),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The comments panel's layout and movement, apart from where comments come
@@ -130,6 +275,7 @@ class CommentsPanel extends StatefulWidget {
     required this.count,
     required this.itemBuilder,
     required this.onSend,
+    this.replyTo,
     this.loading = false,
     this.failed = false,
   });
@@ -137,6 +283,9 @@ class CommentsPanel extends StatefulWidget {
   final int count;
   final IndexedWidgetBuilder itemBuilder;
   final Future<void> Function(String text) onSend;
+
+  /// Who the next comment answers, if anyone. Cleared once it is sent.
+  final ValueNotifier<ReplyTarget?>? replyTo;
   final bool loading;
   final bool failed;
 
@@ -158,10 +307,30 @@ class _CommentsPanelState extends State<CommentsPanel> {
   void initState() {
     super.initState();
     _focus.addListener(_makeRoomForTyping);
+    widget.replyTo?.addListener(_startReply);
+  }
+
+  void _startReply() {
+    final target = widget.replyTo!.value;
+    if (target == null) {
+      setState(() {});
+      return;
+    }
+    // Keep what was being typed, apart from another name at its start.
+    final words = _text.text.replaceFirst(RegExp(r'^@\S+ '), '');
+    final text = target.toReply && target.name.isNotEmpty ? '@${target.name} $words' : words;
+    setState(() {
+      _text.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    });
+    _focus.requestFocus();
   }
 
   @override
   void dispose() {
+    widget.replyTo?.removeListener(_startReply);
     _focus.dispose();
     _text.dispose();
     _panel.dispose();
@@ -190,6 +359,7 @@ class _CommentsPanelState extends State<CommentsPanel> {
       await widget.onSend(text);
       if (!mounted) return;
       _text.clear();
+      widget.replyTo?.value = null;
       _focus.unfocus();
     } catch (e) {
       debugPrint('Comment failed: $e');
@@ -233,6 +403,7 @@ class _CommentsPanelState extends State<CommentsPanel> {
               ),
             ),
             const Divider(),
+            if (widget.replyTo?.value case final target?) _replying(target, scheme),
             _composer(scheme),
           ],
         ),
@@ -279,6 +450,26 @@ class _CommentsPanelState extends State<CommentsPanel> {
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
                 ),
+        ),
+      );
+
+  Widget _replying(ReplyTarget target, ColorScheme scheme) => Padding(
+        padding: const EdgeInsets.only(left: 16, right: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                target.name.isEmpty ? 'Replying' : 'Replying to ${target.name}',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Stop replying',
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: _sending ? null : () => widget.replyTo!.value = null,
+            ),
+          ],
         ),
       );
 
