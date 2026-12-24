@@ -193,6 +193,8 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
           body: WhenWatched(
             onChanged: _setWatched,
             child: Stack(
+              // Full size while still loading, or it would not count as seen.
+              fit: StackFit.expand,
               children: [
                 if (posts.isEmpty)
                   Positioned.fill(child: _nothing())
@@ -209,19 +211,22 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
                     ),
                   ),
                 SafeArea(
-                  child: Row(
-                    children: [
-                      if (!_isTab)
-                        IconButton(
-                          tooltip: 'Close videos',
-                          color: Colors.white,
-                          icon: const Icon(Icons.close, shadows: _shadow),
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        ),
-                      const Spacer(),
-                      if (posts.isNotEmpty) const MuteButton(size: 22),
-                      const SizedBox(width: 8),
-                    ],
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: Row(
+                      children: [
+                        if (!_isTab)
+                          IconButton(
+                            tooltip: 'Close videos',
+                            color: Colors.white,
+                            icon: const Icon(Icons.close, shadows: _shadow),
+                            onPressed: () => Navigator.of(context).maybePop(),
+                          ),
+                        const Spacer(),
+                        if (posts.isNotEmpty) const MuteButton(size: 22),
+                        const SizedBox(width: 8),
+                      ],
+                    ),
                   ),
                 ),
               ],
