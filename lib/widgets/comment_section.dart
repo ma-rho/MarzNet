@@ -216,10 +216,10 @@ class CommentTile extends StatelessWidget {
             foregroundColor: quiet,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             minimumSize: const Size(44, 36),
-            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: onPressed,
-          child: Text(label),
+          child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         );
     return Padding(
       padding: EdgeInsets.fromLTRB(indented ? 64 : 16, indented ? 4 : 10, 16, 0),

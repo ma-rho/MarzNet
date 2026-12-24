@@ -274,6 +274,10 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
             ),
             SegmentedButton<StoryAudience>(
               showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                selectedBackgroundColor: scheme.primaryContainer,
+                selectedForegroundColor: scheme.onPrimaryContainer,
+              ),
               segments: [
                 for (final audience in StoryAudience.values)
                   ButtonSegment(value: audience, label: Text(audience.label)),
