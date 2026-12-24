@@ -8,6 +8,8 @@ import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_service.dart' show ShareProgress;
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/studio/photo_edit.dart';
+import 'package:myapp/studio/photo_studio_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 
@@ -69,8 +71,14 @@ Future<void> createStory(BuildContext context, {required String uid}) async {
       // Uploading shrinks it, once, so do not lose quality here as well.
       final photo = await picker.pickImage(source: from.source);
       if (photo == null) return;
-      picture = await photo.readAsBytes();
-      draft = PhotoStory((name: photo.name, bytes: picture));
+      var chosen = StudioPhoto(name: photo.name, original: await photo.readAsBytes());
+      if (chosen.canEdit && context.mounted) {
+        final edited = await openPhotoStudio(context, [chosen], purpose: PhotoPurpose.story);
+        if (edited == null) return;
+        chosen = edited.single;
+      }
+      picture = chosen.file.bytes;
+      draft = PhotoStory(chosen.file);
     }
     final stories = StoryService();
     final shared = await navigator.push<bool>(

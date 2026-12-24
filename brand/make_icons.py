@@ -8,12 +8,12 @@ Run it from the project folder after changing a shape here:
 It writes brand/svg, brand/png, the iPhone, Android and web app icons, and
 lib/widgets/marz_icon_paths.dart. It needs rsvg-convert (librsvg).
 """
-import math
 import pathlib
+import re
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OBSIDIAN, CORAL, CRATER, SHADE = '#0F0E0E', '#FC5343', '#470112', '#B62F29'
+OBSIDIAN, CORAL, CRATER = '#0F0E0E', '#FC5343', '#470112'
 WARM, INK = '#F9F3EA', '#141413'
 
 
@@ -151,6 +151,56 @@ ICONS = {
         ('ink', STROKE, BAG),
         ('mark', STROKE, 'M8.7 14.3 L11.1 16.6 L15.4 12.1'),
     ],
+    # MarzNet Studio.
+    'crop': [
+        ('ink', STROKE, 'M6.6 2.8 L6.6 17.4 L21.2 17.4 M2.8 6.6 L17.4 6.6 L17.4 21.2'),
+        ('mark', 0, circle(12, 12, 1.6)),
+    ],
+    'adjust': [
+        ('ink', STROKE, 'M6 3.6 L6 20.4 M12 3.6 L12 20.4 M18 3.6 L18 20.4'),
+        ('mark', 0, circle(6, 14.8, 2.6) + ' ' + circle(12, 8.2, 2.6) + ' ' + circle(18, 15.4, 2.6)),
+    ],
+    'filter': [
+        ('mark', 0, circle(12, 12.9, 1.7)),
+        ('ink', 2, circle(12, 8.7, 5.2)),
+        ('ink', 2, circle(8.4, 15.1, 5.2)),
+        ('ink', 2, circle(15.6, 15.1, 5.2)),
+    ],
+    'text': [
+        ('ink', STROKE, 'M4.6 7 L4.6 4.4 L19.4 4.4 L19.4 7 M12 4.4 L12 19.6'),
+        ('mark', STROKE, 'M8.8 19.8 L15.2 19.8'),
+    ],
+    'draw': [
+        ('ink', STROKE, 'M3.9 18.6 L5 14.2 L15.2 4 L18.8 7.6 L8.6 17.8 Z'),
+        ('mark', STROKE, 'M12.6 20.4 L20 20.4'),
+    ],
+    'sticker': [
+        ('ink', STROKE, circle(12, 12, 8.6)),
+        ('mark', 0, circle(9, 9.8, 1.35) + ' ' + circle(15, 9.8, 1.35)),
+        ('mark', 2, 'M8.2 14.2 A4.6 4.6 0 0 0 15.8 14.2'),
+    ],
+    'undo': [
+        ('ink', STROKE, 'M4.6 9 L14.4 9 A5.3 5.3 0 0 1 14.4 19.6 L9 19.6'),
+        ('mark', STROKE, 'M8.6 4.6 L4.2 9 L8.6 13.4'),
+    ],
+    'redo': [
+        ('ink', STROKE, 'M19.4 9 L9.6 9 A5.3 5.3 0 0 0 9.6 19.6 L15 19.6'),
+        ('mark', STROKE, 'M15.4 4.6 L19.8 9 L15.4 13.4'),
+    ],
+    'compare': [
+        ('mark', 0, 'M12 7.4 A4.6 4.6 0 0 1 12 16.6 Z'),
+        ('ink', STROKE, FRAME),
+        ('ink', STROKE, 'M12 3.4 L12 20.6'),
+    ],
+    'rotate': [
+        ('ink', STROKE, 'M19.7 12.4 A7.7 7.7 0 1 1 16.6 6.2'),
+        ('mark', STROKE, 'M17.2 2.6 L17 6.6 L13 6.6'),
+    ],
+    'flip': [
+        ('ink', STROKE, 'M9.2 5 L9.2 19 L3.6 19 Z'),
+        ('mark', 0, 'M14.8 5 L14.8 19 L20.4 19 Z'),
+        ('mark', STROKE, 'M14.8 5 L14.8 19 L20.4 19 Z'),
+    ],
     'close': [('ink', 2.6, 'M5.8 5.8 L18.2 18.2 M18.2 5.8 L5.8 18.2')],
     'sound': [
         ('ink', STROKE, SPEAKER),
@@ -173,20 +223,69 @@ def interface_svg(parts, ink=INK):
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">\n' + '\n'.join(lines) + '\n</svg>\n')
 
 
+# --- Wordmark, with the arrow-shaped Z ------------------------------------
+def outline(text):
+    """Writes out H and V as L, so the app only has to read M, L, C and Z."""
+    out, x, y = [], 0, 0
+    for step, numbers in re.findall(r'([MLHVCZ])([^MLHVCZ]*)', text):
+        n = [float(v) for v in numbers.split()]
+        if step == 'H':
+            step, n = 'L', [n[0], y]
+        elif step == 'V':
+            step, n = 'L', [x, n[0]]
+        if n:
+            x, y = n[-2:]
+        out.append(step + ' '.join(f'{v:g}' for v in n))
+    return ' '.join(out)
+
+
+WORDMARK_BOX = (0, 0, 1880, 346)
+LETTERS = outline(
+    # M
+    'M0 5 H100 L187 148 L274 5 H374 V346 H278 V172 L207 290 H168 L96 172 V346 H0 Z '
+    # a, and the hole in it
+    'M549 346 V332 C533 344 514 349 491 349 C436 349 398 316 398 263 C398 211 438 179 495 179 '
+    'C517 179 534 181 549 186 V172 C549 155 537 145 516 145 C495 145 479 154 469 167 L417 145 V117 '
+    'C439 92 476 78 522 78 C592 78 633 112 633 174 V346 Z '
+    'M549 238 V272 C540 280 527 284 513 284 C492 284 479 275 479 260 C479 245 493 235 514 235 '
+    'C527 235 539 236 549 238 Z '
+    # r
+    'M665 82 H750 V103 C765 88 785 79 809 79 C823 79 835 81 846 86 L834 163 C822 156 810 153 798 153 '
+    'C768 153 750 171 750 205 V346 H665 Z '
+    # N
+    'M1139 5 H1227 L1330 180 V5 H1420 V346 H1327 L1227 181 V346 H1139 Z '
+    # e, and the hole in it
+    'M1696 238 H1531 C1536 266 1554 281 1580 281 C1599 281 1614 273 1627 256 L1684 293 '
+    'C1661 329 1624 349 1576 349 C1500 349 1446 293 1446 214 C1446 135 1499 78 1573 78 '
+    'C1645 78 1697 131 1697 206 C1697 217 1697 228 1696 238 Z '
+    'M1531 186 H1616 C1611 160 1596 146 1574 146 C1552 146 1537 160 1531 186 Z '
+    # t
+    'M1736 30 L1825 21 V82 H1876 V155 H1825 V236 C1825 263 1838 276 1865 276 H1876 V346 H1835 '
+    'C1773 346 1736 310 1736 248 V155 H1708 V82 H1736 Z')
+ARROWS = outline(
+    'M872 82 H1022 C1016 74 1012 67 1011 59 C1010 51 1015 44 1022 41 L1111 100 C1120 106 1120 118 1113 124 '
+    'L927 278 H1091 V346 H887 C891 354 895 361 896 369 C897 376 891 384 883 386 L797 326 '
+    'C789 320 789 309 796 303 L981 148 H872 Z')
+
+
+def logo_svg(ink, stacked):
+    word = f'<path fill-rule="evenodd" fill="{ink}" d="{LETTERS}"/><path fill="{CORAL}" d="{ARROWS}"/>'
+    if not stacked:
+        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1880 390">{word}</svg>\n'
+    art = planet(CORAL, CRATER).replace('translate(512 512) scale(1)', 'translate(940 700) scale(1.75)')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1880 1900">{art}'
+            f'<g transform="translate(0 1500)">{word}</g></svg>\n')
+
+
 # --- App icon, on a 1024 x 1024 grid --------------------------------------
-# The craters spell a Z: three, two on the diagonal, three.
-DOTS = [(-150, -188), (0, -188), (150, -188), (52, -64), (-52, 64), (-150, 188), (0, 188), (150, 188)]
-SIDES = [(-300, -22, 48, 82, 20), (318, 48, 35, 51, 20), (146, -316, 50, 22, 12)]
+# The craters spell a Z: three, two on the diagonal, three. Each is (x, y, r).
+DOTS = [(-190, -200, 64), (0, -200, 64), (190, -200, 64), (62, -62, 56),
+        (-62, 62, 56), (-190, 200, 64), (0, 200, 64), (190, 200, 64)]
 
 
-def planet(body, dots, sides, scale=1.0):
-    shapes = []
-    if body:
-        shapes.append(f'<circle r="400" fill="{body}"/>')
-    if sides:
-        shapes += [f'<ellipse rx="{rx}" ry="{ry}" transform="translate({x} {y}) rotate({turn})" fill="{sides}"/>'
-                   for x, y, rx, ry, turn in SIDES]
-    shapes += [f'<circle cx="{x}" cy="{y}" r="55" fill="{dots}"/>' for x, y in DOTS]
+def planet(body, dots, scale=1.0):
+    shapes = [f'<circle r="400" fill="{body}"/>'] if body else []
+    shapes += [f'<circle cx="{x}" cy="{y}" r="{r}" fill="{dots}"/>' for x, y, r in DOTS]
     return f'<g transform="translate(512 512) scale({scale:g})">' + ''.join(shapes) + '</g>'
 
 
@@ -196,16 +295,16 @@ def tile(background, art, radius=0):
 
 
 APP = {
-    'dark': (OBSIDIAN, planet(CORAL, CRATER, SHADE)),
-    'light': (WARM, planet(CORAL, CRATER, SHADE)),
-    'minimal': (CORAL, planet(None, CRATER, None, 1.25)),
-    'monochrome': (WARM, planet('#000000', WARM, WARM)),
+    'dark': (OBSIDIAN, planet(CORAL, CRATER)),
+    'light': (WARM, planet(CORAL, CRATER)),
+    'minimal': (CORAL, planet(None, CRATER, 1.1)),
+    'monochrome': (WARM, planet('#000000', WARM)),
 }
 
 
-def png(svg, target, size, opaque=False):
+def png(svg, target, size, opaque=False, height=None):
     target.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(size), '-o', str(target)],
+    subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(height or size), '-o', str(target)],
                    input=svg.encode(), check=True)
     if opaque:  # The App Store refuses an icon with transparency.
         subprocess.run(['convert', str(target), '-alpha', 'off', '-strip', str(target)], check=True)
@@ -226,12 +325,6 @@ def android_vector(parts):
             + '\n'.join(parts) + '\n  </group>\n</vector>\n')
 
 
-def side_path(x, y, rx, ry, turn):
-    dx, dy = rx * math.cos(math.radians(turn)), rx * math.sin(math.radians(turn))
-    ax, ay, bx, by = (round(v, 1) for v in (x - dx, y - dy, x + dx, y + dy))
-    return f'M{ax:g} {ay:g} A{rx} {ry} {turn} 1 1 {bx:g} {by:g} A{rx} {ry} {turn} 1 1 {ax:g} {ay:g} Z'
-
-
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -248,6 +341,12 @@ def main():
         write(out / 'svg' / 'app-icon' / f'{name}.svg', tile(background, art))
         png(tile(background, art), out / 'png' / 'app-icon' / f'{name}-1024.png', 1024, opaque=True)
 
+    for name, ink in {'on-light': INK, 'on-dark': '#FFFFFF'}.items():
+        for shape, stacked in {'wordmark': False, 'logo': True}.items():
+            svg = logo_svg(ink, stacked)
+            write(out / 'svg' / 'logo' / f'{shape}-{name}.svg', svg)
+            png(svg, out / 'png' / 'logo' / f'{shape}-{name}.png', 1880, height=1900 if stacked else 390)
+
     background, art = APP['dark']
     dark = tile(background, art)
 
@@ -260,14 +359,13 @@ def main():
     rounded = tile(background, art, radius=230)
     for density, size in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
         png(rounded, res / f'mipmap-{density}' / 'ic_launcher.png', size)
-    dots = ' '.join(circle(x, y, 55) for x, y in DOTS)
-    sides = ' '.join(side_path(*side) for side in SIDES)
+    dots = ' '.join(circle(x, y, r) for x, y, r in DOTS)
     write(res / 'drawable' / 'ic_launcher_foreground.xml', android_vector([
-        android_path(circle(0, 0, 400), CORAL), android_path(sides, SHADE), android_path(dots, CRATER)]))
+        android_path(circle(0, 0, 400), CORAL), android_path(dots, CRATER)]))
     # Android tints this one, so the craters are holes.
     write(res / 'drawable' / 'ic_launcher_monochrome.xml', android_vector([
         '    <path android:fillColor="#000000" android:fillType="evenOdd"\n'
-        f'        android:pathData="{circle(0, 0, 400)} {sides} {dots}"/>']))
+        f'        android:pathData="{circle(0, 0, 400)} {dots}"/>']))
     write(res / 'values' / 'ic_launcher_background.xml',
           '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
           f'    <color name="ic_launcher_background">{OBSIDIAN}</color>\n</resources>\n')
@@ -280,7 +378,7 @@ def main():
           '</adaptive-icon>\n')
 
     web = ROOT / 'web'
-    inset = tile(OBSIDIAN, planet(CORAL, CRATER, SHADE, 0.9))
+    inset = tile(OBSIDIAN, planet(CORAL, CRATER, 0.9))
     for size in (192, 512):
         png(rounded, web / 'icons' / f'Icon-{size}.png', size)
         png(inset, web / 'icons' / f'Icon-maskable-{size}.png', size)
@@ -294,7 +392,14 @@ def main():
         for what, width, path in parts:
             lines += ['    _Part(', f'      _Role.{what},', f'      {width:g},', f"      '{path}',", '    ),']
         lines.append('  ],')
-    write(ROOT / 'lib/widgets/marz_icon_paths.dart', '\n'.join(lines + ['};', '']))
+    lines += ['};', '',
+              '/// The wordmark, 1880 wide and 390 high.',
+              f"const _letters =\n    '{LETTERS}';", '',
+              f"const _arrows =\n    '{ARROWS}';", '',
+              "/// The planet's craters, for a planet 800 across: x, y and radius.",
+              'const _craters = [',
+              *[f'  ({x:.1f}, {y:.1f}, {r:.1f}),' for x, y, r in DOTS], '];', '']
+    write(ROOT / 'lib/widgets/marz_icon_paths.dart', '\n'.join(lines))
 
 
 if __name__ == '__main__':

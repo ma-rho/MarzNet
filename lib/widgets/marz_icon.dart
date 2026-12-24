@@ -27,6 +27,17 @@ enum MarzIcons {
   people,
   bin,
   bagged,
+  crop,
+  adjust,
+  filter,
+  text,
+  draw,
+  sticker,
+  undo,
+  redo,
+  compare,
+  rotate,
+  flip,
   close,
   sound,
   muted,
@@ -77,6 +88,59 @@ class MarzIcon extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Draws the MarzNet planet [side] across, from the top left.
+void paintPlanet(Canvas canvas, double side) {
+  canvas
+    ..save()
+    ..translate(side / 2, side / 2)
+    ..scale(side / 800)
+    ..drawCircle(Offset.zero, 400, Paint()..color = AppColors.coral);
+  for (final (x, y, radius) in _craters) {
+    canvas.drawCircle(Offset(x, y), radius, Paint()..color = AppColors.crater);
+  }
+  canvas.restore();
+}
+
+/// The MarzNet wordmark, with its arrow-shaped Z in coral.
+class WordmarkPainter extends CustomPainter {
+  const WordmarkPainter({required this.ink});
+
+  /// Width over height.
+  static const shape = 1880 / 390;
+
+  /// The height of the capitals, as a share of the whole.
+  static const capitals = 341 / 390;
+
+  /// The colour of the letters.
+  final Color ink;
+
+  // The holes in the "a" and "e" are drawn as shapes inside them.
+  static final _word = _MarzIconPainter._read(_letters)..fillType = PathFillType.evenOdd;
+  static final _z = _MarzIconPainter._read(_arrows);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..scale(size.width / 1880, size.height / 390)
+      ..drawPath(_word, Paint()..color = ink)
+      ..drawPath(_z, Paint()..color = AppColors.coral);
+  }
+
+  @override
+  bool shouldRepaint(WordmarkPainter old) => old.ink != ink;
+}
+
+/// Draws [icon] on a white disc [side] across, from the top left.
+void paintIconSticker(Canvas canvas, MarzIcons icon, double side) {
+  canvas
+    ..drawCircle(Offset(side / 2, side / 2), side / 2, Paint()..color = Colors.white)
+    ..save()
+    ..translate(side * 0.19, side * 0.19);
+  _MarzIconPainter(icon: icon, ink: const Color(0xFF141413), accent: AppColors.coral, shadow: false)
+      .paint(canvas, Size.square(side * 0.62));
+  canvas.restore();
 }
 
 /// How a part of an icon is coloured.

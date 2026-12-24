@@ -79,6 +79,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/google/
+  # Colours photos in MarzNet Studio.
+  shaders:
+    - shaders/photo_look.frag
   fonts:
     # Titles and the wordmark only. Body text uses the phone's own font.
     - family: Bricolage Grotesque

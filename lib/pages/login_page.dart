@@ -201,8 +201,11 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   List<Widget> _signInForm() => [
-        const Align(alignment: Alignment.centerLeft, child: MainLogoWidget()),
-        const SizedBox(height: 56),
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: MainLogoWidget(size: 42, planet: true),
+        ),
+        const SizedBox(height: 40),
         const _Title('Welcome back'),
         ..._messages(),
         _emailField(),
