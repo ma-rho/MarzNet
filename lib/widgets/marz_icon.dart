@@ -95,33 +95,41 @@ void paintPlanet(Canvas canvas, double side) {
   canvas
     ..save()
     ..translate(side / 2, side / 2)
-    // The same grid as the app icon, without its background.
-    ..scale(side / 800);
-  void dot(double x, double y, double r, Color colour) =>
-      canvas.drawCircle(Offset(x, y), r, Paint()..color = colour);
-  dot(0, 0, 400, AppColors.coral);
-  for (final (x, y, rx, ry, turn) in const [
-    (-300.0, -22.0, 48.0, 82.0, 0.35),
-    (318.0, 48.0, 35.0, 51.0, 0.35),
-    (146.0, -316.0, 50.0, 22.0, 0.21),
-  ]) {
-    canvas
-      ..save()
-      ..translate(x, y)
-      ..rotate(turn)
-      ..drawOval(
-        Rect.fromCenter(center: Offset.zero, width: rx * 2, height: ry * 2),
-        Paint()..color = const Color(0xFFB62F29),
-      )
-      ..restore();
-  }
-  for (final (x, y) in const [
-    (-150.0, -188.0), (0.0, -188.0), (150.0, -188.0), (52.0, -64.0), //
-    (-52.0, 64.0), (-150.0, 188.0), (0.0, 188.0), (150.0, 188.0),
-  ]) {
-    dot(x, y, 55, AppColors.crater);
+    ..scale(side / 800)
+    ..drawCircle(Offset.zero, 400, Paint()..color = AppColors.coral);
+  for (final (x, y, radius) in _craters) {
+    canvas.drawCircle(Offset(x, y), radius, Paint()..color = AppColors.crater);
   }
   canvas.restore();
+}
+
+/// The MarzNet wordmark, with its arrow-shaped Z in coral.
+class WordmarkPainter extends CustomPainter {
+  const WordmarkPainter({required this.ink});
+
+  /// Width over height.
+  static const shape = 1880 / 390;
+
+  /// The height of the capitals, as a share of the whole.
+  static const capitals = 341 / 390;
+
+  /// The colour of the letters.
+  final Color ink;
+
+  // The holes in the "a" and "e" are drawn as shapes inside them.
+  static final _word = _MarzIconPainter._read(_letters)..fillType = PathFillType.evenOdd;
+  static final _z = _MarzIconPainter._read(_arrows);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..scale(size.width / 1880, size.height / 390)
+      ..drawPath(_word, Paint()..color = ink)
+      ..drawPath(_z, Paint()..color = AppColors.coral);
+  }
+
+  @override
+  bool shouldRepaint(WordmarkPainter old) => old.ink != ink;
 }
 
 /// Draws [icon] on a white disc [side] across, from the top left.
