@@ -31,6 +31,9 @@ void main() {
       ('Notifications', 'always on'),
       ('Help', 'Nothing here yet'),
     ]) {
+      await tester.scrollUntilVisible(find.text(entry), 80);
+      await tester.ensureVisible(find.text(entry));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(entry));
       await tester.pumpAndSettle();
       expect(find.textContaining(words), findsOneWidget, reason: entry);

@@ -50,7 +50,7 @@ export const sendEmail = onDocumentCreated({
     return;
   }
   const name = email.template as EmailName;
-  if (!(name in designs)) {
+  if (!Object.hasOwn(designs, name)) {
     await ref.update({ status: 'failed', problem: 'noTemplate' });
     return;
   }

@@ -104,7 +104,9 @@ test('another device, or a new password, is reported by email and in the app', a
   const [device] = (await db.collection(`users/${cat.uid}/devices`).get()).docs;
   await cat.open(device.id);
   const notes = await db.collection(`users/${cat.uid}/notifications`).get();
-  assert.ok(notes.docs.some((one) => one.data().title === 'Your sign-in details changed'));
+  const changed = notes.docs.find((one) => one.data().title === 'Your sign-in details changed');
+  assert.ok(changed);
+  await outbox(`${changed.id}-${cat.uid}`, 'sent');
 });
 
 test('nobody is written to without a checked address, or off the test list', async () => {
