@@ -41,7 +41,8 @@ firebase() { npx --yes firebase-tools@14 "$@"; }
 email_settings="functions/.env.marznet-test"
 if ! grep -q '^EMAIL_SENDER=.' "$email_settings" 2>/dev/null; then
   printf '\nEmail settings, asked once.\n'
-  is_email() { [[ "$1" =~ ^[^[:space:]@,=\"\']+@[^[:space:]@,=\"\']+\.[A-Za-z]{2,}$ ]]; }
+address='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+  is_email() { [[ "$1" =~ $address ]]; }
   ask() {
     local answer
     while true; do
