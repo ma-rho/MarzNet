@@ -94,9 +94,7 @@ class _SoundTrimPageState extends State<SoundTrimPage> {
     maxPlays: 1,
     isMusic: true,
     playWhenReady: false,
-  )
-    ..addListener(_follow)
-    ..active = true;
+  );
 
   List<int> _bars = const [];
 
@@ -113,6 +111,9 @@ class _SoundTrimPageState extends State<SoundTrimPage> {
   @override
   void initState() {
     super.initState();
+    _clip
+      ..active = true
+      ..addListener(_follow);
     _open();
   }
 
