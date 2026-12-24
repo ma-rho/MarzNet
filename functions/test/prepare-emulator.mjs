@@ -1,4 +1,4 @@
-// Points the emulated server at the stand-in for Brevo in email-server.test.mjs.
+// Points the emulated server at the stand-ins for Brevo and postcodes.io in the tests.
 import { writeFileSync } from 'node:fs';
 const here = (name) => new URL(`../${name}`, import.meta.url);
 writeFileSync(here('.env.demo-marznet'), [
@@ -6,6 +6,7 @@ writeFileSync(here('.env.demo-marznet'), [
   'EMAIL_SUPPORT=help@marznet.test',
   'EMAIL_TEST_LIST=cat@x.test, Dan@x.test,eli@x.test',
   'BREVO_URL=http://127.0.0.1:5055',
+  'POSTCODES_URL=http://127.0.0.1:5056',
   '',
 ].join('\n'));
 writeFileSync(here('.secret.local'), 'BREVO_API_KEY=not-a-real-key\n');

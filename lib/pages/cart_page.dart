@@ -6,6 +6,9 @@ import 'package:myapp/services/photos.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/shop/checkout_page.dart';
+import 'package:myapp/shop/fees.dart';
+import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/shop_bar.dart';
@@ -31,16 +34,26 @@ class CartButton extends StatelessWidget {
 
 /// One line in the cart. [price] is null once the item is no longer for sale.
 class CartLine {
-  const CartLine({required this.postId, required this.title, this.price, this.imageUrl});
+  const CartLine({
+    required this.postId,
+    required this.title,
+    this.price,
+    this.pence,
+    this.sellerId,
+    this.imageUrl,
+  });
 
   factory CartLine.fromPost(String postId, Map<String, dynamic>? post) {
     final name = post?['productName'];
+    final forSale = post != null && FeedPost(id: postId, data: post).isForSale;
     return CartLine(
       postId: postId,
       title: post == null
           ? 'This item was removed'
           : (name is String && name.isNotEmpty ? name : 'Item'),
-      price: post == null || !FeedPost(id: postId, data: post).isForSale ? null : Price.of(post),
+      price: forSale ? Price.of(post) : null,
+      pence: forSale ? Price.penceOf(post) : null,
+      sellerId: post?['authorId'] is String ? post!['authorId'] as String : null,
       imageUrl: post == null ? null : postImageUrl(post),
     );
   }
@@ -48,7 +61,27 @@ class CartLine {
   final String postId;
   final String title;
   final Price? price;
+
+  /// What the seller asks for, before the buyer fee.
+  final int? pence;
+  final String? sellerId;
   final String? imageUrl;
+
+  /// What a cart costs in pounds. The fixed part of the fee is charged once
+  /// for each seller, so items bought together cost less than one by one.
+  static ({int total, int saved}) sum(List<CartLine> lines) {
+    final bySeller = <String, int>{};
+    var apart = 0;
+    for (final line in lines) {
+      final pence = line.pence;
+      if (pence == null || line.price?.currency != 'GBP') continue;
+      final seller = line.sellerId ?? line.postId;
+      bySeller[seller] = (bySeller[seller] ?? 0) + pence;
+      apart += Fees.current.shown(pence);
+    }
+    final total = bySeller.values.fold(0, (sum, pence) => sum + Fees.current.shown(pence));
+    return (total: total, saved: apart - total);
+  }
 }
 
 class CartPage extends StatefulWidget {
@@ -102,6 +135,13 @@ class _CartPageState extends State<CartPage> {
         onOpen: (id) {
           if (_items[id] case final item?) openPost(context, item);
         },
+        onCheckout: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => CheckoutPage(
+              postIds: [for (final id in ids) if (_lines[id]?.price != null) id],
+            ),
+          ),
+        ),
       );
     }
     final id = ids[index];
@@ -129,6 +169,7 @@ class CartView extends StatelessWidget {
     required this.lines,
     required this.onRemove,
     this.onOpen,
+    this.onCheckout,
     this.loading = false,
   });
 
@@ -137,6 +178,7 @@ class CartView extends StatelessWidget {
 
   /// Opens an item, to look at it again.
   final ValueChanged<String>? onOpen;
+  final VoidCallback? onCheckout;
   final bool loading;
 
   @override
@@ -150,7 +192,7 @@ class CartView extends StatelessWidget {
             );
     }
     final scheme = Theme.of(context).colorScheme;
-    final totals = Price.totals([for (final line in lines) if (line.price != null) line.price!]);
+    final (:total, :saved) = CartLine.sum(lines);
     return Column(
       children: [
         Expanded(
@@ -185,22 +227,19 @@ class CartView extends StatelessWidget {
                         child: Text('Items total', style: TextStyle(fontSize: 16)),
                       ),
                       Text(
-                        totals.isEmpty ? '–' : totals.map((t) => t.label).join('\n'),
+                        total == 0 ? '\u2013' : pounds(total),
                         textAlign: TextAlign.end,
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  // Payments are not built yet, so this must not look ready.
-                  FilledButton(
-                    style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
-                    onPressed: null,
-                    child: const Text('Checkout'),
-                  ),
+                  PrimaryButton(label: 'Checkout', onPressed: total == 0 ? null : onCheckout),
                   const SizedBox(height: 8),
                   Text(
-                    'Payments are not open yet. Your cart is saved to your account.',
+                    saved > 0
+                        ? 'Buying together saves you ${pounds(saved)}. Delivery is added next.'
+                        : 'Delivery is added next.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                   ),

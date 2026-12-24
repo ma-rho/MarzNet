@@ -1,0 +1,210 @@
+import 'package:flutter/material.dart';
+import 'package:myapp/shop/address.dart';
+import 'package:myapp/widgets/form_controls.dart';
+import 'package:myapp/widgets/orbit.dart';
+
+/// Someone's addresses. With [choosing], tapping one returns its ID.
+class AddressesPage extends StatefulWidget {
+  const AddressesPage({super.key, this.choosing = false, this.book = const AddressBook()});
+
+  final bool choosing;
+  final AddressBook book;
+
+  @override
+  State<AddressesPage> createState() => _AddressesPageState();
+}
+
+class _AddressesPageState extends State<AddressesPage> {
+  late final _addresses = widget.book.watch();
+
+  Future<void> _edit([SavedAddress? saved]) async {
+    final id = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => AddressForm(saved: saved, book: widget.book)),
+    );
+    if (id != null && widget.choosing && mounted) Navigator.pop(context, id);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.choosing ? 'Deliver to' : 'Addresses')),
+        body: StreamBuilder(
+          stream: _addresses,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const EmptyState(
+                title: 'Your addresses could not be loaded',
+                message: 'Check your connection, then open this again.',
+              );
+            }
+            final addresses = snapshot.data;
+            if (addresses == null) return const Center(child: OrbitLoader(size: 48));
+            if (addresses.isEmpty) {
+              return EmptyState(
+                title: 'No addresses yet',
+                message: 'Add where you would like things sent. Only you can see it until you buy '
+                    'something.',
+                actionLabel: 'Add an address',
+                onAction: _edit,
+              );
+            }
+            return ListView(
+              children: [
+                for (final saved in addresses)
+                  ListTile(
+                    contentPadding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+                    leading: const Icon(Icons.place_outlined),
+                    title: Text(saved.address.name),
+                    subtitle: Text(saved.address.place),
+                    trailing: IconButton(
+                      tooltip: 'Edit ${saved.address.line1}',
+                      icon: const Icon(Icons.edit_outlined, size: 22),
+                      onPressed: () => _edit(saved),
+                    ),
+                    onTap: () => widget.choosing ? Navigator.pop(context, saved.id) : _edit(saved),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.add),
+                  title: const Text('Add another address'),
+                  onTap: _edit,
+                ),
+              ],
+            );
+          },
+        ),
+      );
+}
+
+/// Adds or changes an address. Returns its ID.
+class AddressForm extends StatefulWidget {
+  const AddressForm({super.key, this.saved, this.book = const AddressBook()});
+
+  final SavedAddress? saved;
+  final AddressBook book;
+
+  @override
+  State<AddressForm> createState() => _AddressFormState();
+}
+
+class _AddressFormState extends State<AddressForm> {
+  late final Address? _old = widget.saved?.address;
+  late final _name = TextEditingController(text: _old?.name);
+  late final _line1 = TextEditingController(text: _old?.line1);
+  late final _line2 = TextEditingController(text: _old?.line2);
+  late final _town = TextEditingController(text: _old?.town);
+  late final _postcode = TextEditingController(text: _old?.postcode);
+  late final _note = TextEditingController(text: _old?.note);
+
+  bool _tried = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final field in [_name, _line1, _line2, _town, _postcode, _note]) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _missing(TextEditingController field, String problem) =>
+      _tried && field.text.trim().isEmpty ? problem : null;
+
+  Future<void> _save() async {
+    FocusScope.of(context).unfocus();
+    final postcode = tidyPostcode(_postcode.text);
+    setState(() {
+      _tried = true;
+      _error = null;
+    });
+    if (postcode == null || [_name, _line1, _town].any((field) => field.text.trim().isEmpty)) return;
+    setState(() => _saving = true);
+    try {
+      final id = await widget.book.save(
+        Address(
+          name: _name.text.trim(),
+          line1: _line1.text.trim(),
+          line2: _line2.text.trim(),
+          town: _town.text.trim(),
+          postcode: postcode,
+          note: _note.text.trim(),
+        ),
+        id: widget.saved?.id,
+      );
+      if (mounted) Navigator.pop(context, id);
+    } catch (e) {
+      debugPrint('Could not save an address: $e');
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'That could not be saved. Check your connection, then try again.';
+      });
+    }
+  }
+
+  Future<void> _remove() async {
+    setState(() => _saving = true);
+    try {
+      await widget.book.remove(widget.saved!.id);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      debugPrint('Could not remove an address: $e');
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'That could not be removed. Please try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Text(widget.saved == null ? 'Add an address' : 'Edit address'),
+          actions: [
+            if (widget.saved != null)
+              TextButton(onPressed: _saving ? null : _remove, child: const Text('Remove')),
+          ],
+        ),
+        body: FormBody(
+          busy: _saving,
+          error: _error,
+          button: 'Save address',
+          onDone: _save,
+          children: [
+            WordsField(
+              label: 'Full name',
+              controller: _name,
+              limit: 80,
+              error: _missing(_name, 'Say who it is for.'),
+            ),
+            WordsField(
+              label: 'House number and street',
+              controller: _line1,
+              limit: 100,
+              error: _missing(_line1, 'Add the house number and street.'),
+            ),
+            WordsField(label: 'Flat or building, if any', controller: _line2, limit: 100),
+            WordsField(
+              label: 'Town or city',
+              controller: _town,
+              limit: 60,
+              error: _missing(_town, 'Add the town or city.'),
+            ),
+            WordsField(
+              label: 'Postcode',
+              controller: _postcode,
+              limit: 10,
+              error: _tried && tidyPostcode(_postcode.text) == null
+                  ? 'Enter a full UK postcode, like SE15 4QN.'
+                  : null,
+            ),
+            WordsField(
+              label: 'Help finding it, if needed',
+              controller: _note,
+              limit: 200,
+              lines: 2,
+            ),
+          ],
+        ),
+      );
+}

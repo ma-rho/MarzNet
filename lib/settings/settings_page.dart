@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/shop/address_page.dart';
+import 'package:myapp/shop/delivery_settings_page.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Orders, deliveries, notifications and help.
@@ -27,6 +29,18 @@ class SettingsPage extends StatelessWidget {
                 title: 'Live tracking',
                 message: 'Deliveries on their way to you will be here.',
               ),
+            ),
+            _Entry(
+              icon: Icon(Icons.place_outlined),
+              title: 'Addresses',
+              note: 'Where you want things sent',
+              page: AddressesPage(),
+            ),
+            _Entry(
+              icon: Icon(Icons.storefront_outlined),
+              title: 'Delivery options',
+              note: 'How you deliver what you sell',
+              page: DeliverySettingsPage(),
             ),
             _Entry(
               icon: Icon(Icons.notifications_none),

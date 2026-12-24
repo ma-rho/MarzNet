@@ -113,6 +113,23 @@ service cloud.firestore {
           request.resource.data.playedAt == request.time;
       }
 
+      // Where they want things sent. Nobody else can read these. The server
+      // shows a seller the address of an order, and only while it is open.
+      match /addresses/{addressId} {
+        function line(name, least, most) {
+          let value = request.resource.data[name];
+          return value is string && value.size() >= least && value.size() <= most;
+        }
+        allow read, delete: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(
+            ['name', 'line1', 'line2', 'town', 'postcode', 'note', 'usedAt']) &&
+          line('name', 1, 80) && line('line1', 1, 100) && line('line2', 0, 100) &&
+          line('town', 1, 60) && line('note', 0, 200) &&
+          request.resource.data.postcode.matches('^[A-Z]{1,2}[0-9][A-Z0-9]? [0-9][A-Z]{2}$') &&
+          request.resource.data.usedAt == request.time;
+      }
+
       // People this person does not want to hear from. Nobody else can see it.
       match /blocked/{personId} {
         allow read, delete: if isUser(userId);
@@ -250,6 +267,19 @@ service cloud.firestore {
     // Who owns a sound, and its files, are under private/ and stay closed.
     match /sounds/{soundId} {
       allow read: if resource.data.status == 'live' || isUser(resource.data.creatorId);
+    }
+    // --- Selling. Only the server writes these, after checking them. ---
+    match /sellers/{sellerId} {
+      allow get: if true;
+      // Where a seller delivers from is private. Buyers see the choices for
+      // their own address, worked out by the server.
+      match /deliveryMethods/{method} {
+        allow read: if isUser(sellerId);
+      }
+    }
+    // The buyer fee, which is part of every price shown.
+    match /settings/fees {
+      allow get: if true;
     }
     // MarzNet's own staff, added by hand in the Firebase console.
     match /staff/{userId} {

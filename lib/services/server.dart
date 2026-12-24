@@ -1,5 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
+import 'package:myapp/shop/delivery.dart';
 
 /// Something MarzNet's server would not do, in words to show the person.
 class ServerException implements Exception {
@@ -59,6 +60,14 @@ class Server {
 
   static Future<void> setListingStatus(String id, String status) =>
       _call('setListingStatus', {'id': id, 'status': status});
+
+  /// Turns a way of delivering on, changes it, or turns it off.
+  static Future<void> saveDeliveryMethod(Map<String, dynamic> change) =>
+      _call('saveDeliveryMethod', change);
+
+  /// What a basket costs, and how each seller can deliver it.
+  static Future<Quote> priceBasket(List<String> postIds, String? addressId) async =>
+      Quote.read(await _call('getDeliveryOptions', {'items': postIds, 'addressId': addressId}));
 
   /// Turns an uploaded recording into a sound. Long ones take a little while.
   static Future<void> createSound(Map<String, dynamic> sound) =>
