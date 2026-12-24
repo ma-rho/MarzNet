@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, increment,
+  Timestamp, addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, increment,
   query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
@@ -158,4 +158,125 @@ test('posts: video and several photos are allowed, within limits', async () => {
   await assertFails(add({ media: 'u' }));
   await assertFails(add({ type: 'film' }));
   await assertFails(addDoc(collection(eve, 'posts'), { ...post('ann'), type: 'video' }));
+});
+
+test('replies: to a real comment on the same post, one level deep', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'posts/p1/comments/top'), { text: 'hi', authorId: 'ann' });
+    await setDoc(doc(db, 'posts/p1/comments/reply'), { text: 'hi', authorId: 'ann', parentId: 'top' });
+  });
+  const reply = (extra) => {
+    const ref = doc(collection(ben, 'posts/p1/comments'));
+    const batch = writeBatch(ben);
+    batch.set(ref, { text: 'yes', authorId: 'ben', timestamp: serverTimestamp(), ...extra });
+    batch.update(doc(ben, 'posts/p1'), { commentCount: increment(1), lastCommentId: ref.id });
+    return batch.commit();
+  };
+  await assertSucceeds(reply({ parentId: 'top' }));
+  await assertFails(reply({ parentId: 'missing' }));
+  await assertFails(reply({ parentId: 'reply' }));
+  await assertFails(reply({ parentId: 5 }));
+  await assertFails(reply({ replyTo: 'top' }));
+});
+
+test('comments: you can take back your own, and no one else\'s', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'posts/p1/comments/c1'), { text: 'hi', authorId: 'ben' });
+    await updateDoc(doc(db, 'posts/p1'), { commentCount: 1 });
+  });
+  const remove = (db) => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'posts/p1/comments/c1'));
+    batch.update(doc(db, 'posts/p1'), { commentCount: increment(-1), lastCommentId: 'c1' });
+    return batch.commit();
+  };
+  await assertFails(remove(eve));
+  await assertSucceeds(remove(ben));
+});
+
+test('linked items: only a listing of your own', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'posts/jacket'), { type: 'product', authorId: 'ann', price: 45 });
+    await setDoc(doc(db, 'posts/hat'), { type: 'product', authorId: 'eve', price: 5 });
+  });
+  const add = (extra) => addDoc(collection(ann, 'posts'), { ...post('ann'), ...extra });
+  await assertSucceeds(add({ productId: 'jacket' }));
+  await assertSucceeds(add({ type: 'video', productId: 'jacket' }));
+  await assertFails(add({ productId: 'hat' }));
+  await assertFails(add({ productId: 'p1' }));
+  await assertFails(add({ productId: 'missing' }));
+  await assertFails(add({ type: 'product', productId: 'jacket' }));
+});
+
+const story = (audience) => ({
+  audience, caption: 'c', postedAt: serverTimestamp(), media: [{ kind: 'photo', url: 'u' }],
+});
+const ago = (hours) => Timestamp.fromMillis(Date.now() - hours * 3600 * 1000);
+
+test('stories: shared as yourself, and never changed afterwards', async () => {
+  const item = 'stories/ann/items/s1';
+  const share = (db) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, item), story('followers'));
+    batch.set(doc(db, 'stories/ann'), {
+      latestAt: serverTimestamp(), items: { s1: { at: serverTimestamp(), audience: 'followers' } },
+    }, { merge: true });
+    return batch.commit();
+  };
+  await assertFails(share(eve));
+  await assertFails(share(guest));
+  await assertSucceeds(share(ann));
+  await assertFails(updateDoc(doc(ann, item), { audience: 'everyone' }));
+  await assertFails(deleteDoc(doc(eve, item)));
+  const add = (extra) => addDoc(collection(ann, 'stories/ann/items'), { ...story('everyone'), ...extra });
+  await assertSucceeds(add({}));
+  await assertFails(add({ audience: 'nobody' }));
+  await assertFails(add({ postedAt: Timestamp.fromMillis(Date.now() + 86400000) }));
+  await assertFails(add({ media: [] }));
+  await assertFails(add({ likes: [] }));
+  await assertFails(updateDoc(doc(ann, 'stories/ann'), { latestAt: Timestamp.fromMillis(Date.now() + 86400000) }));
+  await assertFails(updateDoc(doc(eve, 'stories/ann'), { latestAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(ann, 'stories/ann'), { latestAt: ago(2), items: {} }));
+  await assertSucceeds(deleteDoc(doc(ann, item)));
+});
+
+test('stories: seen by the right people, for 24 hours', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'users/ann/followers/ben'), {});
+    await setDoc(doc(db, 'stories/ann'), { latestAt: ago(1), items: {} });
+    await setDoc(doc(db, 'stories/ann/items/open'), { ...story('everyone'), postedAt: ago(1) });
+    await setDoc(doc(db, 'stories/ann/items/closed'), { ...story('followers'), postedAt: ago(23) });
+    await setDoc(doc(db, 'stories/ann/items/old'), { ...story('everyone'), postedAt: ago(25) });
+  });
+  const see = (db, id) => getDoc(doc(db, `stories/ann/items/${id}`));
+  for (const db of [ann, ben, eve, guest]) await assertSucceeds(see(db, 'open'));
+  await assertSucceeds(see(ann, 'closed'));
+  await assertSucceeds(see(ben, 'closed'));
+  await assertFails(see(eve, 'closed'));
+  await assertFails(see(guest, 'closed'));
+  await assertSucceeds(see(ann, 'old'));
+  await assertFails(see(ben, 'old'));
+  await assertFails(getDocs(collection(ben, 'stories/ann/items')));
+  await assertSucceeds(getDocs(collection(ann, 'stories/ann/items')));
+  await assertSucceeds(getDocs(query(collection(guest, 'stories'), where('latestAt', '>', ago(24)))));
+
+  const view = (db, viewer, id, extra = {}) =>
+    setDoc(doc(db, `stories/ann/items/${id}/views/${viewer}`), { seenAt: serverTimestamp(), ...extra });
+  await assertSucceeds(view(ben, 'ben', 'closed'));
+  await assertSucceeds(view(ben, 'ben', 'closed'));
+  await assertSucceeds(view(eve, 'eve', 'open'));
+  await assertFails(view(eve, 'eve', 'closed'));
+  await assertFails(view(ben, 'ben', 'old'));
+  await assertFails(view(eve, 'ben', 'open'));
+  await assertFails(view(ann, 'ann', 'open'));
+  await assertFails(view(guest, 'x', 'open'));
+  await assertFails(view(ben, 'ben', 'open', { note: 'hi' }));
+  await assertSucceeds(getDocs(collection(ann, 'stories/ann/items/closed/views')));
+  await assertFails(getDocs(collection(ben, 'stories/ann/items/closed/views')));
+  await assertFails(getDoc(doc(eve, 'stories/ann/items/closed/views/ben')));
+  await assertSucceeds(deleteDoc(doc(ann, 'stories/ann/items/closed/views/ben')));
 });

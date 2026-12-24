@@ -13,18 +13,21 @@ typedef ChosenFile = ({String name, Uint8List bytes});
 
 /// What someone wants to share.
 sealed class PostDraft {
-  const PostDraft();
+  const PostDraft({this.itemId});
+
+  /// One of the author's own listings that this post points to.
+  final String? itemId;
 }
 
 class PhotoDraft extends PostDraft {
-  const PhotoDraft({required this.photos, required this.caption});
+  const PhotoDraft({required this.photos, required this.caption, super.itemId});
 
   final List<ChosenFile> photos;
   final String caption;
 }
 
 class VideoDraft extends PostDraft {
-  const VideoDraft({required this.video, required this.caption});
+  const VideoDraft({required this.video, required this.caption, super.itemId});
 
   final XFile video;
   final String caption;
@@ -36,6 +39,7 @@ class MusicDraft extends PostDraft {
     required this.title,
     required this.artist,
     required this.caption,
+    super.itemId,
   });
 
   final ChosenFile file;
@@ -128,6 +132,7 @@ class PostService {
       onProgress('Sharing', null);
       await FirebaseFirestore.instance.collection('posts').add({
         ...fields,
+        if (draft.itemId != null) 'productId': draft.itemId,
         'authorId': uid,
         'timestamp': FieldValue.serverTimestamp(),
         'likes': <String>[],

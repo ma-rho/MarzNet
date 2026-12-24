@@ -10,6 +10,8 @@ import 'package:myapp/services/post_media.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
+import 'package:myapp/widgets/linked_item.dart';
+import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
 import 'package:myapp/widgets/user_avatar.dart';
@@ -207,6 +209,18 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
   @override
   Map<String, dynamic> get givenPost => widget.post.data;
 
+  bool _zooming = false;
+
+  /// The words and buttons make way while someone looks closer.
+  Widget _unlessZooming(Widget child) => IgnorePointer(
+        ignoring: _zooming,
+        child: AnimatedOpacity(
+          opacity: _zooming ? 0 : 1,
+          duration: const Duration(milliseconds: 120),
+          child: child,
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final caption = postText('caption');
@@ -224,34 +238,41 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             behavior: HitTestBehavior.opaque,
             onTap: widget.clip.toggle,
             onDoubleTap: doubleTapLike,
-            child: ClipView(clip: widget.clip, media: widget.media, fit: fit),
+            child: PinchZoom(
+              onZooming: (zooming) => setState(() => _zooming = zooming),
+              child: ClipView(clip: widget.clip, media: widget.media, fit: fit),
+            ),
           ),
         ),
         if (hearts > 0) Center(child: LikeBurst(key: ValueKey(hearts))),
         // Darkens the bottom, so white words can be read over any video.
-        const IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.center,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x00000000), Color(0xB3000000)],
+        _unlessZooming(
+          const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.center,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0xB3000000)],
+                ),
               ),
             ),
           ),
         ),
-        SafeArea(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 4, 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(child: _words(caption)),
-                  const SizedBox(width: 8),
-                  _actions(comments),
-                ],
+        _unlessZooming(
+          SafeArea(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 4, 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: _words(caption)),
+                    const SizedBox(width: 8),
+                    _actions(comments),
+                  ],
+                ),
               ),
             ),
           ),
@@ -269,6 +290,11 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (postText('productId').isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: LinkedItem(itemId: postText('productId'), overVideo: true),
+                ),
               Row(
                 children: [
                   Flexible(

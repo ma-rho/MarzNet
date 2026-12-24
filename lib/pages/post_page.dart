@@ -7,10 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:myapp/pages/create_story_page.dart';
+import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_service.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/widgets/form_controls.dart';
+import 'package:myapp/widgets/linked_item.dart';
 
 enum PostKind {
   photos('Photos', Icons.photo_library_outlined),
@@ -51,6 +53,7 @@ class _PostPageState extends State<PostPage> {
   XFile? _video;
   VideoDetails? _videoDetails;
   ChosenFile? _music;
+  FeedPost? _item;
   String _currency = 'GBP';
   String? _nameError;
   String? _priceError;
@@ -164,13 +167,13 @@ class _PostPageState extends State<PostPage> {
         if (_photos.isEmpty) {
           error = 'Choose at least one photo.';
         } else {
-          draft = PhotoDraft(photos: _photos, caption: caption);
+          draft = PhotoDraft(photos: _photos, caption: caption, itemId: _item?.id);
         }
       case PostKind.video:
         if (_video == null) {
           error = 'Choose a video.';
         } else {
-          draft = VideoDraft(video: _video!, caption: caption);
+          draft = VideoDraft(video: _video!, caption: caption, itemId: _item?.id);
         }
       case PostKind.music:
         if (_music == null) {
@@ -183,6 +186,7 @@ class _PostPageState extends State<PostPage> {
             title: _title.text.trim(),
             artist: _artist.text.trim(),
             caption: caption,
+            itemId: _item?.id,
           );
         }
       case PostKind.product:
@@ -254,6 +258,7 @@ class _PostPageState extends State<PostPage> {
     _video = null;
     _videoDetails = null;
     _music = null;
+    _item = null;
   }
 
   @override
@@ -418,7 +423,33 @@ class _PostPageState extends State<PostPage> {
   List<Widget> _captionField() => [
         const SizedBox(height: 16),
         _Words(label: 'Caption', controller: _caption, limit: 2200, lines: 3),
+        const SizedBox(height: 14),
+        if (_item case final item?)
+          ItemCard(
+            item: item,
+            onTap: _linkItem,
+            trailing: IconButton(
+              tooltip: 'Remove the linked item',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(() => _item = null),
+            ),
+          )
+        else
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _linkItem,
+              icon: const Icon(Icons.sell_outlined, size: 20),
+              label: const Text('Link an item you sell'),
+            ),
+          ),
       ];
+
+  Future<void> _linkItem() async {
+    FocusScope.of(context).unfocus();
+    final item = await chooseItem(context);
+    if (item != null && mounted) setState(() => _item = item);
+  }
 
   List<Widget> _musicFields() => [
         const SizedBox(height: 16),

@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:myapp/pages/post_detail_page.dart';
+import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/post_list.dart';
@@ -60,6 +62,7 @@ class _CartPageState extends State<CartPage> {
   // One listener per item, so prices stay current while the page is open.
   final Map<String, Stream<DocumentSnapshot<Map<String, dynamic>>>> _posts = {};
   final Map<String, CartLine> _lines = {};
+  final Map<String, FeedPost> _items = {};
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> _post(String id) => _posts.putIfAbsent(
         id,
@@ -96,6 +99,9 @@ class _CartPageState extends State<CartPage> {
         lines: [for (final id in ids) if (_lines[id] != null) _lines[id]!],
         loading: ids.any((id) => _lines[id] == null),
         onRemove: _remove,
+        onOpen: (id) {
+          if (_items[id] case final item?) openPost(context, item);
+        },
       );
     }
     final id = ids[index];
@@ -106,6 +112,7 @@ class _CartPageState extends State<CartPage> {
         final post = snapshot.data;
         if (post != null) {
           _lines[id] = CartLine.fromPost(id, post.data());
+          post.exists ? _items[id] = FeedPost.of(post) : _items.remove(id);
         } else if (snapshot.hasError) {
           _lines[id] = CartLine(postId: id, title: 'Could not load this item');
         }
@@ -121,11 +128,15 @@ class CartView extends StatelessWidget {
     super.key,
     required this.lines,
     required this.onRemove,
+    this.onOpen,
     this.loading = false,
   });
 
   final List<CartLine> lines;
   final ValueChanged<String> onRemove;
+
+  /// Opens an item, to look at it again.
+  final ValueChanged<String>? onOpen;
   final bool loading;
 
   @override
@@ -150,6 +161,9 @@ class CartView extends StatelessWidget {
               key: ValueKey(lines[index].postId),
               line: lines[index],
               onRemove: () => onRemove(lines[index].postId),
+              onOpen: onOpen == null || lines[index].price == null
+                  ? null
+                  : () => onOpen!(lines[index].postId),
             ),
           ),
         ),
@@ -201,10 +215,11 @@ class CartView extends StatelessWidget {
 }
 
 class _CartRow extends StatelessWidget {
-  const _CartRow({super.key, required this.line, required this.onRemove});
+  const _CartRow({super.key, required this.line, required this.onRemove, this.onOpen});
 
   final CartLine line;
   final VoidCallback onRemove;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -213,51 +228,54 @@ class _CartRow extends StatelessWidget {
       color: scheme.surfaceContainer,
       child: Icon(CupertinoIcons.bag, color: scheme.onSurfaceVariant),
     );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.control),
-            child: SizedBox.square(
-              dimension: 72,
-              child: line.imageUrl == null
-                  ? placeholder
-                  : Image(
-                      image: networkPhoto(line.imageUrl!, width: 216),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => placeholder,
-                    ),
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              child: SizedBox.square(
+                dimension: 72,
+                child: line.imageUrl == null
+                    ? placeholder
+                    : Image(
+                        image: networkPhoto(line.imageUrl!, width: 216),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => placeholder,
+                      ),
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  line.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  line.price?.label ?? 'No longer for sale',
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: line.price == null ? scheme.onSurfaceVariant : scheme.onSurface,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    line.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    line.price?.label ?? 'No longer for sale',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: line.price == null ? scheme.onSurfaceVariant : scheme.onSurface,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: 'Remove ${line.title}',
-            onPressed: onRemove,
-            icon: Icon(CupertinoIcons.trash, size: 21, color: scheme.onSurfaceVariant),
-          ),
-        ],
+            IconButton(
+              tooltip: 'Remove ${line.title}',
+              onPressed: onRemove,
+              icon: Icon(CupertinoIcons.trash, size: 21, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
       ),
     );
   }

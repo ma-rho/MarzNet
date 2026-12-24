@@ -23,9 +23,8 @@ class StoriesRow extends StatefulWidget {
   final Future<Person> Function(String uid) loadPerson;
   final VoidCallback onAdd;
 
-  /// Called with the people to show and the one to start from. [onSeen] marks
-  /// a story as seen.
-  final void Function(List<List<Story>> groups, int start, ValueChanged<String> onSeen) onOpen;
+  /// Called with the people to show and the one to start from.
+  final void Function(List<List<Story>> groups, int start) onOpen;
 
   @override
   State<StoriesRow> createState() => _StoriesRowState();
@@ -33,24 +32,19 @@ class StoriesRow extends StatefulWidget {
 
 class _StoriesRowState extends State<StoriesRow> {
   final Map<String, Future<Person>> _people = {};
-  final Set<String> _seen = {};
 
   Future<Person> _person(String uid) =>
       _people.putIfAbsent(uid, () => widget.loadPerson(uid));
 
-  void _markSeen(String storyId) {
-    if (_seen.contains(storyId)) return;
-    // The viewer reports this while it is being built.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _seen.add(storyId));
-    });
-  }
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder(valueListenable: Story.seen, builder: (_, seen, __) => _row(seen));
+
+  Widget _row(Set<String> seenStories) {
     final uid = widget.currentUserId;
     final own = [for (final g in widget.groups) if (g.first.authorId == uid) g];
     final others = [for (final g in widget.groups) if (g.first.authorId != uid) g];
+    bool allSeen(List<Story> group) => group.every((s) => seenStories.contains(s.id));
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
@@ -60,9 +54,9 @@ class _StoriesRowState extends State<StoriesRow> {
           _YourStory(
             person: uid == null ? null : _person(uid),
             hasStory: own.isNotEmpty,
-            seen: own.isNotEmpty && own.first.every((s) => _seen.contains(s.id)),
+            seen: own.isNotEmpty && allSeen(own.first),
             onAdd: widget.onAdd,
-            onView: () => widget.onOpen(own, 0, _markSeen),
+            onView: () => widget.onOpen(own, 0),
           ),
           for (final (index, group) in others.indexed)
             FutureBuilder(
@@ -70,12 +64,11 @@ class _StoriesRowState extends State<StoriesRow> {
               future: _person(group.first.authorId),
               builder: (context, snapshot) {
                 final name = snapshot.data?.name ?? '';
-                final seen = group.every((s) => _seen.contains(s.id));
                 return _StoryCircle(
                   label: name,
                   semanticLabel: 'Story by ${name.isEmpty ? 'a MarzNet user' : name}',
-                  seen: seen,
-                  onTap: () => widget.onOpen(others, index, _markSeen),
+                  seen: allSeen(group),
+                  onTap: () => widget.onOpen(others, index),
                   child: UserAvatar(name: name, imageUrl: snapshot.data?.imageUrl, radius: 29),
                 );
               },

@@ -150,6 +150,23 @@ service cloud.firestore {
             get(commentPath(id)).data.authorId == request.auth.uid &&
             !existsAfter(commentPath(id))));
       }
+      // Replies answer a comment on the same post, one level deep.
+      function validParent() {
+        return !('parentId' in request.resource.data) ||
+          (request.resource.data.parentId is string &&
+           exists(commentPath(request.resource.data.parentId)) &&
+           !('parentId' in get(commentPath(request.resource.data.parentId)).data));
+      }
+      // A post may point to something its author sells. It holds the ID only,
+      // so the price always comes from the listing.
+      function validItem() {
+        let listing = /databases/$(database)/documents/posts/$(request.resource.data.productId);
+        return !('productId' in request.resource.data) ||
+          (request.resource.data.productId is string &&
+           request.resource.data.type in ['main_post', 'music', 'video'] &&
+           get(listing).data.type == 'product' &&
+           get(listing).data.authorId == request.auth.uid);
+      }
       function movesCount(commentId, step) {
         let post = /databases/$(database)/documents/posts/$(postId);
         return getAfter(post).data.lastCommentId == commentId &&
@@ -171,24 +188,75 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly([
           'type', 'authorId', 'timestamp', 'likes', 'commentCount', 'caption',
           'media', 'mediaUrl', 'musicUrl', 'title', 'artist',
-          'productImageUrl', 'productName', 'description', 'price', 'currency'
-        ]);
+          'productImageUrl', 'productName', 'description', 'price', 'currency',
+          'productId'
+        ]) &&
+        validItem();
       allow update: if signedIn() && (togglesOwnLike() || countsOwnComment());
       allow delete: if signedIn() && request.auth.uid == resource.data.authorId;
 
       match /comments/{commentId} {
         allow read: if true;
         allow create: if signedIn() &&
-          request.resource.data.keys().hasOnly(['text', 'authorId', 'timestamp']) &&
+          request.resource.data.keys().hasOnly(['text', 'authorId', 'timestamp', 'parentId']) &&
           request.resource.data.authorId == request.auth.uid &&
           request.resource.data.timestamp == request.time &&
           shortText(request.resource.data.text, 2000) &&
           request.resource.data.text.size() > 0 &&
+          validParent() &&
           movesCount(commentId, 1);
         allow update: if false;
         allow delete: if signedIn() &&
           request.auth.uid == resource.data.authorId &&
           movesCount(commentId, -1);
+      }
+    }
+
+    // --- Stories ---
+    // stories/{person} says which stories someone has up, so Home needs one
+    // read per person. The stories themselves are only given out one at a time,
+    // to people they are for, for 24 hours.
+    match /stories/{authorId} {
+      function follows(viewer) {
+        return exists(/databases/$(database)/documents/users/$(authorId)/followers/$(viewer));
+      }
+      function canWatch(story) {
+        return isUser(authorId) ||
+          (story.postedAt + duration.value(24, 'h') > request.time &&
+           (story.audience == 'everyone' ||
+            (story.audience == 'followers' && signedIn() && follows(request.auth.uid))));
+      }
+
+      allow read: if true;
+      allow create, update: if isUser(authorId) &&
+        request.resource.data.keys().hasOnly(['latestAt', 'items']) &&
+        request.resource.data.latestAt is timestamp &&
+        request.resource.data.latestAt <= request.time &&
+        request.resource.data.items is map &&
+        request.resource.data.items.size() <= 100;
+      allow delete: if isUser(authorId);
+
+      match /items/{storyId} {
+        allow get: if canWatch(resource.data);
+        allow list: if isUser(authorId);
+        allow create: if isUser(authorId) &&
+          request.resource.data.keys().hasOnly(['audience', 'media', 'caption', 'postedAt']) &&
+          request.resource.data.audience in ['everyone', 'followers'] &&
+          request.resource.data.media is list &&
+          request.resource.data.media.size() == 1 &&
+          shortText(request.resource.data.get('caption', ''), 500) &&
+          request.resource.data.postedAt == request.time;
+        allow update: if false;
+        allow delete: if isUser(authorId);
+
+        // Who has seen it. Only the author can read this.
+        match /views/{viewerId} {
+          allow read, delete: if isUser(authorId);
+          allow create, update: if isUser(viewerId) && viewerId != authorId &&
+            request.resource.data.keys().hasOnly(['seenAt']) &&
+            request.resource.data.seenAt == request.time &&
+            canWatch(get(/databases/$(database)/documents/stories/$(authorId)/items/$(storyId)).data);
+        }
       }
     }
 

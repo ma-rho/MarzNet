@@ -4,6 +4,7 @@ import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/widgets/network_photo.dart';
 import 'package:myapp/widgets/orbit.dart';
+import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/when_watched.dart';
 import 'package:video_player/video_player.dart';
 
@@ -43,7 +44,10 @@ class _FeedVideoState extends State<FeedVideo> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ClipView(clip: _clip, media: widget.media, fit: BoxFit.cover),
+                  PinchZoom(
+                    lift: true,
+                    child: ClipView(clip: _clip, media: widget.media, fit: BoxFit.cover),
+                  ),
                   const Positioned(right: 8, bottom: 8, child: MuteButton()),
                 ],
               ),

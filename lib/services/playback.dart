@@ -179,6 +179,8 @@ class ClipController extends ChangeNotifier {
     _player?.removeListener(_follow);
     // A player that is still starting has to finish before it can go.
     final player = _player;
+    // Silence it now, as letting go of it takes a moment.
+    if (player != null && player.value.isPlaying) unawaited(player.pause());
     if (player != null) unawaited((_loading ?? Future<void>.value()).whenComplete(player.dispose));
     super.dispose();
   }

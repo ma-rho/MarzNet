@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
+import 'package:myapp/services/comment_service.dart';
 import 'package:myapp/widgets/comment_section.dart';
 
 const _screen = Size(390, 844);
@@ -112,5 +113,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(sent, ['nice watch']);
     expect(find.text(' nice watch '), findsNothing);
+  });
+
+  Comment comment(String id, int minute, {String? parent, String author = 'ann'}) => Comment(
+        id: id,
+        authorId: author,
+        text: 'words $id',
+        postedAt: DateTime(2026, 12, 24, 10, minute),
+        parentId: parent,
+      );
+
+  test('replies sit under their comment, even once it is deleted', () {
+    final threads = threadComments([
+      comment('r2', 5, parent: 'a'),
+      comment('a', 1),
+      comment('b', 3),
+      comment('r1', 2, parent: 'a'),
+      comment('lost', 4, parent: 'deleted'),
+    ]);
+    expect([for (final t in threads) t.id], ['b', 'a', 'deleted']);
+    expect([for (final r in threads[1].replies) r.id], ['r1', 'r2']);
+    expect(threads.last.comment, isNull);
+  });
+
+  testWidgets('replying names the person, sends, then clears', (tester) async {
+    final target = ValueNotifier<ReplyTarget?>(null);
+    addTearDown(target.dispose);
+    final sent = <(String, String?)>[];
+    final deleted = <String>[];
+    final thread = threadComments([
+      comment('a', 1),
+      for (var i = 0; i < 5; i++) comment('r$i', 2 + i, parent: 'a', author: i == 4 ? 'me' : 'ben'),
+    ]).single;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: CommentsPanel(
+            count: 1,
+            replyTo: target,
+            itemBuilder: (_, __) => CommentThreadView(
+              thread: thread,
+              currentUserId: 'me',
+              loadPerson: (uid) async => (name: uid, imageUrl: null),
+              onReply: (to) => target.value = to,
+              onDelete: (comment) => deleted.add(comment.id),
+            ),
+            onSend: (text) async => sent.add((text, target.value?.threadId)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('words r4'), findsOneWidget);
+    expect(find.text('words r0'), findsNothing);
+    await tester.tap(find.text('View 3 earlier replies'));
+    await tester.pumpAndSettle();
+    expect(find.text('words r0'), findsOneWidget);
+
+    await tester.tap(find.text('Reply').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Replying to ann'), findsOneWidget);
+    await tester.tap(find.byTooltip('Stop replying'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replying to ann'), findsNothing);
+
+    await tester.tap(find.text('Reply').at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Replying to ben'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '@ben yes');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send comment'));
+    await tester.pumpAndSettle();
+    expect(sent, [('@ben yes', 'a')]);
+    expect(target.value, isNull);
+
+    // Only your own can be deleted.
+    expect(find.text('Delete', skipOffstage: false), findsOneWidget);
+    await tester.ensureVisible(find.text('Delete', skipOffstage: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    expect(deleted, ['r4']);
   });
 }

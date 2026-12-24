@@ -64,6 +64,29 @@ class VideoPrep {
     return details!;
   }
 
+  /// Checks [video] and makes a still picture to show before it is shared.
+  Future<({VideoDetails details, Uint8List still})> preview(XFile video) async {
+    final details = await check(video);
+    try {
+      return (details: details, still: await _still(video.path, details));
+    } finally {
+      await _compressor.cleanupFiles(clearCache: false);
+    }
+  }
+
+  Future<Uint8List> _still(String path, VideoDetails details) async {
+    // A little way in, as many videos open on a black frame.
+    final at = (details.length.inMilliseconds / 3).round().clamp(0, 1000);
+    final still = await _compressor.getVideoThumbnail(
+      path,
+      VVideoThumbnailConfig(timeMs: at, maxWidth: 1920, maxHeight: 1920, quality: 95),
+    );
+    if (still == null) {
+      throw const VideoException('That video could not be read. Please try another one.');
+    }
+    return XFile(still.thumbnailPath).readAsBytes();
+  }
+
   /// Shrinks [video] to at most 1080p and makes its still picture.
   ///
   /// The result is always an ordinary H.264 file, so it plays on every phone,
@@ -98,18 +121,9 @@ class VideoPrep {
       if (!_isWhole(details, original) || details!.bytes > VideoLimits.uploadBytes) {
         throw const VideoException('That video could not be made small enough to share.');
       }
-      // A little way in, as many videos open on a black frame.
-      final at = (details.length.inMilliseconds / 3).round().clamp(0, 1000);
-      final still = await _compressor.getVideoThumbnail(
-        file,
-        VVideoThumbnailConfig(timeMs: at, maxWidth: 1920, maxHeight: 1920, quality: 95),
-      );
-      if (still == null) {
-        throw const VideoException('That video could not be read. Please try another one.');
-      }
       return (
         bytes: await XFile(file).readAsBytes(),
-        poster: await XFile(still.thumbnailPath).readAsBytes(),
+        poster: await _still(file, details),
         details: details,
       );
     } finally {

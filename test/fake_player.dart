@@ -18,6 +18,9 @@ class FakePlayer extends VideoPlayerPlatform {
   bool isPlaying(String url) => urls.containsValue(url) && playing.contains(idOf(url));
   void moveTo(String url, int seconds) => positions[idOf(url)] = Duration(seconds: seconds);
 
+  void finish(String url) =>
+      _events[idOf(url)]!.add(VideoEvent(eventType: VideoEventType.completed));
+
   @override
   Future<void> init() async {}
 
