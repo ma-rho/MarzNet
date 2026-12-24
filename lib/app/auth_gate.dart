@@ -7,6 +7,7 @@ import 'package:myapp/pages/complete_profile_page.dart';
 import 'package:myapp/pages/login_page.dart';
 import 'package:myapp/services/activity_service.dart';
 import 'package:myapp/services/block_service.dart';
+import 'package:myapp/services/device_service.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Shows sign-in, profile set-up or the app, whichever the person needs next.
@@ -70,6 +71,7 @@ class _ProfileGateState extends State<_ProfileGate> {
           .collection('users')
           .doc(widget.user.uid)
           .snapshots(includeMetadataChanges: true);
+  Future<void>? _told;
 
   @override
   void initState() {
@@ -90,6 +92,7 @@ class _ProfileGateState extends State<_ProfileGate> {
           );
         }
         if (profile != null && profile.exists) {
+          _told ??= DeviceService.appOpened();
           return AppShell(
             signedIn: true,
             onSignIn: () {},

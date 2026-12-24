@@ -47,6 +47,7 @@ dependencies:
   firebase_storage: ^13.0.1
   firebase_app_check: ^0.4.0+1
   path: ^1.9.1
+  path_provider: ^2.1.0
   intl: ^0.20.2
   share_plus: ^12.0.2
   # Shrinks photos before upload, and keeps downloaded ones on the phone.

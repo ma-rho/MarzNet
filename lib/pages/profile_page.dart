@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/pages/edit_profile_page.dart'; // Import the new edit profile page
 import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/settings/settings_page.dart';
 import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/storefront.dart';
@@ -99,6 +100,9 @@ class _ProfilePageState extends State<ProfilePage> {
               title: const Text('Settings'),
               onTap: () {
                 Navigator.pop(context);
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+                );
               },
             ),
             ListTile(
