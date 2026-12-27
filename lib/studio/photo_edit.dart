@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 import 'package:myapp/services/post_service.dart' show ChosenFile;
 import 'package:myapp/widgets/marz_icon.dart';
 

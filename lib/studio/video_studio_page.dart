@@ -273,7 +273,10 @@ class _VideoStudioPageState extends State<VideoStudioPage> with StudioCanvas<Vid
               },
             )
           : null;
-      if (!mounted) return VideoMaker.discard(finished);
+      if (!mounted) {
+        await VideoMaker.discard(finished);
+        return;
+      }
       if (finished == null && edit.changes(video.details)) {
         setState(() => _busy = null);
         return;

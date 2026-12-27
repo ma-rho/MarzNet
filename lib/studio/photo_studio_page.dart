@@ -8,7 +8,6 @@ import 'package:myapp/studio/photo_painter.dart';
 import 'package:myapp/studio/studio_canvas.dart';
 import 'package:myapp/studio/studio_history.dart';
 import 'package:myapp/studio/studio_shell.dart';
-import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// What the photos are for, which decides the tools on offer.
