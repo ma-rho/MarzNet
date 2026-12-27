@@ -105,9 +105,12 @@ class PhotoStory extends StoryDraft {
 }
 
 class VideoStory extends StoryDraft {
-  const VideoStory(this.video);
+  const VideoStory(this.video, {this.cover});
 
   final XFile video;
+
+  /// The moment to show before it plays, or null for one near the start.
+  final Duration? cover;
 }
 
 /// Stories live apart from posts: `stories/{person}` says which ones someone
@@ -156,10 +159,11 @@ class StoryService {
         media = PostMedia(
           url: await uploads.uploadPhoto(uid: uid, fileName: photo.name, bytes: photo.bytes),
         );
-      case VideoStory(:final video):
+      case VideoStory(:final video, :final cover):
         onProgress('Preparing your video', 0);
         final ready = await _videos.prepare(
           video,
+          cover: cover,
           onProgress: (done) => onProgress('Preparing your video', done),
         );
         onProgress('Uploading', 0);

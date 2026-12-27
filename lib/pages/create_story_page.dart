@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -10,6 +11,9 @@ import 'package:myapp/services/story_service.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
+import 'package:myapp/studio/video_edit.dart';
+import 'package:myapp/studio/video_maker.dart';
+import 'package:myapp/studio/video_studio_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 
@@ -55,16 +59,30 @@ Future<void> createStory(BuildContext context, {required String uid}) async {
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
   void say(String message) => messenger.showSnackBar(SnackBar(content: Text(message)));
+  XFile? made;
   try {
     final picker = ImagePicker();
     final StoryDraft draft;
     final Uint8List picture;
     Duration? length;
     if (from.isVideo) {
-      final video = await picker.pickVideo(source: from.source, maxDuration: VideoLimits.length);
+      final chosen = await picker.pickVideo(
+        source: from.source,
+        // Longer ones from the library are trimmed in the editor.
+        maxDuration: from == _From.recordVideo ? VideoLimits.length : null,
+      );
+      if (chosen == null) return;
+      final details = await VideoPrep().check(chosen, canTrim: true);
+      if (!context.mounted) return;
+      final video = await openVideoStudio(
+        context,
+        StudioVideo(original: chosen, details: details, edit: VideoEdit.of(details)),
+      );
       if (video == null) return;
-      final preview = await VideoPrep().preview(video);
-      draft = VideoStory(video);
+      made = video.finished;
+      final cover = video.edit.coverInClip;
+      final preview = await VideoPrep().preview(video.file, cover: cover);
+      draft = VideoStory(video.file, cover: cover);
       picture = preview.still;
       length = preview.details.length;
     } else {
@@ -108,6 +126,8 @@ Future<void> createStory(BuildContext context, {required String uid}) async {
           ? 'Allow MarzNet to use your camera and photos in the phone\u2019s Settings.'
           : 'That could not be opened. Please try again.',
     );
+  } finally {
+    unawaited(VideoMaker.discard(made));
   }
 }
 

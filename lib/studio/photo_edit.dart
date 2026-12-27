@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 import 'package:myapp/services/post_service.dart' show ChosenFile;
 import 'package:myapp/widgets/marz_icon.dart';
 
@@ -231,6 +231,14 @@ class CropPlacement {
   /// The pixel of the photo that sits in the middle of the frame.
   final Offset centre;
 
+  /// The same as [apply], for a widget the size of the photo.
+  Matrix4 matrix(Size frame) => Matrix4.identity()
+    ..translateByDouble(frame.width / 2, frame.height / 2, 0, 1)
+    ..scaleByDouble(flipped ? -1 : 1, 1, 1, 1)
+    ..rotateZ(angle)
+    ..scaleByDouble(scale, scale, 1, 1)
+    ..translateByDouble(-centre.dx, -centre.dy, 0, 1);
+
   /// Makes [canvas] measure in the photo's pixels.
   void apply(Canvas canvas, Size frame) {
     canvas
@@ -270,6 +278,14 @@ class ColourMix {
   static const none = ColourMix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
 
   final List<double> rows;
+
+  /// In the form Flutter and video tools use, which adds amounts out of 255.
+  List<double> get matrix => [
+        for (var row = 0; row < 3; row++) ...[
+          rows[row * 4], rows[row * 4 + 1], rows[row * 4 + 2], 0, rows[row * 4 + 3] * 255, //
+        ],
+        0, 0, 0, 1, 0,
+      ];
 
   /// This, then [next].
   ColourMix then(ColourMix next) {

@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -6,37 +5,31 @@ import 'package:flutter/services.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_painter.dart';
+import 'package:myapp/studio/studio_canvas.dart';
 import 'package:myapp/studio/studio_history.dart';
-import 'package:myapp/studio/studio_panels.dart';
 import 'package:myapp/studio/studio_shell.dart';
-import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// What the photos are for, which decides the tools on offer.
 enum PhotoPurpose {
-  post(PhotoTool.values),
-  story(PhotoTool.values),
+  post(_every),
+  story(_every),
 
   /// Buyers should see the item as it is, so there are no filters or stickers.
-  listing([PhotoTool.crop, PhotoTool.adjust, PhotoTool.text, PhotoTool.draw]);
+  listing([StudioTool.crop, StudioTool.adjust, StudioTool.text, StudioTool.draw]);
 
   const PhotoPurpose(this.tools);
 
-  final List<PhotoTool> tools;
-}
+  static const _every = [
+    StudioTool.crop,
+    StudioTool.adjust,
+    StudioTool.filters,
+    StudioTool.text,
+    StudioTool.draw,
+    StudioTool.stickers,
+  ];
 
-enum PhotoTool {
-  crop('Crop', MarzIcons.crop),
-  adjust('Adjust', MarzIcons.adjust),
-  filters('Filters', MarzIcons.filter),
-  text('Text', MarzIcons.text),
-  draw('Draw', MarzIcons.draw),
-  stickers('Stickers', MarzIcons.sticker);
-
-  const PhotoTool(this.label, this.icon);
-
-  final String label;
-  final MarzIcons icon;
+  final List<StudioTool> tools;
 }
 
 /// Opens [photos] in MarzNet Studio. Gives back the finished photos in their
@@ -89,33 +82,26 @@ class _Desk {
   }
 }
 
-class _PhotoStudioPageState extends State<PhotoStudioPage> {
+class _PhotoStudioPageState extends State<PhotoStudioPage>
+    with StudioCanvas<PhotoStudioPage> {
   static const _previewSide = 1600;
 
   late final List<_Desk> _desks = [for (final photo in widget.photos) _Desk(photo)];
   late _Desk _desk = _desks[widget.start.clamp(0, _desks.length - 1)];
   PhotoPainter? _painter;
 
-  PhotoTool? _tool;
-  int? _selected;
-  int _nextId = 1;
   bool _comparing = false;
   bool _reordered = false;
   String? _busy;
 
-  Brush _brush = Brush.pen;
-  Color _drawColour = AppColors.coral;
-  double _drawWidth = 0.014;
-
-  // Where a pinch started.
-  PhotoCrop _cropAtStart = const PhotoCrop();
-  StudioOverlay? _heldAtStart;
-  Offset _touchAtStart = Offset.zero;
-  int? _pen;
-
   StudioHistory<PhotoEdit> get _history => _desk.history;
-  PhotoEdit get _edit => _history.value;
-  StudioOverlay? get _picked => _edit.overlay(_selected);
+
+  @override
+  PhotoEdit get edit => _history.value;
+  @override
+  void previewEdit(PhotoEdit edit) => _history.preview(edit);
+  @override
+  void commitEdit() => _history.commit();
 
   bool get _changed =>
       _reordered || _desks.any((desk) => !identical(desk.history.value, desk.photo.edit));
@@ -125,9 +111,7 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
     super.initState();
     for (final desk in _desks) {
       desk.history.addListener(_refresh);
-      for (final overlay in desk.photo.edit.overlays) {
-        _nextId = math.max(_nextId, overlay.id + 1);
-      }
+      countOverlays(desk.photo.edit);
     }
     _open();
   }
@@ -166,7 +150,8 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
     }
   }
 
-  Size get _photoSize {
+  @override
+  Size get pictureSize {
     final preview = _desk.preview!;
     return Size(preview.width.toDouble(), preview.height.toDouble());
   }
@@ -185,7 +170,7 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() {
-      _selected = null;
+      unpick();
       _busy = 'Finishing';
     });
     final finished = <StudioPhoto>[];
@@ -221,172 +206,6 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
     }
   }
 
-  // --- Tools ---
-
-  void _choose(PhotoTool tool) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _tool = _tool == tool ? null : tool;
-      if (_tool != PhotoTool.text && _tool != PhotoTool.stickers) _selected = null;
-      if (_tool == PhotoTool.text && _picked is! TextOverlay) _selected = null;
-    });
-    if (_tool == PhotoTool.text && !_edit.overlays.any((o) => o is TextOverlay)) _write();
-  }
-
-  Future<void> _write([TextOverlay? existing]) async {
-    final text = await writeText(context, start: existing?.text ?? '');
-    if (text == null || !mounted) return;
-    if (existing != null) {
-      if (text.isEmpty) return _remove();
-      return _history.change(_edit.withOverlay(existing.copyWith(text: text)));
-    }
-    if (text.isEmpty) return;
-    final overlay = TextOverlay(id: _nextId++, text: text);
-    setState(() => _selected = overlay.id);
-    _history.change(_edit.inFront(overlay));
-  }
-
-  void _stick({String? emoji, MarzIcons? icon}) {
-    HapticFeedback.selectionClick();
-    // Not all on top of each other.
-    final spread = (_nextId % 5 - 2) * 0.07;
-    final overlay = StickerOverlay(
-      id: _nextId++,
-      emoji: emoji,
-      icon: icon,
-      at: Offset(0.5 + spread, 0.42 + spread.abs()),
-    );
-    setState(() => _selected = overlay.id);
-    _history.change(_edit.inFront(overlay));
-  }
-
-  void _remove() {
-    final id = _selected;
-    if (id == null) return;
-    setState(() => _selected = null);
-    _history.change(_edit.withoutOverlay(id));
-  }
-
-  void _look(PhotoLook look, {required bool finished}) {
-    _history.preview(_edit.copyWith(look: look));
-    if (finished) _history.commit();
-  }
-
-  void _crop(PhotoCrop crop, {bool finished = true}) {
-    _history.preview(_edit.copyWith(crop: crop.settled(_photoSize)));
-    if (finished) _history.commit();
-  }
-
-  // --- Touching the photo ---
-
-  Offset _share(Offset point, Size frame) =>
-      Offset(point.dx / frame.width, point.dy / frame.height);
-
-  void _touch(ScaleStartDetails details, Size frame) {
-    _touchAtStart = details.localFocalPoint;
-    switch (_tool) {
-      case PhotoTool.crop:
-        _cropAtStart = _edit.crop;
-      case PhotoTool.draw:
-        break;
-      default:
-        // Pinching anywhere works on the one that is picked, as fingers are
-        // often bigger than it is.
-        final under =
-            PhotoPainter.overlayAt(details.localFocalPoint, _edit.overlays, frame);
-        _heldAtStart = details.pointerCount > 1 ? (_picked ?? under) : under;
-        if (_heldAtStart?.id != _selected) setState(() => _selected = _heldAtStart?.id);
-    }
-  }
-
-  void _move(ScaleUpdateDetails details, Size frame) {
-    switch (_tool) {
-      case PhotoTool.crop:
-        final moved = details.localFocalPoint - _touchAtStart;
-        _history.preview(
-          _edit.copyWith(crop: _cropAtStart.moved(moved, details.scale, _photoSize, frame)),
-        );
-      case PhotoTool.draw:
-        break;
-      default:
-        final held = _heldAtStart;
-        if (held == null) return;
-        final moved = _share(details.localFocalPoint - _touchAtStart, frame);
-        _history.preview(
-          _edit.withOverlay(
-            held.placed(
-              // Its middle stays on the photo, so it can always be found.
-              at: Offset(
-                (held.at.dx + moved.dx).clamp(0.0, 1.0),
-                (held.at.dy + moved.dy).clamp(0.0, 1.0),
-              ),
-              scale: (held.scale * details.scale).clamp(0.3, 6.0),
-              angle: held.angle + details.rotation,
-            ),
-          ),
-        );
-    }
-  }
-
-  void _letGo() {
-    _heldAtStart = null;
-    if (_pen == null) _history.commit();
-  }
-
-  // Drawing follows the finger itself, as gestures wait to see where a finger
-  // is going and would miss dots and the start of each line.
-  void _penDown(PointerDownEvent event, Size frame) {
-    if (_pen != null) return;
-    _pen = event.pointer;
-    _history.preview(
-      _edit.copyWith(
-        strokes: [
-          ..._edit.strokes,
-          Stroke(
-            brush: _brush,
-            colour: _drawColour,
-            width: _drawWidth,
-            points: [_share(event.localPosition, frame)],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _penMove(PointerMoveEvent event, Size frame) {
-    if (event.pointer != _pen) return;
-    final strokes = _edit.strokes;
-    _history.preview(
-      _edit.copyWith(
-        strokes: [
-          ...strokes.take(strokes.length - 1),
-          strokes.last.through(_share(event.localPosition, frame)),
-        ],
-      ),
-    );
-  }
-
-  void _penUp(PointerEvent event) {
-    if (event.pointer != _pen) return;
-    _pen = null;
-    _history.commit();
-  }
-
-  void _tap(TapUpDetails details, Size frame) {
-    if (_tool == PhotoTool.crop || _tool == PhotoTool.draw) return;
-    final under = PhotoPainter.overlayAt(details.localPosition, _edit.overlays, frame);
-    // A second tap on words changes them.
-    if (under is TextOverlay && under.id == _selected) {
-      _write(under);
-      return;
-    }
-    setState(() {
-      _selected = under?.id;
-      if (under is TextOverlay) _tool = PhotoTool.text;
-      if (under is StickerOverlay) _tool = PhotoTool.stickers;
-    });
-  }
-
   // --- Building ---
 
   @override
@@ -396,35 +215,13 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
       busy: _busy,
       onClose: _close,
       onDone: ready ? _done : null,
-      actions: [
-        StudioAction(
-          icon: MarzIcons.undo,
-          label: 'Undo',
-          onPressed: _history.canUndo ? _history.undo : null,
-        ),
-        StudioAction(
-          icon: MarzIcons.redo,
-          label: 'Redo',
-          onPressed: _history.canRedo ? _history.redo : null,
-        ),
-        Semantics(
-          button: true,
-          label: 'Hold to see it before',
-          child: Listener(
-            onPointerDown: (_) => setState(() => _comparing = true),
-            onPointerUp: (_) => setState(() => _comparing = false),
-            onPointerCancel: (_) => setState(() => _comparing = false),
-            child: SizedBox.square(
-              dimension: 42,
-              child: Center(
-                child: MarzIcon(MarzIcons.compare, on: _comparing, size: 23, color: Colors.white),
-              ),
-            ),
-          ),
-        ),
-      ],
+      actions: historyActions(
+        _history,
+        comparing: _comparing,
+        onCompare: (comparing) => setState(() => _comparing = comparing),
+      ),
       menu: [
-        ('Start again', _edit.isUntouched ? null : () => _history.change(const PhotoEdit())),
+        ('Start again', edit.isUntouched ? null : () => _history.change(const PhotoEdit())),
       ],
       preview: ready ? _photo() : _waiting(),
       strip: _desks.length > 1 ? _strip() : null,
@@ -435,8 +232,8 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
             StudioTrayButton(
               icon: tool.icon,
               label: tool.label,
-              selected: _tool == tool,
-              onPressed: ready ? () => _choose(tool) : null,
+              selected: this.tool == tool,
+              onPressed: ready ? () => chooseTool(tool) : null,
             ),
         ],
       ),
@@ -456,57 +253,20 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
             : const OrbitLoader(size: 48, color: Colors.white),
       );
 
-  Widget _photo() {
-    final preview = _desk.preview!;
-    final cropping = _tool == PhotoTool.crop;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final aspect = _edit.crop.aspect(_photoSize);
-        final room = box.biggest;
-        final frame = room.width / room.height > aspect
-            ? Size(room.height * aspect, room.height)
-            : Size(room.width, room.width / aspect);
-        return Center(
-          child: Semantics(
-            image: true,
-            label: 'Your photo. ${_tool == null ? 'Choose a tool below to change it.' : ''}',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (details) => _tap(details, frame),
-              onScaleStart: (details) => _touch(details, frame),
-              onScaleUpdate: (details) => _move(details, frame),
-              onScaleEnd: (_) => _letGo(),
-              child: Listener(
-                onPointerDown:
-                    _tool == PhotoTool.draw ? (event) => _penDown(event, frame) : null,
-                onPointerMove:
-                    _tool == PhotoTool.draw ? (event) => _penMove(event, frame) : null,
-                onPointerUp: _penUp,
-                onPointerCancel: _penUp,
-                child: SizedBox.fromSize(
-                  size: frame,
-                  child: CustomPaint(
-                    isComplex: true,
-                    painter: _PreviewPainter(
-                      painter: _painter!,
-                      photo: preview,
-                      edit: _edit,
-                      plain: _comparing,
-                      overlays: !cropping,
-                    ),
-                    foregroundPainter: _GuidePainter(
-                      grid: cropping && !_comparing,
-                      picked: _comparing ? null : _picked,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+  Widget _photo() => canvas(
+        label: 'Your photo',
+        builder: (_) => CustomPaint(
+          isComplex: true,
+          painter: _PreviewPainter(
+            painter: _painter!,
+            photo: _desk.preview!,
+            edit: edit,
+            plain: _comparing,
+            overlays: tool != StudioTool.crop,
           ),
-        );
-      },
-    );
-  }
+          foregroundPainter: guides(comparing: _comparing),
+        ),
+      );
 
   Widget _strip() => SizedBox(
         height: 64,
@@ -532,7 +292,7 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
                 child: GestureDetector(
                   onTap: () => setState(() {
                     _desk = desk;
-                    _selected = null;
+                    unpick();
                   }),
                   child: Container(
                     width: 52,
@@ -563,49 +323,16 @@ class _PhotoStudioPageState extends State<PhotoStudioPage> {
         ),
       );
 
-  Widget? _panel() => switch (_tool) {
-        null => null,
-        PhotoTool.crop => CropPanel(crop: _edit.crop, onChanged: _crop),
-        PhotoTool.adjust => AdjustPanel(look: _edit.look, onChanged: _look),
-        PhotoTool.filters => FilterPanel(
-            look: _edit.look,
-            onChanged: _look,
-            sample: (filter) => CustomPaint(
-              painter: _PreviewPainter(
-                painter: _painter!,
-                photo: _desk.preview!,
-                edit: PhotoEdit(
-                  crop: _edit.crop,
-                  look: _edit.look.filtered(filter),
-                ),
-                cover: true,
-              ),
-            ),
+  Widget? _panel() => canvasPanel(
+        sample: (filter) => CustomPaint(
+          painter: _PreviewPainter(
+            painter: _painter!,
+            photo: _desk.preview!,
+            edit: PhotoEdit(crop: edit.crop, look: edit.look.filtered(filter)),
+            cover: true,
           ),
-        PhotoTool.text => TextPanel(
-            text: switch (_picked) { final TextOverlay text => text, _ => null },
-            onAdd: _write,
-            onEdit: () => _write(_picked! as TextOverlay),
-            onRemove: _remove,
-            onChanged: (text) => _history.change(_edit.withOverlay(text)),
-          ),
-        PhotoTool.draw => DrawPanel(
-            brush: _brush,
-            colour: _drawColour,
-            width: _drawWidth,
-            onBrush: (brush) => setState(() => _brush = brush),
-            onColour: (colour) => setState(() {
-              _drawColour = colour;
-              if (_brush == Brush.eraser) _brush = Brush.pen;
-            }),
-            onWidth: (width) => setState(() => _drawWidth = width),
-          ),
-        PhotoTool.stickers => StickerPanel(
-            onEmoji: (emoji) => _stick(emoji: emoji),
-            onIcon: (icon) => _stick(icon: icon),
-            onRemove: _picked == null ? null : _remove,
-          ),
-      };
+        ),
+      );
 }
 
 /// The photo as it will be shared.
@@ -652,61 +379,4 @@ class _PreviewPainter extends CustomPainter {
       !identical(old.edit, edit) ||
       old.plain != plain ||
       old.overlays != overlays;
-}
-
-/// Lines that help with editing and are never shared.
-class _GuidePainter extends CustomPainter {
-  const _GuidePainter({required this.grid, required this.picked});
-
-  final bool grid;
-  final StudioOverlay? picked;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (grid) {
-      final line = Paint()..color = const Color(0x99FFFFFF);
-      for (final share in const [1 / 3, 2 / 3]) {
-        final x = size.width * share, y = size.height * share;
-        canvas
-          ..drawLine(Offset(x, 0), Offset(x, size.height), line)
-          ..drawLine(Offset(0, y), Offset(size.width, y), line);
-      }
-      canvas.drawRect(
-        Offset.zero & size,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = Colors.white,
-      );
-    }
-    if (picked case final picked?) {
-      final room = PhotoPainter.overlaySize(picked, size);
-      final box = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset.zero, width: room.width + 12, height: room.height + 12),
-        const Radius.circular(8),
-      );
-      canvas
-        ..save()
-        ..translate(picked.at.dx * size.width, picked.at.dy * size.height)
-        ..rotate(picked.angle)
-        ..drawRRect(
-          box,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 3
-            ..color = const Color(0x66000000),
-        )
-        ..drawRRect(
-          box,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5
-            ..color = Colors.white,
-        )
-        ..restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_GuidePainter old) => old.grid != grid || old.picked != picked;
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -17,6 +18,10 @@ import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/sounds/sound_trim_page.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
+import 'package:myapp/studio/video_edit.dart';
+import 'package:myapp/studio/video_maker.dart';
+import 'package:myapp/studio/video_studio_page.dart';
+import 'package:myapp/studio/video_timeline.dart' show clockOf;
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/marz_icon.dart';
@@ -55,8 +60,8 @@ class _PostPageState extends State<PostPage> {
 
   PostKind _kind = PostKind.photos;
   List<StudioPhoto> _photos = const [];
-  XFile? _video;
-  VideoDetails? _videoDetails;
+  StudioVideo? _video;
+  ({VideoDetails details, Uint8List still})? _videoLook;
   ChosenFile? _music;
 
   /// The track as it was chosen, so it can be trimmed again.
@@ -72,6 +77,7 @@ class _PostPageState extends State<PostPage> {
 
   @override
   void dispose() {
+    _dropVideo();
     for (final field in [_caption, _title, _artist]) {
       field.dispose();
     }
@@ -151,18 +157,42 @@ class _PostPageState extends State<PostPage> {
   }
 
   Future<void> _chooseVideo({required bool camera}) => _pick(() async {
-        final video = await _picker.pickVideo(
+        final chosen = await _picker.pickVideo(
           source: camera ? ImageSource.camera : ImageSource.gallery,
-          maxDuration: VideoLimits.length,
+          // Longer ones from the library are trimmed in the editor.
+          maxDuration: camera ? VideoLimits.length : null,
         );
-        if (video == null) return;
-        final details = await VideoPrep().check(video);
+        if (chosen == null) return;
+        final details = await VideoPrep().check(chosen, canTrim: true);
         if (!mounted) return;
-        setState(() {
-          _video = video;
-          _videoDetails = details;
-        });
+        // Straight into the editor. Closing it keeps the video as it came.
+        await _openVideoStudio(
+          StudioVideo(original: chosen, details: details, edit: VideoEdit.of(details)),
+        );
       });
+
+  Future<void> _openVideoStudio(StudioVideo video) async {
+    final edited = await openVideoStudio(context, video);
+    if (!mounted) return;
+    final chosen = edited ?? video;
+    if (!chosen.canShare) {
+      throw const VideoException('Videos can be up to 60 seconds long. Please trim this one.');
+    }
+    final look = await VideoPrep().preview(chosen.file, cover: chosen.edit.coverInClip);
+    if (!mounted) return;
+    final old = _video?.finished;
+    if (old?.path != chosen.finished?.path) unawaited(VideoMaker.discard(old));
+    setState(() {
+      _video = chosen;
+      _videoLook = look;
+    });
+  }
+
+  void _dropVideo() {
+    unawaited(VideoMaker.discard(_video?.finished));
+    _video = null;
+    _videoLook = null;
+  }
 
   Future<void> _chooseMusic() => _pick(() async {
         final result = await FilePicker.platform.pickFiles(
@@ -222,7 +252,12 @@ class _PostPageState extends State<PostPage> {
         if (_video == null) {
           error = 'Choose a video.';
         } else {
-          draft = VideoDraft(video: _video!, caption: caption, itemId: _item?.id);
+          draft = VideoDraft(
+            video: _video!.file,
+            cover: _video!.edit.coverInClip,
+            caption: caption,
+            itemId: _item?.id,
+          );
         }
       case PostKind.music:
         if (_music == null) {
@@ -339,8 +374,7 @@ class _PostPageState extends State<PostPage> {
     }
     _listing.clear();
     _photos = const [];
-    _video = null;
-    _videoDetails = null;
+    _dropVideo();
     _music = null;
     _wholeMusic = null;
     _musicPart = null;
@@ -402,7 +436,7 @@ class _PostPageState extends State<PostPage> {
                           const SizedBox(height: 16),
                           ...switch (_kind) {
                             PostKind.photos => [_photoStrip(), ..._captionField()],
-                            PostKind.video => [_videoBox(scheme), ..._captionField()],
+                            PostKind.video => [_videoBox(), ..._captionField()],
                             PostKind.music => [_musicBox(), ..._musicFields(), ..._captionField()],
                             PostKind.product => [_photoStrip(), ..._productFields()],
                           },
@@ -482,26 +516,23 @@ class _PostPageState extends State<PostPage> {
         onEdit: (index) => _photos[index].canEdit ? _openStudio(index) : null,
       );
 
-  Widget _videoBox(ColorScheme scheme) {
-    final details = _videoDetails;
-    if (_video == null || details == null) {
+  Widget _videoBox() {
+    final video = _video, look = _videoLook;
+    if (video == null || look == null) {
       return FileChoice(
-        note: 'Up to 60 seconds. Tall videos look best.',
+        note: 'Up to 60 seconds. You can trim a longer one. Tall videos look best.',
         actions: [
           ('Record', MarzIcons.record, () => _chooseVideo(camera: true)),
           ('Choose a video', MarzIcons.videos, () => _chooseVideo(camera: false)),
         ],
       );
     }
-    final seconds = details.length.inSeconds;
-    return ChosenFileTile(
-      icon: MarzIcons.videos,
-      title: 'Video ready',
-      note: '${seconds < 1 ? 1 : seconds} seconds',
-      onRemove: () => setState(() {
-        _video = null;
-        _videoDetails = null;
-      }),
+    return VideoCard(
+      still: look.still,
+      shape: look.details.width / look.details.height,
+      length: look.details.length,
+      onEdit: () => _pick(() => _openVideoStudio(video)),
+      onRemove: () => setState(_dropVideo),
     );
   }
 
@@ -705,38 +736,7 @@ class PhotoStrip extends StatelessWidget {
                     ),
                   ),
                   if (onEdit != null)
-                    const Positioned(
-                      left: 8,
-                      bottom: 8,
-                      child: IgnorePointer(
-                        child: ExcludeSemantics(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Color(0x99000000),
-                              borderRadius: BorderRadius.all(Radius.circular(8)),
-                            ),
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(7, 4, 9, 4),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  MarzIcon(MarzIcons.draw, size: 15, color: Colors.white),
-                                  SizedBox(width: 5),
-                                  Text(
-                                    'Edit',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    const Positioned(left: 8, bottom: 8, child: _EditBadge()),
                   Positioned(
                     top: 0,
                     right: 0,
@@ -813,4 +813,124 @@ class _SellingSoon extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Says that tapping what is behind it opens the editor.
+class _EditBadge extends StatelessWidget {
+  const _EditBadge();
+
+  @override
+  Widget build(BuildContext context) => const IgnorePointer(
+        child: ExcludeSemantics(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Color(0x99000000),
+              borderRadius: BorderRadius.all(Radius.circular(8)),
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(7, 4, 9, 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MarzIcon(MarzIcons.draw, size: 15, color: Colors.white),
+                  SizedBox(width: 5),
+                  Text(
+                    'Edit',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// The chosen video, as its cover. Tapping it opens the editor.
+class VideoCard extends StatelessWidget {
+  const VideoCard({
+    super.key,
+    required this.still,
+    required this.shape,
+    required this.length,
+    required this.onEdit,
+    required this.onRemove,
+  });
+
+  final Uint8List still;
+
+  /// Width over height.
+  final double shape;
+  final Duration length;
+  final VoidCallback onEdit;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 300),
+          child: AspectRatio(
+            aspectRatio: shape.clamp(9 / 16, 16 / 9),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  GestureDetector(
+                    onTap: onEdit,
+                    child: Image.memory(
+                      still,
+                      fit: BoxFit.cover,
+                      cacheWidth: 1000,
+                      gaplessPlayback: true,
+                      semanticLabel: 'Your video, ${length.inSeconds} seconds. Tap to edit.',
+                      errorBuilder: (context, _, __) => ColoredBox(
+                        color: Theme.of(context).colorScheme.surfaceContainer,
+                        child: const Center(child: MarzIcon(MarzIcons.videos, size: 34)),
+                      ),
+                    ),
+                  ),
+                  const Positioned(left: 10, bottom: 10, child: _EditBadge()),
+                  Positioned(
+                    right: 10,
+                    bottom: 10,
+                    child: ExcludeSemantics(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0x99000000),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          clockOf(length),
+                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: IconButton(
+                      tooltip: 'Remove the video',
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0x99000000),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.square(32),
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: const MarzIcon(MarzIcons.close, size: 15),
+                      onPressed: onRemove,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 }
