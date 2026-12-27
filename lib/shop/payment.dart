@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_stripe/flutter_stripe.dart';
+// Stripe's package has moved to Flutter's new home for its design parts.
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:myapp/services/server.dart';
 
 /// What the server answers once items are held for someone to pay for.

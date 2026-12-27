@@ -67,6 +67,8 @@ const fails = (promise, code, words) =>
   assert.rejects(promise, (error) => error.code === `functions/${code}` && (!words || words.test(error.message)));
 
 let sue, bob, cat;
+const postcodes = createServer((_, response) => response.writeHead(200, { 'content-type': 'application/json' })
+  .end(JSON.stringify({ result: { latitude: 51.47, longitude: -0.07 } })));
 const item = (id, change = {}) => db.doc(`posts/${id}`).set({
   type: 'product', authorId: sue.uid, productName: id, pricePence: 2000, currency: 'GBP', parcel: 'small', status: 'active', stock: 1, ...change,
 });
@@ -75,10 +77,7 @@ const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: 
 
 before(async () => {
   await new Promise((resolve) => stand.listen(5058, '127.0.0.1', resolve));
-  const postcodes = createServer((_, response) => response.writeHead(200, { 'content-type': 'application/json' })
-    .end(JSON.stringify({ result: { latitude: 51.47, longitude: -0.07 } })));
   await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
-  after(() => { postcodes.closeAllConnections(); postcodes.close(); });
   [sue, bob, cat] = await Promise.all(['sue', 'bob', 'kit'].map(person));
   for (const { uid } of [bob, cat]) {
     await db.doc(`users/${uid}/addresses/home`).set({ name: 'Bob', line1: '1 High Street', line2: '', town: 'London', postcode: 'SE5 8AB', note: '' });
@@ -86,8 +85,10 @@ before(async () => {
   await sue.call('saveDeliveryMethod', { method: 'courier', name: 'Speedy', prices: { small: 300 }, minDays: 2, maxDays: 4 });
 });
 after(async () => {
-  stand.closeAllConnections();
-  stand.close();
+  for (const server of [stand, postcodes]) {
+    server.closeAllConnections();
+    server.close();
+  }
   await Promise.all(apps.map(deleteApp));
 });
 

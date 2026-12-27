@@ -61,6 +61,7 @@ dependencies:
   pro_video_editor: ^2.67.0
   # Takes payments, so card details never touch MarzNet.
   flutter_stripe: ^17.0.0
+  material_ui: any
   # Opens Stripe's page where sellers sign up.
   url_launcher: ^6.3.0
 
