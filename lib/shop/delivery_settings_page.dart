@@ -316,6 +316,7 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
               'it on top. When something sells, you choose to have it collected or to drop it off.',
             ),
             PickupTile(
+              inset: 0,
               pickup: snapshot.data,
               onTap: () => PickupPage.open(context, snapshot.data),
             ),

@@ -66,12 +66,12 @@ echo "Checking your Google sign-in. A browser may open: use the account that own
 firebase login || stop "You are not signed in yet. Open this file again to retry."
 
 # The server names this key, so it has to exist. "none" means there is no
-# ShipStation account yet, and Royal Mail and Evri then show no price.
-if ! firebase functions:secrets:get SHIPSTATION_API_KEY --project marznet-test >/dev/null 2>&1; then
-  echo "Making a place for the ShipStation key..."
+# Parcel2Go account yet, and Royal Mail and Evri then show no price.
+if ! firebase functions:secrets:get PARCEL2GO_KEY --project marznet-test >/dev/null 2>&1; then
+  echo "Making a place for the Parcel2Go key..."
   printf 'none' |
-    firebase functions:secrets:set SHIPSTATION_API_KEY --project marznet-test --data-file - --force ||
-    stop "The place for the ShipStation key could not be made. Copy the text in this window and send it to Claude."
+    firebase functions:secrets:set PARCEL2GO_KEY --project marznet-test --data-file - --force ||
+    stop "The place for the Parcel2Go key could not be made. Copy the text in this window and send it to Claude."
 fi
 
 echo "Publishing to marznet-test. The first time takes a few minutes."

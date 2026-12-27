@@ -79,7 +79,7 @@ async function liveOption(
   if (!from) return { method, reason: `The seller has not finished setting up ${name}.` };
   if (!parcel) return { method, reason: `The seller has to say what this weighs before ${name} can take it.` };
   try {
-    const price = await livePrice(method, from, to, parcel);
+    const price = await livePrice(method, from, to, parcel, order.itemsPence);
     return price ? postedOption(method, price, order.now)
       : { method, reason: `${name} does not take a parcel this size to that address.` };
   } catch (error) {

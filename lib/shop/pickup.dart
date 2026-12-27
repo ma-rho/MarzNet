@@ -106,14 +106,17 @@ class _PickupPageState extends State<PickupPage> {
 
 /// Shows the pickup address, or asks for one.
 class PickupTile extends StatelessWidget {
-  const PickupTile({super.key, required this.pickup, required this.onTap});
+  const PickupTile({super.key, required this.pickup, required this.onTap, this.inset = 16});
 
   final Pickup? pickup;
   final VoidCallback onTap;
 
+  /// Zero where the page already has a margin.
+  final double inset;
+
   @override
   Widget build(BuildContext context) => ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        contentPadding: EdgeInsets.symmetric(horizontal: inset, vertical: 4),
         leading: const Icon(Icons.place_outlined),
         title: const Text('Pickup address'),
         subtitle: Text(pickup?.address.place ?? 'Add one to use Royal Mail or Evri'),

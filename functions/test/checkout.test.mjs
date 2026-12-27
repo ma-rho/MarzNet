@@ -5,7 +5,7 @@ import {
   biggestParcel, optionFor, packed, plusWorkingDays, postedOption, publicSummary, readCollection, readCourier, readLocal, ukDay,
 } from '../lib/delivery.js';
 import { readPickup, tidyPhone } from '../lib/pickup.js';
-import { rateInPence, readRates } from '../lib/shipping.js';
+import { readQuotes } from '../lib/shipping.js';
 import { milesBetween, readDistricts, tidyPostcode } from '../lib/postcodes.js';
 
 const peckham = { postcode: 'SE15 4QN', district: 'SE15', latitude: 51.4699, longitude: -0.0693 };
@@ -95,18 +95,27 @@ test('items share one parcel, which goes up a size when they are too heavy', () 
   assert.equal(packed([{ parcel: 'medium' }]), null);
 });
 
-test('a carrier\u2019s price adds every part, in pounds only', () => {
-  const pounds = (amount, currency = 'gbp') => ({ amount, currency });
-  assert.equal(rateInPence({ shipping_amount: pounds(3.29), other_amount: pounds(0) }), 329);
-  assert.equal(rateInPence({ shipping_amount: pounds(2.741), confirmation_amount: pounds(1.1) }), 385);
-  assert.equal(rateInPence({ shipping_amount: pounds(3, 'usd') }), null);
-  assert.equal(rateInPence({ shipping_amount: pounds(-1) }), null);
-  assert.equal(rateInPence({ shipping_amount: pounds(0) }), null);
-  const rate = (service_code, amount, more) => ({ service_code, shipping_amount: pounds(amount), ...more });
-  const bring = 'rm_cnd_walleted_tracked48_collect_bml', print = 'rm_cnd_walleted_tracked48_collect';
-  assert.deepEqual(readRates('royal_mail', [rate('other', 1), rate(print, 3), rate(bring, 3.5, { delivery_days: 2 })]), { pence: 350, days: 2 });
-  assert.deepEqual(readRates('royal_mail', [rate(bring, 3.5, { validation_status: 'invalid' }), rate(print, 3)]), { pence: 300, days: null });
-  assert.equal(readRates('evri', [rate(bring, 3)]), null);
+test('a carrier\u2019s price is its cheapest from door to door, in pounds only', () => {
+  const quote = (CourierName, TotalPrice, service, more) => ({
+    Service: { CourierName, CollectionType: 'Door', DeliveryType: 'Door', MaxWeight: 20, ...service },
+    TotalPrice, CurrencyCode: 'GBP', Collection: '2026-12-29T00:00:00', EstimatedDeliveryDate: '2026-12-31T00:00:00', ...more,
+  });
+  const found = [
+    quote('Royal Mail', 2.5, { CollectionType: 'Shop' }), quote('Royal Mail', 4.25), quote('Royal Mail', 3.29),
+    quote('Royal Mail', 1, { DeliveryType: 'Shop' }), quote('Royal Mail', 1, {}, { CurrencyCode: 'EUR' }),
+    quote('Royal Mail', -1), quote('Royal Mail', '1'), quote('Evri', 2.741, { MaxWeight: 15 }), quote('Evri', 6),
+    quote('DPD', 1), {},
+  ];
+  assert.deepEqual(readQuotes('royal_mail', found, 2000), { pence: 329, days: 2 });
+  assert.deepEqual(readQuotes('evri', found, 2000), { pence: 275, days: 2 });
+  assert.equal(readQuotes('evri', found, 20_000).pence, 600);
+  assert.equal(readQuotes('evri', found, 25_000), null);
+  // Over a weekend, and with no dates.
+  const dated = (Collection, EstimatedDeliveryDate) =>
+    readQuotes('evri', [quote('Evri', 3, {}, { Collection, EstimatedDeliveryDate })], 100).days;
+  assert.equal(dated('2027-01-08T00:00:00', '2027-01-11T00:00:00'), 1);
+  assert.equal(dated(undefined, '2027-01-11T00:00:00'), null);
+  assert.equal(dated('2027-01-11T00:00:00', '2027-01-08T00:00:00'), null);
 });
 
 test('posting leaves the seller time to hand it over', () => {

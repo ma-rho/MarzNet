@@ -19,28 +19,31 @@ const postcodes = createServer((request, response) => {
     .end(JSON.stringify(place ? { result: { latitude: place[0], longitude: place[1] } } : { error: 'Postcode not found' }));
 });
 
-// As ShipStation answers. What it was sent is kept, to see what it is told.
+// As Parcel2Go answers. What it was sent is kept, to see what it is told.
 const asked = [];
+let signIns = 0;
 let down = false;
 const shipping = createServer(async (request, response) => {
   let body = '';
   for await (const part of request) body += part;
   const answer = (status, data) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
-  if (down || request.headers['api-key'] !== 'not-a-real-key') return answer(503, {});
-  if (request.url === '/carriers') {
-    return answer(200, { carriers: [
-      { carrier_id: 'se-1', services: [{ service_code: 'rm_cnd_walleted_tracked48_collect_bml' }] },
-      { carrier_id: 'se-2', services: [{ service_code: 'domestic_courier_collections' }] },
-    ] });
+  if (down) return answer(503, {});
+  if (request.url === '/auth/connect/token') {
+    const said = Object.fromEntries(new URLSearchParams(body));
+    if (said.client_id !== 'app:marznet' || said.client_secret !== 'not-a-real-secret' || said.scope !== 'public-api') return answer(400, {});
+    signIns++;
+    return answer(200, { access_token: 'token', expires_in: 7200, token_type: 'Bearer' });
   }
+  if (request.url !== '/api/quotes' || request.headers.authorization !== 'Bearer token') return answer(401, {});
   asked.push(body);
-  const { rate_options: { carrier_ids: [carrier], service_codes: [service] }, shipment: { packages: [parcel] } } = JSON.parse(body);
-  const kilos = parcel.weight.value / 1000;
-  return answer(200, { rate_response: { rates: [{
-    service_code: service, delivery_days: 2, validation_status: 'valid',
-    shipping_amount: { currency: 'gbp', amount: (carrier === 'se-1' ? 3 : 2.5) + kilos / 10 },
-    other_amount: { currency: 'gbp', amount: 0.09 },
-  }] } });
+  const { Parcels: [{ Weight }] } = JSON.parse(body);
+  const quote = (CourierName, CollectionType, pounds) => ({
+    Service: { CourierName, Name: CourierName, CollectionType, DeliveryType: 'Door', MaxWeight: 20 },
+    TotalPrice: pounds, CurrencyCode: 'GBP', Collection: '2026-12-29T00:00:00', EstimatedDeliveryDate: '2026-12-31T00:00:00',
+  });
+  return answer(200, { Quotes: [
+    quote('Evri', 'Shop', 2), quote('Evri', 'Door', 2.5 + Weight / 10), quote('Royal Mail', 'Door', 3.09 + Weight / 10),
+  ] });
 });
 
 const apps = [];
@@ -139,6 +142,7 @@ test('live prices tell the carrier where, but not who, and are asked once', asyn
   assert.match((await royalMail('chair')).reason, /not available right now/);
   down = false;
   assert.equal((await royalMail('chair')).pence, 459);
+  assert.ok(signIns >= 1 && signIns < asked.length, 'signing in lasts for many prices');
 });
 
 test('items that cannot be bought are named, with the reason', async () => {

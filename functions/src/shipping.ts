@@ -1,147 +1,144 @@
 import { defineSecret } from 'firebase-functions/params';
 import type { Method, Packed } from './delivery.js';
 
-/** ShipStation's key, in Google Secret Manager. "none" until there is an account. */
-export const shippingKey = defineSecret('SHIPSTATION_API_KEY');
+/**
+ * Parcel2Go's key, in Google Secret Manager: "sandbox" or "live", the client
+ * ID and the client secret, with spaces between. "none" until there is one.
+ */
+export const shippingKey = defineSecret('PARCEL2GO_KEY');
 
 const emulated = process.env.FUNCTIONS_EMULATOR === 'true';
-// The tests stand in for ShipStation. A deployed server cannot be pointed elsewhere.
-const address = (emulated && process.env.SHIPSTATION_URL) || 'https://api.shipstation.com/v2';
+const hosts = { sandbox: 'https://sandbox.parcel2go.com', live: 'https://www.parcel2go.com' };
 
 export type LiveMethod = Extract<Method, 'royal_mail' | 'evri'>;
 
-/**
- * The service each carrier is priced with, best first. All of them collect
- * from the seller, so the price also covers a seller who drops it off.
- */
-export const services: Record<LiveMethod, readonly string[]> = {
-  // The first brings the label along, for sellers without a printer.
-  royal_mail: ['rm_cnd_walleted_tracked48_collect_bml', 'rm_cnd_walleted_tracked48_collect'],
-  evri: ['domestic_courier_collections'],
-};
+const couriers: Record<LiveMethod, RegExp> = { royal_mail: /\broyal\s*mail\b/i, evri: /\b(evri|hermes)\b/i };
 
-/** Centimetres, and the most each may weigh. The app shows the same sizes. */
-const boxes = {
-  letter: { size: [35, 25, 2.5], royalMail: 'rm_cnd_walleted_large_letter' },
-  small: { size: [45, 35, 16], royalMail: 'rm_cnd_walleted_small_parcel' },
-  medium: { size: [61, 46, 46], royalMail: 'rm_cnd_walleted_medium_parcel' },
-} as const;
+/** Centimetres. The app shows the same sizes. */
+const boxes = { letter: [35, 25, 2.5], small: [45, 35, 16], medium: [61, 46, 46] } as const;
 
 export interface Area { town: string; postcode: string }
 export interface LivePrice { pence: number; days: number | null }
 
-interface Money { currency?: unknown; amount?: unknown }
-interface Rate {
-  service_code?: unknown;
-  validation_status?: unknown;
-  delivery_days?: unknown;
-  shipping_amount?: Money;
-  insurance_amount?: Money;
-  confirmation_amount?: Money;
-  other_amount?: Money;
+/** The parts of a Parcel2Go quote that are used. */
+export interface Quote {
+  Service?: { CourierName?: unknown; CollectionType?: unknown; DeliveryType?: unknown; MaxWeight?: unknown };
+  /** In pounds, with VAT. */
+  TotalPrice?: unknown;
+  CurrencyCode?: unknown;
+  Collection?: unknown;
+  EstimatedDeliveryDate?: unknown;
 }
 
-async function ask<T>(method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
-  const response = await fetch(address + path, {
-    method,
-    headers: { 'api-key': shippingKey.value(), 'content-type': 'application/json' },
-    ...(body && { body: JSON.stringify(body) }),
+function account() {
+  const [kind, id, secret] = shippingKey.value().trim().split(/\s+/);
+  if ((kind !== 'sandbox' && kind !== 'live') || !id || !secret) throw new Error('There is no Parcel2Go key yet');
+  // The tests stand in for Parcel2Go. A deployed server cannot be pointed elsewhere.
+  return { host: (emulated && process.env.PARCEL2GO_URL) || hosts[kind], id, secret };
+}
+
+/** Signing in lasts two hours, so each running server does it now and then. */
+let signedIn: { until: number; token: Promise<string> } | undefined;
+
+async function signIn(): Promise<string> {
+  const { host, id, secret } = account();
+  const response = await fetch(`${host}/auth/connect/token`, {
+    method: 'POST',
+    body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'public-api', client_id: id, client_secret: secret }),
     signal: AbortSignal.timeout(12_000),
   });
-  if (!response.ok) throw new Error(`ShipStation answered ${response.status} to ${path}`);
-  return await response.json() as T;
+  if (!response.ok) throw new Error(`Parcel2Go answered ${response.status} to signing in`);
+  const { access_token: token } = await response.json() as { access_token?: unknown };
+  if (typeof token !== 'string' || !token) throw new Error('Parcel2Go gave no token');
+  return token;
 }
 
-/** Which of the account's carriers sells a service. Asked once by each running server. */
-let accounts: Promise<{ carrier_id?: string; services?: { service_code?: string }[] }[]> | undefined;
-async function carrierFor(method: LiveMethod): Promise<string> {
-  accounts ??= ask<{ carriers?: [] }>('GET', '/carriers').then((answer) => answer.carriers ?? []);
-  let found;
-  try {
-    found = (await accounts).find((carrier) =>
-      carrier.services?.some((service) => services[method].includes(service.service_code ?? '')))?.carrier_id;
-  } catch (error) {
-    accounts = undefined;
-    throw error;
+function token(): Promise<string> {
+  if (!signedIn || signedIn.until < Date.now()) {
+    const mine = { until: Date.now() + 100 * 60_000, token: signIn() };
+    signedIn = mine;
+    mine.token.catch(() => {
+      if (signedIn === mine) signedIn = undefined;
+    });
   }
-  if (!found) {
-    // It may be switched on in ShipStation at any time.
-    accounts = undefined;
-    throw new Error(`The ShipStation account cannot send with ${method}`);
-  }
-  return found;
+  return signedIn.token;
 }
 
 /**
  * Prices only depend on the places and the parcel, so nobody's name, street or
- * number is passed on before something is bought. The phone number is one set
- * aside for examples.
+ * number is passed on before something is bought.
  */
-const place = (area: Area) => ({
-  name: 'MarzNet Customer',
-  phone: '02079460000',
-  address_line1: 'Given when posted',
-  city_locality: area.town,
-  postal_code: area.postcode,
-  country_code: 'GB',
-});
+const place = (area: Area) => ({ Country: 'GBR', Town: area.town, Postcode: area.postcode });
 
-/** The total of a rate in pence, or null when any part of it is not in pounds. */
-export function rateInPence(rate: Rate): number | null {
-  let pence = 0;
-  for (const part of [rate.shipping_amount, rate.insurance_amount, rate.confirmation_amount, rate.other_amount]) {
-    if (part === undefined || part === null) continue;
-    if (typeof part.amount !== 'number' || !(part.amount >= 0)) return null;
-    if (part.amount > 0 && String(part.currency).toLowerCase() !== 'gbp') return null;
-    pence += part.amount * 100;
-  }
-  // Up to a whole penny, without rounding 3.29 up to 3.30.
-  const total = Math.ceil(Number(pence.toFixed(4)));
-  return total > 0 ? total : null;
+async function quotes(from: Area, to: Area, parcel: Packed, box: readonly number[], pence: number): Promise<Quote[]> {
+  const [Length, Width, Height] = box;
+  const response = await fetch(`${account().host}/api/quotes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      CollectionAddress: place(from),
+      DeliveryAddress: place(to),
+      Parcels: [{ Value: pence / 100, Weight: parcel.grams / 1000, Length, Width, Height }],
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (response.status === 401) signedIn = undefined;
+  if (!response.ok) throw new Error(`Parcel2Go answered ${response.status} to a quote`);
+  const { Quotes: found } = await response.json() as { Quotes?: unknown };
+  if (!Array.isArray(found)) throw new Error('Parcel2Go sent no list of quotes');
+  return found;
 }
 
-/** The price for the best service offered, or null when it cannot be sent this way. */
-export function readRates(method: LiveMethod, rates: Rate[]): LivePrice | null {
-  for (const service of services[method]) {
-    for (const rate of rates) {
-      if (rate.service_code !== service || rate.validation_status === 'invalid') continue;
-      const pence = rateInPence(rate);
-      if (pence === null) continue;
-      const days = rate.delivery_days;
-      return { pence, days: typeof days === 'number' && days >= 1 && days <= 30 ? Math.ceil(days) : null };
-    }
+/** Working days between two dates, or null when they make no sense. */
+function daysBetween(first: unknown, last: unknown): number | null {
+  if (typeof first !== 'string' || typeof last !== 'string') return null;
+  const day = (value: string) => Date.parse(`${value.slice(0, 10)}T00:00:00Z`);
+  const end = day(last);
+  let at = day(first), days = 0;
+  if (!(end > at) || end - at > 45 * 86_400_000) return null;
+  while (at < end) {
+    at += 86_400_000;
+    if (![0, 6].includes(new Date(at).getUTCDay())) days++;
   }
-  return null;
+  return Math.max(days, 1);
+}
+
+/**
+ * The cheapest a carrier will collect it from the seller's door and take it to
+ * the buyer's, so the price also covers a seller who drops it off. Null when
+ * the carrier will not take it.
+ */
+export function readQuotes(method: LiveMethod, found: Quote[], grams: number): LivePrice | null {
+  let best: LivePrice | null = null;
+  for (const { Service: service, TotalPrice: price, CurrencyCode: currency, ...quote } of found) {
+    if (!couriers[method].test(String(service?.CourierName ?? ''))) continue;
+    if (service?.CollectionType !== 'Door' || service.DeliveryType !== 'Door') continue;
+    if (typeof service.MaxWeight === 'number' && service.MaxWeight * 1000 < grams) continue;
+    if (typeof price !== 'number' || !(price > 0) || (currency ?? 'GBP') !== 'GBP') continue;
+    // Up to a whole penny, without rounding 3.29 up to 3.30.
+    const pence = Math.ceil(Number((price * 100).toFixed(4)));
+    if (!best || pence < best.pence) best = { pence, days: daysBetween(quote.Collection, quote.EstimatedDeliveryDate) };
+  }
+  return best;
 }
 
 /** Prices hold for half an hour, so going back and forth in checkout asks once. */
-const remembered = new Map<string, { until: number; price: LivePrice | null }>();
+const remembered = new Map<string, { until: number; quotes: Promise<Quote[]> }>();
 const holdFor = 30 * 60_000;
 
 /** What it costs now. Null when the carrier will not take it. Throws when it cannot be asked. */
-export async function livePrice(method: LiveMethod, from: Area, to: Area, parcel: Packed): Promise<LivePrice | null> {
+export async function livePrice(
+  method: LiveMethod, from: Area, to: Area, parcel: Packed, valuePence: number,
+): Promise<LivePrice | null> {
   if (parcel.size === 'large') return null;
-  const known = [method, from.postcode, to.postcode, parcel.size, parcel.grams].join('|');
-  const old = remembered.get(known);
-  if (old && old.until > Date.now()) return old.price;
-  if (shippingKey.value() === 'none') throw new Error('There is no ShipStation key yet');
-  const box = boxes[parcel.size];
-  const [length, width, height] = box.size;
-  const answer = await ask<{ rate_response?: { rates?: Rate[] } }>('POST', '/rates', {
-    rate_options: { carrier_ids: [await carrierFor(method)], service_codes: services[method] },
-    shipment: {
-      validate_address: 'no_validation',
-      ship_from: place(from),
-      ship_to: place(to),
-      packages: [{
-        ...(method === 'royal_mail' && { package_code: box.royalMail }),
-        weight: { value: parcel.grams, unit: 'gram' },
-        dimensions: { unit: 'centimeter', length, width, height },
-      }],
-    },
-  });
-  const price = readRates(method, answer.rate_response?.rates ?? []);
-  if (remembered.size > 2000) remembered.clear();
-  remembered.set(known, { until: Date.now() + holdFor, price });
-  return price;
+  // One answer has every carrier in it, so both share it.
+  const known = [from.postcode, to.postcode, parcel.size, parcel.grams, valuePence].join('|');
+  let held = remembered.get(known);
+  if (!held || held.until < Date.now()) {
+    if (remembered.size > 500) remembered.clear();
+    held = { until: Date.now() + holdFor, quotes: quotes(from, to, parcel, boxes[parcel.size], valuePence) };
+    remembered.set(known, held);
+    held.quotes.catch(() => remembered.delete(known));
+  }
+  return readQuotes(method, await held.quotes, parcel.grams);
 }
