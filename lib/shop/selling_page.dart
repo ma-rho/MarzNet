@@ -164,12 +164,16 @@ class _SellingPageState extends State<SellingPage> {
                 keyboardType: TextInputType.datetime,
                 textInputAction: TextInputAction.done,
                 enabled: !_busy,
-                helperText: 'Day, month and year, like 17/05/1990. You must be 18 or over to sell. '
-                    'MarzNet passes it to Stripe and does not keep it.',
                 errorText: _tried && readBirthday(_born.text) == null
                     ? 'Enter it as day, month and year, like 17/05/1990.'
                     : null,
                 onSubmitted: (_) => _start(),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Day, month and year, like 17/05/1990. You must be 18 or over to sell. MarzNet '
+                'passes it to Stripe and does not keep it.',
+                style: quiet.copyWith(fontSize: 14),
               ),
               const SizedBox(height: 24),
             ],

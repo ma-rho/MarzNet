@@ -215,12 +215,12 @@ void main() {
       },
       'deliverTo': {'name': 'Bea Example', 'line1': '1 High Street', 'town': 'London', 'postcode': 'SE5 8AB'},
     });
-    await _pump(tester, OrderPage(order: order, selling: true));
+    await _pump(tester, OrderPage(order: order, selling: true), height: 1600);
     expect(find.text('1 High Street, London, SE5 8AB'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('£23.00'), findsOneWidget);
     expect(find.text('Buyer fee'), findsNothing);
-    await _pump(tester, OrderPage(order: order, selling: false));
+    await _pump(tester, OrderPage(order: order, selling: false), height: 1600);
     expect(find.text('£24.49'), findsOneWidget);
     expect(find.text('Message the seller'), findsOneWidget);
 
