@@ -392,3 +392,28 @@ test('messages from MarzNet: only their owner reads them, only the server writes
     await assertFails(setDoc(doc(ann, path), { uid: 'ann' }));
   }
 });
+
+test('addresses: only their owner reads or writes them, in full and with a postcode', async () => {
+  const home = { name: 'Ann', line1: '1 High Street', line2: '', town: 'London', postcode: 'SE15 4QN', note: '', usedAt: serverTimestamp() };
+  await assertSucceeds(setDoc(doc(ann, 'users/ann/addresses/a'), home));
+  await assertSucceeds(getDocs(collection(ann, 'users/ann/addresses')));
+  for (const other of [ben, guest]) {
+    await assertFails(getDoc(doc(other, 'users/ann/addresses/a')));
+    await assertFails(setDoc(doc(other, 'users/ann/addresses/b'), home));
+  }
+  for (const wrong of [{ postcode: 'se154qn' }, { postcode: '' }, { line1: '' }, { note: 'x'.repeat(201) }, { price: 1 }, { usedAt: Timestamp.fromMillis(0) }]) {
+    await assertFails(setDoc(doc(ann, 'users/ann/addresses/b'), { ...home, ...wrong }));
+  }
+  await assertSucceeds(deleteDoc(doc(ann, 'users/ann/addresses/a')));
+});
+
+test('selling: the shop window is public, where a seller lives is not, and only the server writes', async () => {
+  await assertSucceeds(getDoc(doc(guest, 'sellers/ann')));
+  await assertSucceeds(getDoc(doc(guest, 'settings/fees')));
+  await assertSucceeds(getDocs(collection(ann, 'sellers/ann/deliveryMethods')));
+  await assertFails(getDocs(collection(ben, 'sellers/ann/deliveryMethods')));
+  await assertFails(getDoc(doc(ann, 'users/ann/private/seller')));
+  for (const path of ['sellers/ann', 'sellers/ann/deliveryMethods/local', 'settings/fees', 'users/ann/private/seller']) {
+    await assertFails(setDoc(doc(ann, path), { ownDelivery: true, percent: 0 }));
+  }
+});

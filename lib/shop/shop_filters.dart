@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/listing.dart';
 
 enum ShopSort {
@@ -32,6 +33,8 @@ class ShopFilters {
   final Set<String> sizes;
   final Set<ItemCondition> conditions;
   final String brand;
+
+  /// As shown to buyers, with the buyer fee.
   final int? minPence;
   final int? maxPence;
 
@@ -60,7 +63,7 @@ class ShopFilters {
       ].where((on) => on).length;
 
   bool matches(FeedPost post, {String query = '', Set<String> following = const {}}) {
-    final pence = post.pence;
+    final pence = switch (post.pence) { final asked? => Fees.current.shown(asked), null => null };
     return post.isForSale &&
         pence != null &&
         (category == null || post.category == category) &&
@@ -108,8 +111,15 @@ class ShopFilters {
         items = items.where('category', isEqualTo: category!.name);
       }
       if (byPrice) {
-        if (minPence != null) items = items.where('price', isGreaterThanOrEqualTo: minPence! / 100);
-        if (maxPence != null) items = items.where('price', isLessThanOrEqualTo: maxPence! / 100);
+        // The database holds sellers' prices. A few pence more either way is
+        // left for [matches] to settle.
+        double asked(int shown, int spare) => (Fees.current.behind(shown) + spare) / 100;
+        if (minPence != null) {
+          items = items.where('price', isGreaterThanOrEqualTo: asked(minPence!, -2));
+        }
+        if (maxPence != null) {
+          items = items.where('price', isLessThanOrEqualTo: asked(maxPence!, 2));
+        }
         items = items.orderBy('price', descending: sort == ShopSort.dearest);
       } else {
         items = items.orderBy('timestamp', descending: true);

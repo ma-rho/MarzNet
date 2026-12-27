@@ -428,7 +428,9 @@ class _SoundIdsState extends State<_SoundIds> {
               title: 'Sounds could not be loaded',
               message: 'Check your connection, then try again.',
               actionLabel: 'Try again',
-              onAction: () => setState(() => _sounds = widget.load()),
+              onAction: () => setState(() {
+                _sounds = widget.load();
+              }),
             );
           }
           if (sounds == null) return const Center(child: OrbitLoader(size: 48));

@@ -7,6 +7,7 @@ import { countToday } from './limits.js';
 import { listingFields, readListing, readPhotos, readStatus } from './listing.js';
 import { readReport, reportsADay } from './report.js';
 
+export { getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
 export { registerDevice } from './devices.js';
 export { brevoWebhook } from './email/reports.js';
 export { sendEmail } from './email/send.js';

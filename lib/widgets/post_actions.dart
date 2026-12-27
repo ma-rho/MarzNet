@@ -10,6 +10,7 @@ import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/share_service.dart';
+import 'package:myapp/shop/checkout_page.dart';
 import 'package:myapp/widgets/comment_section.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/report_sheet.dart';
@@ -150,11 +151,12 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     await changeList(() => PostList.cart.add(postId), signIn: _cartSignIn);
   }
 
-  // Payments are not built yet, so buying leads to the cart, which says so.
+  /// Straight to the checkout with this item alone. The cart stays as it is.
   Future<void> buy() async {
-    final ready = PostList.cart.contains(postId) ||
-        await changeList(() => PostList.cart.add(postId), signIn: _cartSignIn);
-    if (ready && mounted) await openCart(context);
+    if (me == null) return say('Sign in to buy things.');
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => CheckoutPage(postIds: [postId])),
+    );
   }
 
   Future<void> openPostMenu() async {

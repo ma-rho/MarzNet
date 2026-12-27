@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/listing.dart';
 import 'package:myapp/shop/shop_filters.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -147,6 +148,24 @@ class ListingFields extends StatelessWidget {
                   const SizedBox(width: 16),
                   _Stock(stock: form.stock, onChanged: (n) => form.choose(() => form.stock = n)),
                 ],
+              ),
+              ValueListenableBuilder(
+                valueListenable: form.price,
+                builder: (context, typed, _) {
+                  final pence = readPence(typed.text);
+                  if (pence == null || pence < ListingForm.lowestPence) return const SizedBox();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'You get ${pounds(pence)}. Buyers see ${pounds(Fees.current.shown(pence))}, '
+                      'which includes MarzNet\u2019s fee.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  );
+                },
               ),
               const SizedBox(height: 18),
               _Picker(

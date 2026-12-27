@@ -25,17 +25,14 @@ Future<void> _pump(WidgetTester tester, Widget child, {double textScale = 1}) as
 
 void main() {
   test('only posts with a real price are for sale', () {
-    expect(Price.of({'price': 12.5, 'currency': 'GBP'})?.label, '£12.50');
+    // With the buyer fee of 5% and 49p, as in the marketplace plan.
+    expect(Price.of({'price': 20, 'currency': 'GBP'})?.label, '£21.49');
+    expect(Price.of({'price': 1, 'pricePence': 1000})?.label, '£10.99');
     expect(Price.of({'price': 1200, 'currency': 'JPY'})?.label, contains('1,200'));
-    expect(Price.of({'price': 5})?.label, '£5.00');
+    expect(Price.of({'price': 5})?.label, '£5.74');
     for (final price in [null, 0, -3, '12', double.nan, double.infinity]) {
       expect(Price.of({'price': price, 'currency': 'GBP'}), isNull, reason: '$price');
     }
-  });
-
-  test('totals keep currencies apart', () {
-    final totals = Price.totals(const [Price(10, 'GBP'), Price(2.5, 'GBP'), Price(4, 'EUR')]);
-    expect(totals.map((t) => t.label), ['£12.50', '€4.00']);
   });
 
   testWidgets('a priced post offers the cart and buying', (tester) async {
@@ -71,31 +68,38 @@ void main() {
     expect(find.byTooltip('Cart, 3 items'), findsOneWidget);
   });
 
-  testWidgets('the cart lists items, adds up and cannot take money yet', (tester) async {
+  testWidgets('the cart lists items and adds up', (tester) async {
     String? removed;
     final opened = <String>[];
+    var checkouts = 0;
     await _pump(
       tester,
       CartView(
         lines: [
           CartLine.fromPost('a', {
             'type': 'product', 'productName': 'Green work jacket', 'price': 45, 'currency': 'GBP',
+            'authorId': 'ann',
           }),
           CartLine.fromPost('b', {
             'type': 'product', 'productName': 'Tote bag', 'price': 12.5, 'currency': 'GBP',
+            'authorId': 'ann',
           }),
           CartLine.fromPost('c', null),
         ],
         onRemove: (id) => removed = id,
         onOpen: opened.add,
+        onCheckout: () => checkouts++,
       ),
     );
-    expect(find.text('£57.50'), findsOneWidget);
+    // £57.50, with 5% and 49p charged once, as both are from one seller.
+    expect(find.text('£60.87'), findsOneWidget);
+    expect(find.textContaining('saves you £0.49'), findsOneWidget);
     await tester.tap(find.text('Tote bag'));
     await tester.tap(find.text('No longer for sale'));
     expect(opened, ['b']);
     expect(find.text('No longer for sale'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+    await tester.tap(find.text('Checkout'));
+    expect(checkouts, 1);
     await tester.tap(find.byTooltip('Remove Tote bag'));
     expect(removed, 'b');
   });
@@ -123,7 +127,7 @@ void main() {
         textScale: 1.6,
       );
       await tester.pump();
-      expect(find.text('£45.00'), findsOneWidget);
+      expect(find.text('£47.74'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
     await _pump(tester, LinkedItem(itemId: 'gone', load: (_) async => null));

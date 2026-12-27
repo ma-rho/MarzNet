@@ -121,13 +121,8 @@ extension ListingPost on FeedPost {
   String get itemDescription => _said('description');
   int get stock => data['stock'] is int ? data['stock'] as int : 1;
 
-  /// Older items kept their price in pounds only.
-  int? get pence => data['pricePence'] is int
-      ? data['pricePence'] as int
-      : switch (Price.of(data)) {
-          final Price price => (price.amount * 100).round(),
-          null => null,
-        };
+  /// What the seller asks for, before the buyer fee.
+  int? get pence => Price.penceOf(data);
 }
 
 /// Reads "12", "12.5", "12,50", "£12.50" or "1,200" as pence. Null when it is

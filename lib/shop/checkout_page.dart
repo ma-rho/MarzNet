@@ -1,0 +1,354 @@
+import 'package:flutter/material.dart';
+import 'package:myapp/services/people.dart';
+import 'package:myapp/services/server.dart';
+import 'package:myapp/shop/address.dart';
+import 'package:myapp/shop/address_page.dart';
+import 'package:myapp/shop/delivery.dart';
+import 'package:myapp/shop/fees.dart';
+import 'package:myapp/widgets/form_controls.dart';
+import 'package:myapp/widgets/orbit.dart';
+
+/// Where someone chooses an address and delivery, and sees the whole price.
+/// Paying is not built yet, so its button stays off.
+class CheckoutPage extends StatefulWidget {
+  const CheckoutPage({
+    super.key,
+    required this.postIds,
+    this.book = const AddressBook(),
+    this.price = Server.priceBasket,
+    this.sellerName = _nameOf,
+  });
+
+  final List<String> postIds;
+  final AddressBook book;
+  final Future<Quote> Function(List<String> postIds, String? addressId) price;
+  final Future<String> Function(String uid) sellerName;
+
+  static Future<String> _nameOf(String uid) async => (await People.instance.load(uid)).name;
+
+  @override
+  State<CheckoutPage> createState() => _CheckoutPageState();
+}
+
+class _CheckoutPageState extends State<CheckoutPage> {
+  late final _addresses = widget.book.watch();
+  final _names = <String, Future<String>>{};
+
+  /// What each seller's part is sent with, once chosen by hand.
+  final _chosen = <String, DeliveryMethod>{};
+
+  String? _addressId;
+  Address? _address;
+  bool _started = false;
+
+  Quote? _quote;
+  String? _error;
+
+  /// Goes up with each request, so a slow old answer cannot replace a new one.
+  int _asked = 0;
+
+  Future<void> _ask() async {
+    final mine = ++_asked;
+    setState(() {
+      _quote = null;
+      _error = null;
+    });
+    try {
+      final quote = await widget.price(widget.postIds, _addressId);
+      if (mounted && mine == _asked) setState(() => _quote = quote);
+    } catch (e) {
+      debugPrint('Could not price the basket: $e');
+      if (!mounted || mine != _asked) return;
+      setState(
+        () => _error = e is ServerException
+            ? e.message
+            : 'The price could not be worked out. Check your connection, then try again.',
+      );
+    }
+  }
+
+  /// Follows the address book: starts with the address used last, and prices
+  /// again when the chosen one changes.
+  void _follow(List<SavedAddress> addresses) {
+    final chosen = addresses.where((saved) => saved.id == _addressId).firstOrNull ??
+        addresses.firstOrNull;
+    final changed = chosen?.id != _addressId || chosen?.address.postcode != _address?.postcode;
+    _address = chosen?.address;
+    if (_started && !changed) return;
+    _started = true;
+    _addressId = chosen?.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _ask();
+    });
+  }
+
+  Future<void> _chooseAddress() async {
+    final id = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => AddressesPage(choosing: true, book: widget.book)),
+    );
+    if (id == null || !mounted || id == _addressId) return;
+    // The address book has its details, and notices if the price may differ.
+    setState(() => _addressId = id);
+  }
+
+  /// What they chose, or the cheapest that comes to them. Collecting is never
+  /// assumed, though it is free.
+  DeliveryOption? _optionFor(SellerQuote seller) =>
+      seller.options.where((one) => one.method == _chosen[seller.sellerId]).firstOrNull ??
+      seller.options.where((one) => one.method != DeliveryMethod.collection).firstOrNull ??
+      seller.options.firstOrNull;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Checkout')),
+        body: StreamBuilder(
+          stream: _addresses,
+          builder: (context, snapshot) {
+            if (snapshot.data case final addresses?) {
+              _follow(addresses);
+            } else if (!snapshot.hasError) {
+              return const Center(child: OrbitLoader(size: 48));
+            } else {
+              return const EmptyState(
+                title: 'Checkout could not be opened',
+                message: 'Check your connection, then try again.',
+              );
+            }
+            return _body(context);
+          },
+        ),
+      );
+
+  Widget _body(BuildContext context) {
+    final quote = _quote;
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              ListTile(
+                contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                leading: const Icon(Icons.place_outlined),
+                title: Text(_address == null ? 'Add your address' : _address!.name),
+                subtitle: Text(_address?.place ?? 'To see every way it can be delivered'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _chooseAddress,
+              ),
+              const Divider(),
+              if (_error case final error?)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          error,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 16, height: 1.4),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(onPressed: _ask, child: const Text('Try again')),
+                    ],
+                  ),
+                )
+              else if (quote == null)
+                const Padding(
+                  padding: EdgeInsets.all(48),
+                  child: Center(child: OrbitLoader(size: 48)),
+                )
+              else ...[
+                for (final seller in quote.sellers)
+                  _SellerPart(
+                    quote: seller,
+                    name: _names.putIfAbsent(
+                      seller.sellerId,
+                      () => widget.sellerName(seller.sellerId),
+                    ),
+                    chosen: _optionFor(seller),
+                    onChosen: (method) => setState(() => _chosen[seller.sellerId] = method),
+                  ),
+                if (quote.unavailable.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: Text(
+                      quote.unavailable.length == 1
+                          ? 'One item is left out: ${quote.unavailable.values.first}'
+                          : '${quote.unavailable.length} items are left out, as they cannot be '
+                              'bought now.',
+                      style: TextStyle(
+                        fontSize: 15,
+                        height: 1.4,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        if (quote != null && quote.sellers.isNotEmpty) _total(context, quote),
+      ],
+    );
+  }
+
+  Widget _total(BuildContext context, Quote quote) {
+    final scheme = Theme.of(context).colorScheme;
+    int sum(int Function(SellerQuote seller) of) =>
+        quote.sellers.fold(0, (total, seller) => total + of(seller));
+    final items = sum((seller) => seller.itemsPence);
+    final fee = sum((seller) => seller.feePence);
+    final delivery = sum((seller) => _optionFor(seller)?.pence ?? 0);
+    final complete = quote.sellers.every((seller) => seller.options.isNotEmpty);
+    Widget line(String label, String amount, {bool strong = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: MergeSemantics(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: strong ? 17 : 15,
+                      fontWeight: strong ? FontWeight.w700 : null,
+                    ),
+                  ),
+                ),
+                Text(
+                  amount,
+                  style: TextStyle(
+                    fontSize: strong ? 18 : 15,
+                    fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    return DecoratedBox(
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outlineVariant))),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              line('Items', pounds(items)),
+              line('Buyer fee', pounds(fee)),
+              line('Delivery', complete ? (delivery == 0 ? 'Free' : pounds(delivery)) : 'Not set'),
+              const SizedBox(height: 4),
+              line(
+                complete ? 'Total' : 'Total before delivery',
+                pounds(items + fee + (complete ? delivery : 0)),
+                strong: true,
+              ),
+              const SizedBox(height: 12),
+              // Payments are not built yet, so this must not look ready.
+              const PrimaryButton(label: 'Pay', onPressed: null),
+              const SizedBox(height: 8),
+              Text(
+                'Payments are not open yet. Nothing has been ordered.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One seller's items, and how they can be delivered.
+class _SellerPart extends StatelessWidget {
+  const _SellerPart({
+    required this.quote,
+    required this.name,
+    required this.chosen,
+    required this.onChosen,
+  });
+
+  final SellerQuote quote;
+  final Future<String> name;
+  final DeliveryOption? chosen;
+  final ValueChanged<DeliveryMethod> onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final quiet = TextStyle(fontSize: 14, height: 1.4, color: scheme.onSurfaceVariant);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
+          child: FutureBuilder(
+            future: name,
+            builder: (context, snapshot) => Semantics(
+              header: true,
+              child: Text(
+                'From ${snapshot.data ?? 'the seller'}',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ),
+        for (final item in quote.items)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text(item.name, style: const TextStyle(fontSize: 16))),
+                const SizedBox(width: 12),
+                Text(pounds(item.pence), style: const TextStyle(fontSize: 16)),
+              ],
+            ),
+          ),
+        const SizedBox(height: 6),
+        if (quote.options.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text(
+              quote.refusals.isEmpty
+                  ? 'This seller has not set up delivery yet.'
+                  : 'This seller cannot deliver this to you yet.',
+              style: const TextStyle(fontSize: 16),
+            ),
+          )
+        else
+          RadioGroup<DeliveryMethod>(
+            groupValue: chosen?.method,
+            onChanged: (method) {
+              if (method != null) onChosen(method);
+            },
+            child: Column(
+              children: [
+                for (final option in quote.options)
+                  RadioListTile<DeliveryMethod>(
+                    value: option.method,
+                    title: Text(option.label),
+                    subtitle: Text(option.when),
+                    secondary: Text(
+                      option.price,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        for (final reason in quote.refusals)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Text(reason, style: quiet),
+          ),
+        const SizedBox(height: 14),
+        const Divider(),
+      ],
+    );
+  }
+}

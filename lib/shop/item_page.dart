@@ -7,7 +7,10 @@ import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/services/server.dart';
+import 'package:myapp/shop/delivery.dart';
+import 'package:myapp/shop/delivery_settings_page.dart';
 import 'package:myapp/shop/edit_listing_page.dart';
+import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/listing.dart';
 import 'package:myapp/shop/shop_filters.dart';
 import 'package:myapp/widgets/creators.dart';
@@ -42,6 +45,8 @@ class _ItemPageState extends State<ItemPage> with PostActions {
   bool _changing = false;
 
   FeedPost get _item => FeedPost(id: postId, data: post);
+
+  late Future<DeliverySummary> _delivery = DeliverySummary.load(authorId);
 
   late final _bySeller = MergedPager(
     ofTypeBy(authorId, 'product'),
@@ -96,6 +101,16 @@ class _ItemPageState extends State<ItemPage> with PostActions {
     }
   }
 
+  Future<void> _setUpDelivery() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const DeliverySettingsPage()),
+    );
+    if (!mounted) return;
+    setState(() {
+      _delivery = DeliverySummary.load(authorId);
+    });
+  }
+
   void _ask() {
     if (me == null) return say('Sign in to message the seller.');
     Navigator.of(context).push(
@@ -144,10 +159,20 @@ class _ItemPageState extends State<ItemPage> with PostActions {
               post: _item,
               hearts: hearts,
               onDoubleTap: doubleTapLike,
+              isOwn: isOwn,
               isLiked: isLiked,
               likeCount: likeCount,
               onLike: toggleLike,
               onComments: openComments,
+            ),
+            FutureBuilder(
+              future: _delivery,
+              builder: (context, snapshot) => snapshot.data == null
+                  ? const SizedBox.shrink()
+                  : DeliveryLines(
+                      lines: snapshot.data!.lines(_item.parcel),
+                      onSetUp: isOwn ? _setUpDelivery : null,
+                    ),
             ),
             const SizedBox(height: 8),
             CreatorRow(uid: authorId),
@@ -217,6 +242,7 @@ class ItemDetailsView extends StatelessWidget {
     required this.onComments,
     this.onDoubleTap,
     this.hearts = 0,
+    this.isOwn = false,
   });
 
   final FeedPost post;
@@ -226,6 +252,7 @@ class ItemDetailsView extends StatelessWidget {
   final VoidCallback onComments;
   final VoidCallback? onDoubleTap;
   final int hearts;
+  final bool isOwn;
 
   @override
   Widget build(BuildContext context) {
@@ -300,6 +327,14 @@ class ItemDetailsView extends StatelessWidget {
                   style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600, height: 1.3),
                 ),
               ),
+              if (post.pence case final pence? when isOwn)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'You get ${pounds(pence)}',
+                    style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
+                  ),
+                ),
               if (post.isSold || post.isPaused)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -345,6 +380,66 @@ class ItemDetailsView extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The ways an item can be delivered. Its seller can change them.
+class DeliveryLines extends StatelessWidget {
+  const DeliveryLines({super.key, required this.lines, this.onSetUp});
+
+  final List<({DeliveryMethod method, String label, String price})> lines;
+  final VoidCallback? onSetUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Delivery', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          if (lines.isEmpty)
+            Text(
+              onSetUp == null
+                  ? 'The seller has not set up delivery for this yet.'
+                  : 'Nobody can buy this until you set up delivery for its parcel size.',
+              style: TextStyle(fontSize: 15, height: 1.4, color: scheme.onSurfaceVariant),
+            ),
+          for (final line in lines)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: MergeSemantics(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(line.method.icon, size: 20, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(line.label, style: const TextStyle(fontSize: 15))),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        line.price,
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (onSetUp != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: onSetUp,
+                child: Text(lines.isEmpty ? 'Set up delivery' : 'Change delivery options'),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

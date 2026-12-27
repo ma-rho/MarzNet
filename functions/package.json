@@ -6,8 +6,8 @@
   "engines": { "node": "22" },
   "scripts": {
     "build": "tsc",
-    "test": "tsc && node --test test/listing.test.mjs test/sound.test.mjs test/email.test.mjs",
-    "test:server": "tsc && node test/prepare-emulator.mjs && firebase --config ../firebase.json --project demo-marznet emulators:exec --only auth,firestore,functions,storage \"node --test test/server.test.mjs test/email-server.test.mjs\""
+    "test": "tsc && node --test test/listing.test.mjs test/sound.test.mjs test/email.test.mjs test/checkout.test.mjs",
+    "test:server": "tsc && node test/prepare-emulator.mjs && firebase --config ../firebase.json --project demo-marznet emulators:exec --only auth,firestore,functions,storage \"node --test test/server.test.mjs test/email-server.test.mjs test/checkout-server.test.mjs\""
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",

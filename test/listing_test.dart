@@ -91,7 +91,7 @@ void main() {
     expect(older.isForSale, isTrue);
     expect(older.pence, 1250);
     expect(CartLine.fromPost('a', _item('a', more: {'status': 'sold'}).data).price, isNull);
-    expect(CartLine.fromPost('a', _item('a').data).price?.amount, 45);
+    expect(CartLine.fromPost('a', _item('a').data).price?.amount, 47.74);
   });
 
   test('filters narrow by everything chosen, and search ignores accents', () {
@@ -106,8 +106,8 @@ void main() {
       (const ShopFilters(conditions: {ItemCondition.brandNew}), false),
       (const ShopFilters(brand: 'cafe'), true),
       (const ShopFilters(brand: 'Other'), false),
-      (const ShopFilters(minPence: 4500, maxPence: 4500), true),
-      (const ShopFilters(maxPence: 4499), false),
+      (const ShopFilters(minPence: 4774, maxPence: 4774), true),
+      (const ShopFilters(maxPence: 4773), false),
       (const ShopFilters(followedOnly: true), false),
     ]) {
       expect(filters.matches(item), fits, reason: '${filters.count}');
@@ -267,7 +267,7 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    for (final text in ['£45.00', 'Green work jacket', 'Sold', 'Good', 'Café Noir', 'Small parcel']) {
+    for (final text in ['£47.74', 'Green work jacket', 'Sold', 'Good', 'Café Noir', 'Small parcel']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
   });

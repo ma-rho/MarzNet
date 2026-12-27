@@ -282,3 +282,74 @@ class ChosenFileTile extends StatelessWidget {
     );
   }
 }
+
+/// A page of fields that scrolls, with an error and one button kept below it.
+class FormBody extends StatelessWidget {
+  const FormBody({
+    super.key,
+    required this.children,
+    required this.button,
+    required this.onDone,
+    this.busy = false,
+    this.error,
+  });
+
+  final List<Widget> children;
+  final String button;
+  final VoidCallback? onDone;
+  final bool busy;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          Expanded(
+            child: AbsorbPointer(
+              absorbing: busy,
+              child: SingleChildScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final child in children)
+                          Padding(padding: const EdgeInsets.only(bottom: 14), child: child),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            fontSize: 15,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ),
+                  PrimaryButton(label: button, busy: busy, onPressed: onDone),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+}

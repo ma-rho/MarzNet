@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -5,6 +7,7 @@ import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:myapp/app/auth_gate.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/photos.dart';
+import 'package:myapp/shop/fees.dart';
 import 'firebase_options.dart';
 
 void main() async {
@@ -23,6 +26,9 @@ void main() async {
   }
 
   keepPhotosOnPhone = true;
+
+  // Prices use the launch fees until this answers.
+  unawaited(Fees.load());
 
   // Run the application.
   runApp(const MainApp());

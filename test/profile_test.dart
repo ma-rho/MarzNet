@@ -145,7 +145,7 @@ void main() {
     await tester.tap(find.text('Shop'));
     await tester.pumpAndSettle();
     expect(find.text('Work jacket 0'), findsOneWidget);
-    expect(find.text('£45.00'), findsOneWidget);
+    expect(find.text('£47.74'), findsOneWidget);
     await tester.tap(find.text('Music'));
     await tester.pumpAndSettle();
     expect(find.byType(TrackRow), findsOneWidget);
