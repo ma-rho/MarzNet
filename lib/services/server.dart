@@ -1,6 +1,8 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:myapp/shop/delivery.dart';
+import 'package:myapp/shop/payment.dart';
+import 'package:myapp/shop/selling.dart';
 
 /// Something MarzNet's server would not do, in words to show the person.
 class ServerException implements Exception {
@@ -71,6 +73,48 @@ class Server {
   /// What a basket costs, and how each seller can deliver it.
   static Future<Quote> priceBasket(List<String> postIds, String? addressId) async =>
       Quote.read(await _call('getDeliveryOptions', {'items': postIds, 'addressId': addressId}));
+
+  /// How far this person is with signing up to sell.
+  static Future<SellerState> checkSelling() async =>
+      SellerState.read(await _call('checkSelling', const {}));
+
+  /// Stripe's page to sign up to sell, or to carry on. [born] is only needed
+  /// the first time, as "1990-05-17".
+  static Future<Uri> startSelling({String? born}) async => Uri.parse(
+        (await _call(
+          'startSelling',
+          {if (born != null) 'born': born},
+          wait: const Duration(minutes: 1),
+        ))['url'] as String,
+      );
+
+  /// Holds the items while this person pays. [delivery] has a method's ID for
+  /// each seller, and the server refuses a total that is not the real one.
+  static Future<StartedPayment> startCheckout({
+    required List<String> postIds,
+    required String? addressId,
+    required Map<String, String> delivery,
+    required int totalPence,
+  }) async {
+    final answer = await _call(
+      'startCheckout',
+      {'items': postIds, 'addressId': addressId, 'delivery': delivery, 'totalPence': totalPence},
+      wait: const Duration(minutes: 1),
+    );
+    return (
+      checkoutId: answer['checkoutId'] as String,
+      clientSecret: answer['clientSecret'] as String,
+      publicKey: answer['publicKey'] as String,
+    );
+  }
+
+  /// "paid", "paying" or "closed", as Stripe tells the server.
+  static Future<String> checkPayment(String checkoutId) async =>
+      (await _call('checkPayment', {'checkoutId': checkoutId}))['status'] as String;
+
+  /// Puts the items back for others, unless the payment went through.
+  static Future<String> cancelCheckout(String checkoutId) async =>
+      (await _call('cancelCheckout', {'checkoutId': checkoutId}))['status'] as String;
 
   /// Turns an uploaded recording into a sound. Long ones take a little while.
   static Future<void> createSound(Map<String, dynamic> sound) =>

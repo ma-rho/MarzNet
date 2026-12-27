@@ -74,6 +74,10 @@ service cloud.firestore {
       match /private/pickup {
         allow get: if isUser(userId);
       }
+      // How far they are with signing up to sell. Stripe keeps their documents.
+      match /private/seller {
+        allow get: if isUser(userId);
+      }
 
       // Which chats and activity this person has seen, for unread badges.
       match /private/reads {
@@ -285,8 +289,12 @@ service cloud.firestore {
     // An order holds a copy of where it goes. Nobody can change it from the
     // app, so a seller sees the buyer's address but can never edit it.
     match /orders/{orderId} {
-      allow get: if request.auth != null &&
-        request.auth.uid in [resource.data.buyerId, resource.data.sellerId];
+      allow read: if request.auth != null &&
+        (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid);
+    }
+    // What someone is paying for. Only the server moves it on.
+    match /checkouts/{checkoutId} {
+      allow get: if request.auth != null && resource.data.buyerId == request.auth.uid;
     }
     // The buyer fee, which is part of every price shown.
     match /settings/fees {

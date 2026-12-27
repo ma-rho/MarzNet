@@ -1,0 +1,178 @@
+// Runs against the emulators, with a stand-in for Stripe: npm run test:server
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { after, before, test } from 'node:test';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth } from 'firebase/auth';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { getApp, initializeApp as initializeAdmin } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+
+process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
+initializeAdmin({ projectId: 'demo-marznet' }, 'payment');
+const db = getFirestore(getApp('payment'));
+
+// Remembers accounts and payments, as Stripe does.
+const accounts = new Map();
+const payments = new Map();
+const seen = [];
+let refuses = false;
+const stand = createServer(async (request, response) => {
+  let body = '';
+  for await (const part of request) body += part;
+  const said = Object.fromEntries(new URLSearchParams(body));
+  const answer = (data, status = 200) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
+  if (request.headers.authorization !== 'Bearer sk_test_marznet') return answer({ error: {} }, 401);
+  const path = request.url.split('?')[0].replace('/v1', '');
+  seen.push({ path, method: request.method, said });
+  if (refuses && request.method === 'POST' && path === '/payment_intents') return answer({ error: { message: 'No' } }, 402);
+  if (path === '/webhook_endpoints') return answer(request.method === 'GET' ? { data: [] } : { id: 'we_1' });
+  if (path === '/accounts') {
+    const account = { id: `acct_${accounts.size + 1}`, details_submitted: false, payouts_enabled: false, capabilities: { transfers: 'inactive' }, metadata: { uid: said['metadata[uid]'] } };
+    accounts.set(account.id, account);
+    return answer(account);
+  }
+  if (path === '/account_links') return answer({ url: `https://connect.stripe.com/setup/${said.account}` });
+  if (path === '/payment_intents') {
+    const payment = { id: `pi_${payments.size + 1}`, status: 'requires_payment_method', amount: Number(said.amount), amount_received: 0, currency: said.currency, client_secret: 'pi_secret', metadata: { checkoutId: said['metadata[checkoutId]'] } };
+    payments.set(payment.id, payment);
+    return answer(payment);
+  }
+  const [, kind, id, action] = path.split('/');
+  const found = (kind === 'accounts' ? accounts : payments).get(id);
+  if (!found) return answer({ error: { code: 'resource_missing' } }, 404);
+  if (action === 'cancel') {
+    if (found.status === 'succeeded') return answer({ error: { code: 'payment_intent_unexpected_state' } }, 400);
+    found.status = 'canceled';
+  }
+  return answer(found);
+});
+const pay = (payment) => Object.assign(payment, { status: 'succeeded', amount_received: payment.amount });
+const paymentOf = (checkoutId) => [...payments.values()].find((one) => one.metadata.checkoutId === checkoutId);
+const webhook = (event) => fetch('http://127.0.0.1:5001/demo-marznet/europe-west2/stripeWebhook', {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event),
+}).then((response) => response.status);
+
+const apps = [];
+async function person(name) {
+  const app = initializeApp({ projectId: 'demo-marznet', apiKey: 'demo' }, `pay-${name}`);
+  apps.push(app);
+  connectAuthEmulator(getAuth(app), 'http://127.0.0.1:9099', { disableWarnings: true });
+  const { user } = await createUserWithEmailAndPassword(getAuth(app), `${name}${Date.now()}@x.test`, 'only-for-tests');
+  const functions = getFunctions(app, 'europe-west2');
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+  return { uid: user.uid, call: (endpoint, data = {}) => httpsCallable(functions, endpoint)(data).then((answer) => answer.data) };
+}
+const fails = (promise, code, words) =>
+  assert.rejects(promise, (error) => error.code === `functions/${code}` && (!words || words.test(error.message)));
+
+let sue, bob, cat;
+const item = (id, change = {}) => db.doc(`posts/${id}`).set({
+  type: 'product', authorId: sue.uid, productName: id, pricePence: 2000, currency: 'GBP', parcel: 'small', status: 'active', stock: 1, ...change,
+});
+const post = async (id) => (await db.doc(`posts/${id}`).get()).data();
+const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: { [sue.uid]: 'courier' }, totalPence: 2000 + 149 + 300, ...change });
+
+before(async () => {
+  await new Promise((resolve) => stand.listen(5058, '127.0.0.1', resolve));
+  const postcodes = createServer((_, response) => response.writeHead(200, { 'content-type': 'application/json' })
+    .end(JSON.stringify({ result: { latitude: 51.47, longitude: -0.07 } })));
+  await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
+  after(() => { postcodes.closeAllConnections(); postcodes.close(); });
+  [sue, bob, cat] = await Promise.all(['sue', 'bob', 'kit'].map(person));
+  for (const { uid } of [bob, cat]) {
+    await db.doc(`users/${uid}/addresses/home`).set({ name: 'Bob', line1: '1 High Street', line2: '', town: 'London', postcode: 'SE5 8AB', note: '' });
+  }
+  await sue.call('saveDeliveryMethod', { method: 'courier', name: 'Speedy', prices: { small: 300 }, minDays: 2, maxDays: 4 });
+});
+after(async () => {
+  stand.closeAllConnections();
+  stand.close();
+  await Promise.all(apps.map(deleteApp));
+});
+
+test('a seller signs up at Stripe, and can sell once it has checked them', async () => {
+  await item('vase');
+  assert.deepEqual(await sue.call('checkSelling'), { started: false });
+  await fails(sue.call('startSelling', { born: '2015-01-01' }), 'invalid-argument', /18 or over/);
+  assert.equal(accounts.size, 0);
+  assert.match((await sue.call('startSelling', { born: '1990-05-17' })).url, /connect\.stripe\.com/);
+  // Coming back carries on with the same account.
+  await sue.call('startSelling');
+  assert.equal(accounts.size, 1);
+  assert.equal(seen.find((one) => one.path === '/accounts').said['individual[dob][year]'], '1990');
+  const mine = () => db.doc(`users/${sue.uid}/private/seller`).get().then((one) => one.data());
+  assert.ok(!JSON.stringify(await mine()).includes('1990'), 'the date of birth is not kept');
+  await fails(bob.call('startCheckout', order('vase')), 'failed-precondition', /signing up/);
+
+  Object.assign(accounts.get('acct_1'), { details_submitted: true, payouts_enabled: true, capabilities: { transfers: 'active' } });
+  assert.equal(await webhook({ type: 'account.updated', account: 'acct_1', data: { object: { id: 'acct_1' } } }), 204);
+  assert.equal((await mine()).checksPassed, true);
+  const shop = (await db.doc(`sellers/${sue.uid}`).get()).data();
+  assert.equal(shop.canSell, true);
+  assert.ok(shop.delivery.courier && !JSON.stringify(shop).includes('acct_'));
+});
+
+test('buying holds the last one, and paying makes the order', async () => {
+  await fails(bob.call('startCheckout', order('vase', { totalPence: 1 })), 'failed-precondition', /price has just changed/);
+  assert.equal((await post('vase')).stock, 1);
+  const { checkoutId, clientSecret, publicKey } = await bob.call('startCheckout', order('vase'));
+  assert.deepEqual([clientSecret, publicKey], ['pi_secret', 'pk_test_marznet']);
+  assert.equal(paymentOf(checkoutId).amount, 2449);
+  assert.equal((await post('vase')).stock, 0);
+  await fails(cat.call('startCheckout', order('vase')), 'failed-precondition', /Someone is buying/);
+  await fails(cat.call('checkPayment', { checkoutId }), 'not-found');
+
+  // Saying that it was paid is not enough.
+  assert.equal(await webhook({ type: 'payment_intent.succeeded', data: { object: { id: paymentOf(checkoutId).id, status: 'succeeded' } } }), 204);
+  assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paying' });
+
+  // The seller moves or the buyer edits their address book: the order keeps its own copy.
+  await db.doc(`users/${bob.uid}/addresses/home`).update({ line1: '99 Elsewhere' });
+  pay(paymentOf(checkoutId));
+  const both = await Promise.all([
+    webhook({ type: 'payment_intent.succeeded', data: { object: { id: paymentOf(checkoutId).id } } }), bob.call('checkPayment', { checkoutId }),
+  ]);
+  assert.deepEqual(both, [204, { status: 'paid' }]);
+  const orders = await db.collection('orders').where('checkoutId', '==', checkoutId).get();
+  assert.equal(orders.size, 1);
+  const made = orders.docs[0].data();
+  assert.deepEqual([made.buyerId, made.sellerId, made.totalPence, made.sellerPence, made.status], [bob.uid, sue.uid, 2449, 2300, 'paid']);
+  assert.equal(made.deliverTo.line1, '1 High Street');
+  assert.deepEqual([(await post('vase')).stock, (await post('vase')).status], [0, 'sold']);
+  for (const [uid, title] of [[bob.uid, 'Order confirmed'], [sue.uid, 'You made a sale']]) {
+    const told = await db.collection(`users/${uid}/notifications`).get();
+    assert.deepEqual(told.docs.map((one) => one.data().title).filter((one) => one === title), [title]);
+  }
+  await sue.call('setListingStatus', { id: 'vase', status: 'active' });
+  assert.equal((await post('vase')).stock, 1);
+});
+
+test('giving up puts things back, and nothing is held twice', async () => {
+  await item('mug', { stock: 3 });
+  const first = await bob.call('startCheckout', order('mug'));
+  const second = await bob.call('startCheckout', order('mug'));
+  assert.equal(paymentOf(first.checkoutId).status, 'canceled');
+  assert.equal((await post('mug')).stock, 2);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await bob.call('cancelCheckout', { checkoutId: second.checkoutId }), { status: 'closed' });
+  assert.equal((await post('mug')).stock, 3);
+  refuses = true;
+  await fails(bob.call('startCheckout', order('mug')), 'unavailable', /Nothing was taken/);
+  refuses = false;
+  assert.equal((await post('mug')).stock, 3);
+});
+
+test('two people cannot buy the last one', async () => {
+  await item('rug');
+  const tries = await Promise.allSettled([bob, cat].map((one) => one.call('startCheckout', order('rug'))));
+  assert.deepEqual(tries.map((one) => one.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal((await post('rug')).stock, 0);
+  await fails(sue.call('setListingStatus', { id: 'rug', status: 'sold' }), 'failed-precondition', /Someone is buying/);
+});
+
+test('giving up after paying keeps the order', async () => {
+  await item('cup');
+  const { checkoutId } = await bob.call('startCheckout', order('cup'));
+  pay(paymentOf(checkoutId));
+  assert.deepEqual(await bob.call('cancelCheckout', { checkoutId }), { status: 'paid' });
+});

@@ -159,15 +159,21 @@ class Quote {
 
 /// The public part of how a seller delivers, for an item's page.
 class DeliverySummary {
-  const DeliverySummary(this._said);
+  const DeliverySummary(this._said, {this.canSell = true});
 
   static Future<DeliverySummary> load(String sellerId) async {
     final seller = await FirebaseFirestore.instance.collection('sellers').doc(sellerId).get();
     final said = seller.data()?['delivery'];
-    return DeliverySummary(said is Map ? said : const {});
+    return DeliverySummary(
+      said is Map ? said : const {},
+      canSell: seller.data()?['canSell'] == true,
+    );
   }
 
   final Map<Object?, Object?> _said;
+
+  /// Whether the seller finished signing up, so people can buy from them.
+  final bool canSell;
 
   /// A line for each method that fits [parcel], cheapest first.
   List<({DeliveryMethod method, String label, String price})> lines(ParcelSize? parcel) {

@@ -135,7 +135,7 @@ void main() {
     expect(const DeliverySummary({}).lines(ParcelSize.small), isEmpty);
   });
 
-  testWidgets('checkout adds up as in the plan, and cannot take money yet', (tester) async {
+  testWidgets('checkout adds up as in the plan', (tester) async {
     final asked = <String>[];
     await _pump(
       tester,
@@ -159,7 +159,7 @@ void main() {
     await tester.pump();
     // The plan's worked example: £20, £1.49 and £3.29.
     expect(find.text('£24.78'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+    expect(find.text('Pay £24.78'), findsOneWidget);
 
     await tester.tap(find.text('Bea Example'));
     await _settle(tester);

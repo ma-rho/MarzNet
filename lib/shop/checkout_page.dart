@@ -1,15 +1,18 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:myapp/services/people.dart';
+import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/address_page.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/fees.dart';
+import 'package:myapp/shop/orders_page.dart';
+import 'package:myapp/shop/payment.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Where someone chooses an address and delivery, and sees the whole price.
-/// Paying is not built yet, so its button stays off.
 class CheckoutPage extends StatefulWidget {
   const CheckoutPage({
     super.key,
@@ -17,12 +20,23 @@ class CheckoutPage extends StatefulWidget {
     this.book = const AddressBook(),
     this.price = Server.priceBasket,
     this.sellerName = _nameOf,
+    this.till = const Till(),
+    this.onBought = _emptyCart,
   });
 
   final List<String> postIds;
   final AddressBook book;
   final Future<Quote> Function(List<String> postIds, String? addressId) price;
   final Future<String> Function(String uid) sellerName;
+  final Till till;
+
+  /// Told which items were paid for.
+  final Future<void> Function(List<String> postIds) onBought;
+
+  static Future<void> _emptyCart(List<String> postIds) => Future.wait([
+        for (final id in postIds)
+          if (PostList.cart.contains(id)) PostList.cart.remove(id),
+      ]);
 
   static Future<String> _nameOf(String uid) async => (await People.instance.load(uid)).name;
 
@@ -43,6 +57,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   Quote? _quote;
   String? _error;
+
+  /// Whether a payment is under way, and what to say about the last one.
+  bool _paying = false;
+  String? _payError;
 
   /// Goes up with each request, so a slow old answer cannot replace a new one.
   int _asked = 0;
@@ -98,24 +116,69 @@ class _CheckoutPageState extends State<CheckoutPage> {
       seller.options.where((one) => one.method != DeliveryMethod.collection).firstOrNull ??
       seller.options.firstOrNull;
 
+  int _totalOf(Quote quote) => quote.sellers.fold(
+        0,
+        (total, seller) =>
+            total + seller.itemsPence + seller.feePence + (_optionFor(seller)?.pence ?? 0),
+      );
+
+  Future<void> _pay(Quote quote) async {
+    setState(() {
+      _paying = true;
+      _payError = null;
+    });
+    final postIds = [for (final seller in quote.sellers) for (final item in seller.items) item.id];
+    final result = await widget.till.pay(
+      postIds: postIds,
+      addressId: _addressId,
+      delivery: {
+        for (final seller in quote.sellers) seller.sellerId: _optionFor(seller)!.method.id,
+      },
+      totalPence: _totalOf(quote),
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
+    if (result.paid) {
+      try {
+        await widget.onBought(postIds);
+      } catch (e) {
+        debugPrint('Could not empty the cart: $e');
+      }
+      if (!mounted) return;
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => OrderPlacedPage(orders: quote.sellers.length)),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _paying = false;
+      _payError = result.message;
+    });
+    // Something may have been sold or changed price.
+    if (result.message != null) await _ask();
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Checkout')),
-        body: StreamBuilder(
-          stream: _addresses,
-          builder: (context, snapshot) {
-            if (snapshot.data case final addresses?) {
-              _follow(addresses);
-            } else if (!snapshot.hasError) {
-              return const Center(child: OrbitLoader(size: 48));
-            } else {
-              return const EmptyState(
-                title: 'Checkout could not be opened',
-                message: 'Check your connection, then try again.',
-              );
-            }
-            return _body(context);
-          },
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_paying,
+        child: Scaffold(
+          appBar: AppBar(title: const Text('Checkout')),
+          body: StreamBuilder(
+            stream: _addresses,
+            builder: (context, snapshot) {
+              if (snapshot.data case final addresses?) {
+                _follow(addresses);
+              } else if (!snapshot.hasError) {
+                return const Center(child: OrbitLoader(size: 48));
+              } else {
+                return const EmptyState(
+                  title: 'Checkout could not be opened',
+                  message: 'Check your connection, then try again.',
+                );
+              }
+              return _body(context);
+            },
+          ),
         ),
       );
 
@@ -133,7 +196,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 title: Text(_address == null ? 'Add your address' : _address!.name),
                 subtitle: Text(_address?.place ?? 'To see every way it can be delivered'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: _chooseAddress,
+                onTap: _paying ? null : _chooseAddress,
               ),
               const Divider(),
               if (_error case final error?)
@@ -168,7 +231,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       () => widget.sellerName(seller.sellerId),
                     ),
                     chosen: _optionFor(seller),
-                    onChosen: (method) => setState(() => _chosen[seller.sellerId] = method),
+                    onChosen: (method) {
+                      if (!_paying) setState(() => _chosen[seller.sellerId] = method);
+                    },
                   ),
                 if (quote.unavailable.isNotEmpty)
                   Padding(
@@ -247,11 +312,28 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 strong: true,
               ),
               const SizedBox(height: 12),
-              // Payments are not built yet, so this must not look ready.
-              const PrimaryButton(label: 'Pay', onPressed: null),
+              if (_payError case final error?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      error,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 15, height: 1.4, color: scheme.error),
+                    ),
+                  ),
+                ),
+              PrimaryButton(
+                label: complete ? 'Pay ${pounds(items + fee + delivery)}' : 'Pay',
+                busy: _paying,
+                onPressed: complete && !kIsWeb ? () => _pay(quote) : null,
+              ),
               const SizedBox(height: 8),
               Text(
-                'Payments are not open yet. Nothing has been ordered.',
+                kIsWeb
+                    ? 'You can pay in the MarzNet app on your phone.'
+                    : 'The seller is paid only after you have your order.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
               ),

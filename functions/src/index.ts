@@ -11,7 +11,9 @@ export { getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
 export { registerDevice } from './devices.js';
 export { brevoWebhook } from './email/reports.js';
 export { sendEmail } from './email/send.js';
+export { cancelCheckout, checkPayment, releaseCheckouts, startCheckout, stripeWebhook } from './payment.js';
 export { savePickup } from './pickup.js';
+export { checkSelling, sellerReturn, startSelling } from './selling.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
 
 const db = getFirestore();
@@ -30,7 +32,11 @@ async function ownListing(uid: string, postId: string) {
 export const saveListing = endpoint(async (uid, input) => {
   const fields = listingFields(readListing(input));
   if (input.id !== undefined) {
-    const { ref } = await ownListing(uid, id(input.id));
+    const { ref, post } = await ownListing(uid, id(input.id));
+    // Setting a new quantity now could sell the one being paid for twice.
+    if (post.stock === 0 && post.status === 'active') {
+      throw new HttpsError('failed-precondition', 'Someone is buying this right now. Try again in a few minutes.');
+    }
     await ref.update({ ...fields, updatedAt: FieldValue.serverTimestamp() });
     return { id: ref.id };
   }
@@ -52,8 +58,13 @@ export const saveListing = endpoint(async (uid, input) => {
 /** Marks an item as for sale, paused or sold. */
 export const setListingStatus = endpoint(async (uid, input) => {
   const { id: postId, status } = readStatus(input);
-  const { ref } = await ownListing(uid, postId);
-  await ref.update({ status, updatedAt: FieldValue.serverTimestamp() });
+  const { ref, post } = await ownListing(uid, postId);
+  // Selling another one, after the last was bought.
+  if (status === 'sold' && post.status === 'active' && post.stock === 0) {
+    throw new HttpsError('failed-precondition', 'Someone is buying this right now. Try again in a few minutes.');
+  }
+  const again = status === 'active' && post.status === 'sold' && post.stock === 0;
+  await ref.update({ status, ...(again && { stock: 1 }), updatedAt: FieldValue.serverTimestamp() });
   return { id: postId };
 });
 

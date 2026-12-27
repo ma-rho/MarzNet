@@ -70,6 +70,7 @@ before(async () => {
   await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
   await new Promise((resolve) => shipping.listen(5057, '127.0.0.1', resolve));
   [sam, tess, bea] = await Promise.all(['sam', 'tess', 'bea'].map(person));
+  for (const { uid } of [sam, tess]) await db.doc(`sellers/${uid}`).set({ canSell: true });
   const address = (postcode) => ({ name: 'Bea', line1: '1 High Street', line2: '', town: 'X', postcode, note: '' });
   await db.doc(`users/${bea.uid}/addresses/near`).set(address('SE5 8AB'));
   await db.doc(`users/${bea.uid}/addresses/far`).set(address('M1 1AE'));
@@ -150,8 +151,11 @@ test('items that cannot be bought are named, with the reason', async () => {
   await item(sam, 'old', { pricePence: null });
   await item(bea, 'own');
   await item(tess, 'hidden');
+  await item(sam, 'being-bought', { stock: 0 });
+  const uma = await person('uma');
+  await item(uma, 'too-soon');
   await db.doc(`users/${tess.uid}/blocked/${bea.uid}`).set({});
-  const { sellers, unavailable } = await bea.call('getDeliveryOptions', { items: ['was-sold', 'old', 'own', 'hidden', 'never-was'], addressId: null });
+  const { sellers, unavailable } = await bea.call('getDeliveryOptions', { items: ['was-sold', 'old', 'own', 'hidden', 'never-was', 'being-bought', 'too-soon'], addressId: null });
   assert.deepEqual(sellers, []);
   const reasons = Object.fromEntries(unavailable.map(({ id, reason }) => [id, reason]));
   assert.match(reasons['was-sold'], /no longer/);
@@ -159,6 +163,8 @@ test('items that cannot be bought are named, with the reason', async () => {
   assert.match(reasons.own, /your own/);
   assert.equal(reasons.hidden, 'This item is not available.');
   assert.match(reasons['never-was'], /removed/);
+  assert.match(reasons['being-bought'], /Someone is buying/);
+  assert.match(reasons['too-soon'], /signing up/);
   await fails(bea.call('getDeliveryOptions', { items: [] }), 'invalid-argument', /empty/);
   await fails(bea.call('getDeliveryOptions', { items: ['../users/x'] }), 'invalid-argument');
   await fails(sam.call('getDeliveryOptions', { items: ['jacket'], addressId: 'near' }), 'not-found');

@@ -26,7 +26,6 @@ void main() {
   testWidgets('every part of Settings opens, on a small phone with large text', (tester) async {
     await _pump(tester, const SettingsPage());
     for (final (entry, words) in [
-      ('Orders', 'Nothing here yet'),
       ('Live tracking', 'Nothing here yet'),
       ('Notifications', 'always on'),
       ('Help', 'Nothing here yet'),
