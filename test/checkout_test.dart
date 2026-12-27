@@ -12,6 +12,7 @@ import 'package:myapp/shop/delivery_settings_page.dart';
 import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/item_page.dart';
 import 'package:myapp/shop/listing.dart';
+import 'package:myapp/shop/pickup.dart';
 
 Future<void> _pump(WidgetTester tester, Widget home, {double textScale = 1, double height = 900}) async {
   tester.view.physicalSize = Size(320, height);
@@ -117,7 +118,7 @@ void main() {
 
   test('an item lists only what fits its parcel, cheapest first', () {
     const summary = DeliverySummary({
-      'royal_mail': {'name': '', 'prices': {'small': 329}},
+      'royal_mail': {'live': true},
       'courier': {'name': 'Speedy', 'prices': {'large': 900}},
       'local': {'feePence': 300, 'freeOverPence': 5000, 'miles': 1},
       'collection': {'district': 'SE15'},
@@ -126,9 +127,11 @@ void main() {
     expect(summary.lines(ParcelSize.small).map((line) => '${line.label}: ${line.price}'), [
       'Collect from SE15: Free',
       'Delivered by the seller within 1 mile: £3.00, free over £50.00',
-      'Royal Mail: £3.29',
+      'Royal Mail: Priced at checkout',
     ]);
-    expect(summary.lines(ParcelSize.large).map((line) => line.label), contains('Speedy'));
+    final large = summary.lines(ParcelSize.large).map((line) => line.label);
+    expect(large, contains('Speedy'));
+    expect(large, isNot(contains('Royal Mail')));
     expect(const DeliverySummary({}).lines(ParcelSize.small), isEmpty);
   });
 
@@ -207,23 +210,78 @@ void main() {
     });
   });
 
-  testWidgets('a seller sets prices by parcel size', (tester) async {
+  testWidgets('a seller sets their own courier\u2019s prices by parcel size', (tester) async {
     final sent = <Map<String, dynamic>>[];
     await _pump(
       tester,
       height: 1300,
-      DeliveryMethodPage(method: DeliveryMethod.royalMail, save: (change) async => sent.add(change)),
+      DeliveryMethodPage(method: DeliveryMethod.courier, save: (change) async => sent.add(change)),
     );
-    await tester.enterText(find.byType(TextField).at(1), '3.2.9');
+    await tester.enterText(find.byType(TextField).at(0), 'Speedy');
+    await tester.enterText(find.byType(TextField).at(2), '3.2.9');
     await tester.tap(find.text('Turn on'));
     await _settle(tester);
     expect(find.textContaining('Check the small parcel price'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).at(1), '3.29');
+    await tester.enterText(find.byType(TextField).at(2), '3.29');
     await tester.tap(find.text('Turn on'));
     await _settle(tester);
     expect(sent.single, {
-      'method': 'royal_mail', 'prices': {'small': 329}, 'minDays': 2, 'maxDays': 4,
+      'method': 'courier', 'name': 'Speedy', 'prices': {'small': 329}, 'minDays': 2, 'maxDays': 4,
     });
+  });
+
+  testWidgets('Royal Mail asks for a pickup address, and never for prices', (tester) async {
+    final sent = <Map<String, dynamic>>[];
+    Widget page(Pickup? pickup) => DeliveryMethodPage(
+          key: ValueKey(pickup),
+          method: DeliveryMethod.royalMail,
+          pickup: () => Stream.value(pickup),
+          save: (change) async => sent.add(change),
+        );
+    await _pump(tester, page(null), textScale: 1.3);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Turn on'));
+    await _settle(tester);
+    expect(find.byType(PickupPage), findsOneWidget);
+    await tester.pageBack();
+    await _settle(tester);
+    expect(sent, isEmpty);
+
+    await _pump(tester, page((address: _home, phone: '07700900123')));
+    expect(find.text(_home.place), findsOneWidget);
+    await tester.tap(find.text('Turn on'));
+    await _settle(tester);
+    expect(sent.single, {'method': 'royal_mail'});
+  });
+
+  testWidgets('a pickup address needs a phone number, and shows what the server says',
+      (tester) async {
+    final sent = <Map<String, dynamic>>[];
+    await _pump(
+      tester,
+      height: 1200,
+      PickupPage(
+        save: (pickup) async {
+          sent.add(pickup);
+          throw const ServerException('Give a first and last name.');
+        },
+      ),
+    );
+    for (final (index, words) in ['Bea', '1 High Street', '', 'London', 'se5 8ab'].indexed) {
+      await tester.enterText(find.byType(TextField).at(index), words);
+    }
+    await tester.tap(find.text('Save pickup address'));
+    await _settle(tester);
+    expect(find.text('Add a phone number.'), findsOneWidget);
+    expect(sent, isEmpty);
+    await tester.enterText(find.byType(TextField).at(5), '07700 900123');
+    await tester.tap(find.text('Save pickup address'));
+    await _settle(tester);
+    expect(sent.single, {
+      'name': 'Bea', 'line1': '1 High Street', 'line2': '', 'town': 'London',
+      'postcode': 'SE5 8AB', 'phone': '07700 900123',
+    });
+    expect(find.text('Give a first and last name.'), findsOneWidget);
   });
 
   testWidgets('local delivery opens with what was saved', (tester) async {
@@ -280,14 +338,18 @@ void main() {
     final stored = StreamController<SavedMethods>();
     addTearDown(stored.close);
     stored.add(const {});
-    await _pump(tester, height: 1300, DeliverySettingsPage(watch: () => stored.stream));
+    await _pump(tester, height: 1300, DeliverySettingsPage(
+      watch: () => stored.stream,
+      pickup: () => Stream.value((address: _home, phone: '07700900123')),
+    ));
     expect(find.text('Off'), findsNWidgets(5));
     // As the database answers for every method, with the parts left empty.
     const times = {'days': [1, 2], 'from': '10:00', 'to': '18:00'};
     const origin = {'postcode': 'SE15 4QN', 'district': 'SE15', 'latitude': 51.4, 'longitude': -0.06};
     stored.add(const {
-      DeliveryMethod.royalMail: {'name': '', 'prices': {'small': 329}, 'minDays': 2, 'maxDays': 4},
-      DeliveryMethod.evri: {'name': '', 'prices': <String, int>{}, 'minDays': 2, 'maxDays': 4},
+      DeliveryMethod.royalMail: <String, dynamic>{},
+      // From before MarzNet asked the carrier.
+      DeliveryMethod.evri: {'name': '', 'prices': {'small': 329}, 'minDays': 2, 'maxDays': 4},
       DeliveryMethod.courier: {'name': 'Speedy', 'prices': {'large': 0}, 'minDays': 1, 'maxDays': 1},
       DeliveryMethod.local: {
         'feePence': 0, 'miles': null, 'districts': ['SE1'], 'minOrderPence': 0,
@@ -301,7 +363,11 @@ void main() {
       await tester.tap(find.text(method.label));
       await _settle(tester);
       expect(tester.takeException(), isNull, reason: method.label);
-      expect(find.text('Save changes'), findsOneWidget, reason: method.label);
+      expect(
+        find.text(method.isLive ? 'Done' : 'Save changes'),
+        findsOneWidget,
+        reason: method.label,
+      );
       await tester.pageBack();
       await _settle(tester);
     }

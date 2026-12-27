@@ -412,8 +412,24 @@ test('selling: the shop window is public, where a seller lives is not, and only 
   await assertSucceeds(getDoc(doc(guest, 'settings/fees')));
   await assertSucceeds(getDocs(collection(ann, 'sellers/ann/deliveryMethods')));
   await assertFails(getDocs(collection(ben, 'sellers/ann/deliveryMethods')));
+  await assertSucceeds(getDoc(doc(ann, 'users/ann/private/pickup')));
+  await assertFails(getDoc(doc(ben, 'users/ann/private/pickup')));
   await assertFails(getDoc(doc(ann, 'users/ann/private/seller')));
-  for (const path of ['sellers/ann', 'sellers/ann/deliveryMethods/local', 'settings/fees', 'users/ann/private/seller']) {
+  for (const path of ['sellers/ann', 'sellers/ann/deliveryMethods/local', 'settings/fees', 'users/ann/private/seller', 'users/ann/private/pickup']) {
     await assertFails(setDoc(doc(ann, path), { ownDelivery: true, percent: 0 }));
   }
+});
+
+test('orders: the buyer and seller see where it goes, and neither can change it', async () => {
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'orders/o1'), {
+    buyerId: 'ben', sellerId: 'ann', deliverTo: { line1: '1 High Street', postcode: 'SE5 8AB' },
+  }));
+  for (const db of [ann, ben]) {
+    await assertSucceeds(getDoc(doc(db, 'orders/o1')));
+    await assertFails(updateDoc(doc(db, 'orders/o1'), { 'deliverTo.line1': '2 Other Road' }));
+    await assertFails(setDoc(doc(db, 'orders/o2'), { buyerId: 'ben', sellerId: 'ann' }));
+    await assertFails(deleteDoc(doc(db, 'orders/o1')));
+  }
+  await assertFails(getDoc(doc(eve, 'orders/o1')));
+  await assertFails(getDoc(doc(guest, 'orders/o1')));
 });

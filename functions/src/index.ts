@@ -11,6 +11,7 @@ export { getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
 export { registerDevice } from './devices.js';
 export { brevoWebhook } from './email/reports.js';
 export { sendEmail } from './email/send.js';
+export { savePickup } from './pickup.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
 
 const db = getFirestore();

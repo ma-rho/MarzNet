@@ -65,6 +65,9 @@ class Server {
   static Future<void> saveDeliveryMethod(Map<String, dynamic> change) =>
       _call('saveDeliveryMethod', change);
 
+  /// Where couriers collect what this seller sells.
+  static Future<void> savePickup(Map<String, dynamic> pickup) => _call('savePickup', pickup);
+
   /// What a basket costs, and how each seller can deliver it.
   static Future<Quote> priceBasket(List<String> postIds, String? addressId) async =>
       Quote.read(await _call('getDeliveryOptions', {'items': postIds, 'addressId': addressId}));

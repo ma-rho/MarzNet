@@ -3,15 +3,16 @@ import { parcels } from './listing.js';
 import { milesBetween, readDistricts, type Place } from './postcodes.js';
 
 // The app has the same list in lib/shop/delivery.dart.
-export const posted = ['royal_mail', 'evri', 'courier'] as const;
-export const methods = [...posted, 'local', 'collection'] as const;
+/** Booked by MarzNet from the seller's pickup address, at the carrier's live price. */
+export const live = ['royal_mail', 'evri'] as const;
+export const methods = [...live, 'courier', 'local', 'collection'] as const;
 export type Method = (typeof methods)[number];
-type Parcel = (typeof parcels)[number];
+export type Parcel = (typeof parcels)[number];
 
 const mostPence = 10_000;
 
-/** Sent through a carrier. The seller says what each parcel size costs. */
-export interface PostedMethod {
+/** A courier the seller books. They say what each parcel size costs. */
+export interface CourierMethod {
   name: string;
   prices: Partial<Record<Parcel, number>>;
   /** Working days, once it is sent. */
@@ -42,11 +43,11 @@ export interface CollectionMethod extends Times {
 const pounds = (value: unknown, what: string) =>
   whole(value, 0, mostPence, `Set ${what} between \u00a30 and \u00a3100.`);
 
-export function readPosted(method: (typeof posted)[number], input: Input): PostedMethod {
-  const name = method === 'courier' ? text(input.name, 40, 'courier\u2019s name') : '';
-  if (method === 'courier' && name === '') throw new InputError('Say which courier you use.');
+export function readCourier(input: Input): CourierMethod {
+  const name = text(input.name, 40, 'courier\u2019s name');
+  if (name === '') throw new InputError('Say which courier you use.');
   const asked = (typeof input.prices === 'object' && input.prices !== null ? input.prices : {}) as Input;
-  const prices: PostedMethod['prices'] = {};
+  const prices: CourierMethod['prices'] = {};
   for (const parcel of parcels) {
     if (asked[parcel] !== undefined && asked[parcel] !== null) prices[parcel] = pounds(asked[parcel], 'each price');
   }
@@ -159,7 +160,40 @@ export function biggestParcel(sizes: Parcel[]): Parcel {
   return parcels[Math.max(...sizes.map((size) => parcels.indexOf(size)))]!;
 }
 
-export function optionFor(method: Method, saved: Record<string, unknown>, order: Order): Option | Refusal {
+export interface Packed { size: Parcel; grams: number }
+
+/** The most each size may weigh with every carrier. */
+const mostGrams: Record<Parcel, number> = { letter: 750, small: 2000, medium: 20_000, large: 30_000 };
+
+/**
+ * One parcel for everything a seller sends in an order, as heavy as it could
+ * be. Several items that are too heavy for the biggest one's size go up a
+ * size. Null when an item from before weights were asked for has none.
+ */
+export function packed(items: { parcel: Parcel; weightKg?: number | null }[]): Packed | null {
+  let grams = 0;
+  for (const { parcel, weightKg } of items) {
+    if (parcel === 'letter' || parcel === 'small') grams += mostGrams[parcel];
+    else if (typeof weightKg === 'number' && weightKg > 0) grams += weightKg * 1000;
+    else return null;
+  }
+  const from = parcels.indexOf(biggestParcel(items.map((item) => item.parcel)));
+  const size = parcels.find((one, index) => index >= from && grams <= mostGrams[one]) ?? 'large';
+  return { size, grams };
+}
+
+/** When something posted could arrive. The seller has two working days to hand it over. */
+export function postedOption(method: Method, price: { pence: number; days: number | null }, now: Date): Option {
+  const today = ukDay(now);
+  // Both carriers' services here usually take two or three days.
+  const days = price.days ?? 2;
+  return {
+    method, name: '', pence: price.pence, from: null, to: null, district: null,
+    earliest: iso(plusWorkingDays(today, days + 1)), latest: iso(plusWorkingDays(today, days + 3)),
+  };
+}
+
+export function optionFor(method: Exclude<Method, (typeof live)[number]>, saved: Record<string, unknown>, order: Order): Option | Refusal {
   const today = ukDay(order.now);
   const none = { name: '', from: null, to: null, district: null };
   if (method === 'collection') {
@@ -183,7 +217,7 @@ export function optionFor(method: Method, saved: Record<string, unknown>, order:
       ...none, method, pence: free ? 0 : local.feePence, earliest: day, latest: day, from: local.from, to: local.to,
     };
   }
-  const post = saved as unknown as PostedMethod;
+  const post = saved as unknown as CourierMethod;
   const pence = post.prices[order.parcel];
   if (pence === undefined) return { method, reason: 'Not offered for a parcel this size.' };
   return {
@@ -194,11 +228,12 @@ export function optionFor(method: Method, saved: Record<string, unknown>, order:
 
 /** What anyone may see on an item before they buy it. */
 export function publicSummary(method: Method, saved: Record<string, unknown>) {
+  if (method === 'royal_mail' || method === 'evri') return { live: true };
   if (method === 'collection') return { district: (saved as unknown as CollectionMethod).origin.district };
   if (method === 'local') {
     const { feePence, freeOverPence, miles, districts } = saved as unknown as LocalMethod;
     return { feePence, freeOverPence, miles, districts };
   }
-  const { name, prices } = saved as unknown as PostedMethod;
+  const { name, prices } = saved as unknown as CourierMethod;
   return { name, prices };
 }

@@ -44,13 +44,21 @@ enum ItemCondition {
 enum ParcelSize {
   letter('Large letter', 'Fits through a letterbox, up to 750 g'),
   small('Small parcel', 'About a shoebox, up to 2 kg'),
-  medium('Medium parcel', 'Up to a small suitcase'),
-  large('Large parcel', 'Anything bigger');
+  medium('Medium parcel', 'Up to 61 by 46 by 46 cm', [5, 10, 15, 20]),
+  large(
+    'Large parcel',
+    'Anything bigger. Royal Mail and Evri do not take these.',
+    [5, 10, 15, 20, 30],
+  );
 
-  const ParcelSize(this.label, this.note);
+  const ParcelSize(this.label, this.note, [this.weights = const []]);
 
   final String label;
   final String note;
+
+  /// The most it can weigh, in kilograms, for sellers to choose from. Carriers
+  /// charge by it. Empty for sizes with a limit of their own.
+  final List<int> weights;
 
   static ParcelSize? of(Object? id) => values.asNameMap()[id];
 }
@@ -77,6 +85,7 @@ class ItemDetails {
     required this.category,
     required this.condition,
     required this.parcel,
+    this.weightKg,
     this.size = '',
     this.brand = '',
     this.colour = '',
@@ -89,6 +98,9 @@ class ItemDetails {
   final ItemCategory category;
   final ItemCondition condition;
   final ParcelSize parcel;
+
+  /// Only for parcels with [ParcelSize.weights].
+  final int? weightKg;
   final String size;
   final String brand;
   final String colour;
@@ -101,6 +113,7 @@ class ItemDetails {
         'category': category.name,
         'condition': condition.id,
         'parcel': parcel.name,
+        if (weightKg != null) 'weightKg': weightKg,
         'size': size,
         'brand': brand,
         'colour': colour,
@@ -115,6 +128,7 @@ extension ListingPost on FeedPost {
   ItemCategory? get category => ItemCategory.of(data['category']);
   ItemCondition? get condition => ItemCondition.of(data['condition']);
   ParcelSize? get parcel => ParcelSize.of(data['parcel']);
+  int? get weightKg => data['weightKg'] is int ? data['weightKg'] as int : null;
   String get itemSize => _said('size');
   String get brand => _said('brand');
   String get colour => _said('colour');
