@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/app/theme.dart';
+import 'package:myapp/studio/studio_history.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 
@@ -18,6 +19,7 @@ class StudioShell extends StatelessWidget {
     this.strip,
     this.panel,
     this.busy,
+    this.onStop,
   });
 
   final Widget preview;
@@ -39,6 +41,9 @@ class StudioShell extends StatelessWidget {
 
   /// What it is doing, while nothing can be touched.
   final String? busy;
+
+  /// Gives up on what it is doing, when that can take a while.
+  final VoidCallback? onStop;
 
   @override
   Widget build(BuildContext context) => Theme(
@@ -95,6 +100,12 @@ class StudioShell extends StatelessWidget {
                               style: const TextStyle(color: Colors.white, fontSize: 16),
                             ),
                           ),
+                          if (onStop != null)
+                            TextButton(
+                              style: TextButton.styleFrom(foregroundColor: Colors.white),
+                              onPressed: onStop,
+                              child: const Text('Cancel'),
+                            ),
                         ],
                       ),
                     ),
@@ -178,6 +189,40 @@ class StudioAction extends StatelessWidget {
         ),
       );
 }
+
+/// Undo, redo, and a button to hold to see it as it was.
+List<Widget> historyActions(
+  StudioHistory<Object> history, {
+  required bool comparing,
+  required ValueChanged<bool> onCompare,
+}) =>
+    [
+      StudioAction(
+        icon: MarzIcons.undo,
+        label: 'Undo',
+        onPressed: history.canUndo ? history.undo : null,
+      ),
+      StudioAction(
+        icon: MarzIcons.redo,
+        label: 'Redo',
+        onPressed: history.canRedo ? history.redo : null,
+      ),
+      Semantics(
+        button: true,
+        label: 'Hold to see it before',
+        child: Listener(
+          onPointerDown: (_) => onCompare(true),
+          onPointerUp: (_) => onCompare(false),
+          onPointerCancel: (_) => onCompare(false),
+          child: SizedBox.square(
+            dimension: 42,
+            child: Center(
+              child: MarzIcon(MarzIcons.compare, on: comparing, size: 23, color: Colors.white),
+            ),
+          ),
+        ),
+      ),
+    ];
 
 /// The row of tools at the bottom.
 class StudioTray extends StatelessWidget {

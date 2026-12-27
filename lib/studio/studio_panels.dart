@@ -230,23 +230,32 @@ class _Swatches extends StatelessWidget {
 }
 
 class CropPanel extends StatelessWidget {
-  const CropPanel({super.key, required this.crop, required this.onChanged});
+  const CropPanel({
+    super.key,
+    required this.crop,
+    required this.onChanged,
+    this.canStraighten = true,
+  });
 
   final PhotoCrop crop;
   final void Function(PhotoCrop crop, {bool finished}) onChanged;
 
+  /// Videos only turn a quarter at a time.
+  final bool canStraighten;
+
   @override
   Widget build(BuildContext context) => Column(
         children: [
-          StudioSlider(
-            label: 'Straighten',
-            value: crop.straighten * 180 / math.pi,
-            min: -30,
-            max: 30,
-            read: (value) => '${value.round()}°',
-            onChanged: (degrees, {required finished}) =>
-                onChanged(crop.copyWith(straighten: degrees * math.pi / 180), finished: finished),
-          ),
+          if (canStraighten)
+            StudioSlider(
+              label: 'Straighten',
+              value: crop.straighten * 180 / math.pi,
+              min: -30,
+              max: 30,
+              read: (value) => '${value.round()}°',
+              onChanged: (degrees, {required finished}) =>
+                  onChanged(crop.copyWith(straighten: degrees * math.pi / 180), finished: finished),
+            ),
           Row(
             children: [
               Expanded(
@@ -282,10 +291,16 @@ class CropPanel extends StatelessWidget {
 }
 
 class AdjustPanel extends StatefulWidget {
-  const AdjustPanel({super.key, required this.look, required this.onChanged});
+  const AdjustPanel({
+    super.key,
+    required this.look,
+    required this.onChanged,
+    this.kinds = Adjustment.values,
+  });
 
   final PhotoLook look;
   final void Function(PhotoLook look, {required bool finished}) onChanged;
+  final List<Adjustment> kinds;
 
   @override
   State<AdjustPanel> createState() => _AdjustPanelState();
@@ -308,7 +323,7 @@ class _AdjustPanelState extends State<AdjustPanel> {
           ),
           _Row(
             children: [
-              for (final kind in Adjustment.values)
+              for (final kind in widget.kinds)
                 StudioChip(
                   label: kind.label,
                   selected: kind == _kind,

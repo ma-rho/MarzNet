@@ -28,10 +28,13 @@ class PhotoDraft extends PostDraft {
 }
 
 class VideoDraft extends PostDraft {
-  const VideoDraft({required this.video, required this.caption, super.itemId});
+  const VideoDraft({required this.video, required this.caption, this.cover, super.itemId});
 
   final XFile video;
   final String caption;
+
+  /// The moment to show before it plays, or null for one near the start.
+  final Duration? cover;
 }
 
 class MusicDraft extends PostDraft {
@@ -90,10 +93,11 @@ class PostService {
           });
           postAdded.value++;
           return;
-        case VideoDraft(:final video, :final caption):
+        case VideoDraft(:final video, :final caption, :final cover):
           onProgress('Preparing your video', 0);
           final ready = await _videos.prepare(
             video,
+            cover: cover,
             onProgress: (done) => onProgress('Preparing your video', done),
           );
           onProgress('Uploading', 0);

@@ -8,6 +8,7 @@ import 'package:myapp/app/theme.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_painter.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
+import 'package:myapp/studio/studio_canvas.dart';
 import 'package:myapp/studio/studio_history.dart';
 import 'package:myapp/studio/studio_panels.dart';
 
@@ -423,7 +424,7 @@ void main() {
       expect(find.text('Filters'), findsNothing);
       expect(find.text('Stickers'), findsNothing);
       for (final tool in PhotoPurpose.listing.tools) {
-        if (tool == PhotoTool.text) continue;
+        if (tool == StudioTool.text) continue;
         await tester.tap(find.text(tool.label));
         await settle(tester);
         expect(tester.takeException(), isNull, reason: tool.label);

@@ -41,17 +41,19 @@ class PhotoPainter {
     final placement = edit.crop.place(size, frame)..apply(canvas, frame);
     _colour(canvas, frame, photo, size, plain ? const PhotoLook() : edit.look, placement.scale);
     canvas.restore();
-    if (!plain) {
-      final vignette = edit.look.of(Adjustment.vignette);
-      if (vignette > 0) _vignette(canvas, area, vignette);
-      if (edit.strokes.isNotEmpty) _strokes(canvas, frame, edit.strokes);
-      if (overlays) {
-        for (final overlay in edit.overlays) {
-          _overlay(canvas, frame, overlay);
-        }
-      }
-    }
+    if (!plain) paintOver(canvas, frame, edit, overlays: overlays);
     canvas.restore();
+  }
+
+  /// Everything that goes on top of the picture, and nothing else.
+  static void paintOver(Canvas canvas, Size frame, PhotoEdit edit, {bool overlays = true}) {
+    final vignette = edit.look.of(Adjustment.vignette);
+    if (vignette > 0) _vignette(canvas, Offset.zero & frame, vignette);
+    if (edit.strokes.isNotEmpty) _strokes(canvas, frame, edit.strokes);
+    if (!overlays) return;
+    for (final overlay in edit.overlays) {
+      _overlay(canvas, frame, overlay);
+    }
   }
 
   void _colour(

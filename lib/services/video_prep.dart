@@ -22,6 +22,9 @@ typedef PreparedVideo = ({Uint8List bytes, Uint8List poster, VideoDetails detail
 abstract final class VideoLimits {
   static const length = Duration(seconds: 60);
 
+  /// Longer videos can be opened in the editor and cut down to [length].
+  static const longestToTrim = Duration(minutes: 10);
+
   /// Up to 1080p at this rate, a full minute is about 31 MB.
   static const bitsPerSecond = 4000000;
 
@@ -30,17 +33,21 @@ abstract final class VideoLimits {
 }
 
 /// Why [video] cannot be shared, or null when it can.
-String? videoProblem(VideoDetails? video) {
+String? videoProblem(VideoDetails? video, {bool canTrim = false}) {
   if (video == null || video.width <= 0 || video.length <= Duration.zero) {
     return 'That video could not be opened. Please try another one.';
   }
-  // Phones often record a fraction over the length asked for.
-  if (video.length > VideoLimits.length + const Duration(seconds: 1)) {
-    return 'Videos can be up to 60 seconds long. Trim this one in your photos app, '
-        'then choose it again.';
+  if (canTrim) {
+    return video.length > VideoLimits.longestToTrim
+        ? 'That video is over 10 minutes long. Please choose a shorter one.'
+        : null;
   }
-  return null;
+  return isTooLong(video) ? 'Videos can be up to 60 seconds long. Please trim this one.' : null;
 }
+
+/// Phones often record a fraction over the length asked for.
+bool isTooLong(VideoDetails video) =>
+    video.length > VideoLimits.length + const Duration(seconds: 1);
 
 class VideoPrep {
   final _compressor = VVideoCompressor();
@@ -55,28 +62,33 @@ class VideoPrep {
           bytes: info.fileSizeBytes,
         );
 
-  /// Reads [video] and checks that it can be shared.
-  Future<VideoDetails> check(XFile video) async {
+  /// Reads [video] and checks that it can be shared, or with [canTrim] that it
+  /// can be once it is trimmed.
+  Future<VideoDetails> check(XFile video, {bool canTrim = false}) async {
     if (kIsWeb) throw const VideoException('Sharing video works in the phone app only.');
     final details = _details(await _compressor.getVideoInfo(video.path));
-    final problem = videoProblem(details);
+    final problem = videoProblem(details, canTrim: canTrim);
     if (problem != null) throw VideoException(problem);
     return details!;
   }
 
   /// Checks [video] and makes a still picture to show before it is shared.
-  Future<({VideoDetails details, Uint8List still})> preview(XFile video) async {
+  Future<({VideoDetails details, Uint8List still})> preview(XFile video, {Duration? cover}) async {
     final details = await check(video);
     try {
-      return (details: details, still: await _still(video.path, details));
+      return (details: details, still: await _still(video.path, details, cover));
     } finally {
       await _compressor.cleanupFiles(clearCache: false);
     }
   }
 
-  Future<Uint8List> _still(String path, VideoDetails details) async {
-    // A little way in, as many videos open on a black frame.
-    final at = (details.length.inMilliseconds / 3).round().clamp(0, 1000);
+  Future<Uint8List> _still(String path, VideoDetails details, Duration? cover) async {
+    final length = details.length.inMilliseconds;
+    // A little way in, as many videos open on a black frame, and a moment
+    // before the end, as there may be nothing at the very end.
+    final at = cover == null
+        ? (length / 3).round().clamp(0, 1000)
+        : cover.inMilliseconds.clamp(0, length > 100 ? length - 100 : 0);
     final still = await _compressor.getVideoThumbnail(
       path,
       VVideoThumbnailConfig(timeMs: at, maxWidth: 1920, maxHeight: 1920, quality: 95),
@@ -90,8 +102,13 @@ class VideoPrep {
   /// Shrinks [video] to at most 1080p and makes its still picture.
   ///
   /// The result is always an ordinary H.264 file, so it plays on every phone,
-  /// and starts before it has fully downloaded.
-  Future<PreparedVideo> prepare(XFile video, {ValueChanged<double>? onProgress}) async {
+  /// and starts before it has fully downloaded. [cover] is the moment for the
+  /// still picture.
+  Future<PreparedVideo> prepare(
+    XFile video, {
+    Duration? cover,
+    ValueChanged<double>? onProgress,
+  }) async {
     _cancelled = false;
     final original = await check(video);
     try {
@@ -123,7 +140,7 @@ class VideoPrep {
       }
       return (
         bytes: await XFile(file).readAsBytes(),
-        poster: await _still(file, details),
+        poster: await _still(file, details, cover),
         details: details,
       );
     } finally {
