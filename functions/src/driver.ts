@@ -150,7 +150,7 @@ export const deliveryPhoto = endpoint(async (uid, input) => {
 });
 
 /** Photos go after 90 days, unless someone is still disputing the order. */
-export const clearDeliveryPhotos = onSchedule({ schedule: 'every day 04:20', timeZone: 'Europe/London', maxInstances: 1 }, clearOldPhotos);
+export const clearDeliveryPhotos = onSchedule({ schedule: 'every day 04:20', timeZone: 'Europe/London', maxInstances: 1 }, () => clearOldPhotos());
 
 export async function clearOldPhotos(now = Date.now()) {
   const [files] = await getStorage().bucket().getFiles({ prefix: 'delivery_photos/' });

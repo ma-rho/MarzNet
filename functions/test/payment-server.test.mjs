@@ -497,4 +497,17 @@ test('a driver delivers with a private link, and sees no more than they need', a
   const done = await ask(last, 'confirm', { phone: final, pin: await pin() });
   assert.deepEqual([done.job.step, done.job.place, (await now()).proof], ['delivered', undefined, 'pin']);
   assert.equal((await ask(last, 'look', { phone: final })).status, 404);
+
+  // Photos go after 90 days, but not while a problem is open.
+  const { clearOldPhotos } = await import('../lib/driver.js');
+  const later = Date.now() + 91 * 24 * 60 * 60_000;
+  const open = () => bob.call('deliveryPhoto', { orderId: ref.id, photo: id });
+  await clearOldPhotos();
+  await open();
+  await bob.call('reportProblem', { orderId: ref.id, words: 'It is broken.' });
+  await clearOldPhotos(later);
+  await open();
+  await ref.update({ 'problem.open': false });
+  await clearOldPhotos(later);
+  await fails(open(), 'not-found');
 });
