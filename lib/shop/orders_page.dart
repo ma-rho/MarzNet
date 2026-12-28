@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -514,6 +515,8 @@ class _OrderPageState extends State<OrderPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final quiet = TextStyle(fontSize: 15, height: 1.45, color: scheme.onSurfaceVariant);
+    // A column in the middle of a computer screen, and the full width of a phone.
+    final side = math.max(16.0, (MediaQuery.sizeOf(context).width - 560) / 2);
     Widget heading(String words) => Padding(
           padding: const EdgeInsets.only(top: 24, bottom: 6),
           child: Semantics(
@@ -544,7 +547,7 @@ class _OrderPageState extends State<OrderPage> {
     return Scaffold(
       appBar: AppBar(title: Text('Order ${order.number}')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: EdgeInsets.fromLTRB(side, 12, side, 32),
         children: [
           Text(
             order.status(selling: selling),
