@@ -100,7 +100,9 @@ class _CasesPageState extends State<CasesPage> {
   late Future<List<Case>> _cases = widget.load();
 
   Future<void> _again() async {
-    setState(() => _cases = widget.load());
+    setState(() {
+      _cases = widget.load();
+    });
     await _cases.then<void>((_) {}, onError: (Object _) {});
   }
 

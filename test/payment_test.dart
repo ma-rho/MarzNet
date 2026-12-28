@@ -296,6 +296,7 @@ void main() {
           return true;
         },
       ),
+      height: 1400,
     );
     await tester.tap(find.text('Continue to Stripe'));
     await _settle(tester);

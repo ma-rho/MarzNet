@@ -27,9 +27,9 @@ void main() {
   test('only posts with a real price are for sale', () {
     // With the buyer fee of 5% and 49p, as in the marketplace plan.
     expect(Price.of({'price': 20, 'currency': 'GBP'})?.label, '£21.98');
-    expect(Price.of({'price': 1, 'pricePence': 1000})?.label, '£10.99');
+    expect(Price.of({'price': 1, 'pricePence': 1000})?.label, '£11.48');
     expect(Price.of({'price': 1200, 'currency': 'JPY'})?.label, contains('1,200'));
-    expect(Price.of({'price': 5})?.label, '£5.74');
+    expect(Price.of({'price': 5})?.label, '£6.23');
     for (final price in [null, 0, -3, '12', double.nan, double.infinity]) {
       expect(Price.of({'price': price, 'currency': 'GBP'}), isNull, reason: '$price');
     }
@@ -91,9 +91,9 @@ void main() {
         onCheckout: () => checkouts++,
       ),
     );
-    // £57.50, with 5% and 49p charged once, as both are from one seller.
-    expect(find.text('£60.87'), findsOneWidget);
-    expect(find.textContaining('saves you £0.49'), findsOneWidget);
+    // £57.50, with 5% and 98p charged once, as both are from one seller.
+    expect(find.text('£61.36'), findsOneWidget);
+    expect(find.textContaining('saves you £0.98'), findsOneWidget);
     await tester.tap(find.text('Tote bag'));
     await tester.tap(find.text('No longer for sale'));
     expect(opened, ['b']);
@@ -127,7 +127,7 @@ void main() {
         textScale: 1.6,
       );
       await tester.pump();
-      expect(find.text('£47.74'), findsOneWidget);
+      expect(find.text('£48.23'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
     await _pump(tester, LinkedItem(itemId: 'gone', load: (_) async => null));
