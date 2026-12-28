@@ -82,7 +82,7 @@ class _PickupPageState extends State<PickupPage> {
             onDone: _save,
             children: [
               Text(
-                'Royal Mail and Evri collect from here. It is also used to work out postage. '
+                'Evri collects from here. It is also used to work out postage. '
                 'Buyers never see it.',
                 style: TextStyle(
                   fontSize: 15,

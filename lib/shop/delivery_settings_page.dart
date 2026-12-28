@@ -312,8 +312,10 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
               : () => Navigator.pop(context),
           children: [
             _note(
-              'Buyers see ${widget.method.label}\u2019s own price for your parcel at checkout, and pay '
-              'it on top. When something sells, you choose to have it collected or to drop it off.',
+              'Buyers see today\u2019s price for your parcel at checkout, with MarzNet\u2019s postage '
+              'fee in it, and pay it on top. ${widget.method == DeliveryMethod.evri
+                  ? 'When something sells, Evri collects it from you.'
+                  : 'When something sells, you drop it off or book a collection with Royal Mail.'}',
             ),
             PickupTile(
               inset: 0,

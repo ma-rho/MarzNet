@@ -70,17 +70,18 @@ export interface SellerPart {
   refusals: Refusal[];
 }
 
-/** Asks a carrier what one seller's part of an order costs to send. */
+/** Asks a carrier what one seller's part of an order costs to send, and adds MarzNet's fee. */
 async function liveOption(
-  method: LiveMethod, from: Pickup | undefined, to: Area | null, parcel: Packed | null, order: Order,
+  method: LiveMethod, from: Pickup | undefined, to: Area | null, parcel: Packed | null, now: Date,
+  postagePence: number,
 ): Promise<Option | Refusal> {
   const name = carrier[method];
   if (!to) return { method, reason: `Add an address to see what ${name} costs.` };
   if (!from) return { method, reason: `The seller has not finished setting up ${name}.` };
   if (!parcel) return { method, reason: `The seller has to say what this weighs before ${name} can take it.` };
   try {
-    const price = await livePrice(method, from, to, parcel, order.itemsPence);
-    return price ? postedOption(method, price, order.now)
+    const price = await livePrice(method, from, to, parcel);
+    return price ? postedOption(method, { ...price, pence: price.pence + postagePence }, now)
       : { method, reason: `${name} does not take a parcel this size to that address.` };
   } catch (error) {
     console.error(`No ${name} price:`, error instanceof Error ? error.message : 'unknown');
@@ -173,7 +174,7 @@ export async function priceBasket(uid: string, input: Input): Promise<Basket> {
       ? (await pickupOf(sellerId).get()).data() as Pickup | undefined : undefined;
     const answers = await Promise.all(on.map((one) => {
       const method = one.id as Method;
-      return isLive(method) ? liveOption(method, pickup, area, parcel, order) : optionFor(method, one.data(), order);
+      return isLive(method) ? liveOption(method, pickup, area, parcel, now, fees.postagePence) : optionFor(method, one.data(), order);
     }));
     for (const answer of answers) {
       if ('reason' in answer) refusals.push(answer);
