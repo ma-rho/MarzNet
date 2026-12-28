@@ -6,7 +6,7 @@ import {
   readLocal, readMethod, type Method, type Option, type Order, type Packed, type Refusal,
 } from './delivery.js';
 import { endpoint } from './endpoint.js';
-import { buyerFee, currentFees } from './fees.js';
+import { buyerFee, currentFees, smallFee } from './fees.js';
 import { InputError, id, type Input } from './input.js';
 import type { Listing } from './listing.js';
 import { pickupOf, type Pickup } from './pickup.js';
@@ -65,7 +65,10 @@ export interface SellerPart {
   sellerId: string;
   items: Line[];
   itemsPence: number;
+  /** Everything MarzNet charges the buyer, */
   feePence: number;
+  /** of which this much is for a small order. */
+  smallPence: number;
   options: Option[];
   refusals: Refusal[];
   /** Null when the seller has not said what it weighs. */
@@ -85,10 +88,9 @@ export const findLockers = endpoint(async (uid, input) => {
   }
 }, { secrets: [shippingKey] });
 
-/** Asks a carrier what one seller's part of an order costs to send, and adds MarzNet's fee. */
+/** Asks a carrier what one seller's part of an order costs to send. */
 async function liveOption(
   method: LiveMethod, from: Pickup | undefined, to: Area | null, parcel: Packed | null, now: Date,
-  postagePence: number,
 ): Promise<Option | Refusal> {
   const name = carrier[method];
   if (!to) return { method, reason: `Add an address to see what ${name} costs.` };
@@ -96,7 +98,7 @@ async function liveOption(
   if (!parcel) return { method, reason: `The seller has to say what this weighs before ${name} can take it.` };
   try {
     const price = await livePrice(method, from, to, parcel);
-    return price ? postedOption(method, { ...price, pence: price.pence + postagePence }, now)
+    return price ? postedOption(method, price, now)
       : { method, reason: `${name} does not take a parcel this size to that address.` };
   } catch (error) {
     console.error(`No ${name} price:`, error instanceof Error ? error.message : 'unknown');
@@ -189,7 +191,7 @@ export async function priceBasket(uid: string, input: Input): Promise<Basket> {
       ? (await pickupOf(sellerId).get()).data() as Pickup | undefined : undefined;
     const answers = await Promise.all(on.map((one) => {
       const method = one.id as Method;
-      return isLive(method) ? liveOption(method, pickup, area, parcel, now, fees.postagePence) : optionFor(method, one.data(), order);
+      return isLive(method) ? liveOption(method, pickup, area, parcel, now) : optionFor(method, one.data(), order);
     }));
     for (const answer of answers) {
       if ('reason' in answer) refusals.push(answer);
@@ -202,6 +204,7 @@ export async function priceBasket(uid: string, input: Input): Promise<Basket> {
       itemsPence,
       // Once for each seller, however many of their items are bought together.
       feePence: buyerFee(itemsPence, fees),
+      smallPence: smallFee(itemsPence, fees),
       options,
       refusals,
       parcel,

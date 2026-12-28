@@ -93,7 +93,7 @@ export const startSelling = endpoint(async (uid, input) => {
         capabilities: { transfers: { requested: true } },
         individual: { email, dob: { day: born!.day, month: born!.month, year: born!.year } },
         business_profile: { product_description: 'Sells their own items to people on MarzNet.' },
-        // Earnings are paid out by MarzNet, at £30 or after 60 days.
+        // MarzNet pays earnings out once a week.
         settings: { payouts: { schedule: { interval: 'manual' } } },
         metadata: { uid },
         // Pressing the button twice makes one account.

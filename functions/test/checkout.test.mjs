@@ -18,16 +18,17 @@ const local = (change = {}) => readLocal({
 const order = (change = {}) => ({ itemsPence: 2000, parcel: 'small', to: peckham, now, ...change });
 
 test('the buyer fee matches every example in the plan', () => {
-  for (const [items, shown] of [[500, 574], [1000, 1099], [2000, 2149], [4000, 4249], [15000, 15799]]) {
+  for (const [items, shown] of [[100, 233], [499, 652], [500, 623], [1000, 1148], [2000, 2198], [4000, 4298], [15000, 15848]]) {
     assert.equal(items + buyerFee(items, launchFees), shown);
   }
 });
 
 test('fees can be changed, but a mistake falls back to the launch fees', () => {
-  assert.deepEqual(readFees({ percent: 4.5, fixedPence: 30, postagePence: 0 }), { percent: 4.5, fixedPence: 30, postagePence: 0 });
-  // Saved before posting had a fee, or with a mistake in it.
-  for (const postagePence of [undefined, -1, '99', 0.99]) {
-    assert.deepEqual(readFees({ percent: 4.5, fixedPence: 30, postagePence }), { percent: 4.5, fixedPence: 30, postagePence: 99 });
+  const own = { percent: 4.5, fixedPence: 30, processingPence: 0, smallPence: 10, smallUnderPence: 300, payoutPence: 0 };
+  assert.deepEqual(readFees(own), own);
+  // Saved before the newer fees, or with a mistake in one.
+  for (const processingPence of [undefined, -1, '99', 0.99]) {
+    assert.deepEqual(readFees({ percent: 4.5, fixedPence: 30, postagePence: 99, processingPence }), { ...launchFees, percent: 4.5, fixedPence: 30 });
   }
   for (const wrong of [undefined, {}, { percent: 4 }, { percent: '5', fixedPence: 49 }, { percent: -1, fixedPence: 49 }, { percent: 5, fixedPence: 0.49 }, { percent: 500, fixedPence: 49 }]) {
     assert.deepEqual(readFees(wrong), launchFees);

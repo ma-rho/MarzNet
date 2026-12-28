@@ -8,6 +8,7 @@ import { listingFields, readListing, readPhotos, readStatus } from './listing.js
 import { readReport, reportsADay } from './report.js';
 
 export { findLockers, getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
+export { answerProblem, decideCase, staffCases } from './cases.js';
 export { registerDevice } from './devices.js';
 export { brevoWebhook } from './email/reports.js';
 export { sendEmail } from './email/send.js';
@@ -17,7 +18,8 @@ export {
 } from './local.js';
 export { addDeliveryPhoto, clearDeliveryPhotos, deliveryPhoto, driver, makeDriverLink, revokeDriverLink } from './driver.js';
 export { makeLabel } from './label.js';
-export { cancelOrder, markSent, sendcloudWebhook, trackOrder } from './orders.js';
+export { moveMoney, paySellers } from './money.js';
+export { cancelOrder, haveIt, markCollected, markSent, sendcloudWebhook, trackOrder } from './orders.js';
 export { savePickup } from './pickup.js';
 export { forgetPhone, savePhone, sendAlert } from './push.js';
 export { checkSelling, sellerReturn, startSelling } from './selling.js';

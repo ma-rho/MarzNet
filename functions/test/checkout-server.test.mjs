@@ -104,11 +104,11 @@ test('a basket is priced for each seller, whatever the app claims', async () => 
   const items = [await item(sam, 'jacket'), await item(sam, 'scarf', { pricePence: 1000, price: 1 }), await item(tess, 'lamp', { parcel: 'large' })];
   const answer = await bea.call('getDeliveryOptions', { items, addressId: 'near', pricePence: 1, fees: { percent: 0 } });
   const [fromSam, fromTess] = [sam, tess].map(({ uid }) => answer.sellers.find((part) => part.sellerId === uid));
-  assert.deepEqual([fromSam.itemsPence, fromSam.feePence], [3000, 199]);
+  assert.deepEqual([fromSam.itemsPence, fromSam.feePence], [3000, 248]);
   assert.deepEqual(fromSam.options.map((option) => [option.method, option.pence]), [['local', 300], ['royal_mail', 507]]);
   assert.deepEqual(fromTess.options.map((option) => [option.method, option.pence]), [['courier', 900]]);
   assert.ok(!JSON.stringify(answer).includes('4QN'), 'the seller\u2019s postcode stays private');
-  assert.deepEqual((await db.doc('settings/fees').get()).data(), { percent: 5, fixedPence: 49, postagePence: 99 });
+  assert.deepEqual((await db.doc('settings/fees').get()).data(), { percent: 5, fixedPence: 49, processingPence: 49, smallPence: 30, smallUnderPence: 500, payoutPence: 125 });
 
   const far = await bea.call('getDeliveryOptions', { items: ['jacket'], addressId: 'far' });
   assert.deepEqual(far.sellers[0].options.map((option) => option.method), ['royal_mail']);

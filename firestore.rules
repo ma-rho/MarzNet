@@ -320,6 +320,14 @@ service cloud.firestore {
     match /settings/fees {
       allow get: if true;
     }
+    // What a seller was paid, and for which orders. It is their invoice.
+    match /payouts/{payoutId} {
+      allow read: if request.auth != null && resource.data.sellerId == request.auth.uid;
+    }
+    // What staff decided about problems, and why. Nobody can change it.
+    match /staffLog/{entryId} {
+      allow read: if request.auth != null && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
     // MarzNet's own staff, added by hand in the Firebase console.
     match /staff/{userId} {
       allow get: if isUser(userId);

@@ -3,6 +3,7 @@ import { FieldValue, getFirestore, Timestamp, type DocumentReference, type Trans
 import { HttpsError } from 'firebase-functions/https';
 import { ukDay } from './delivery.js';
 import { endpoint } from './endpoint.js';
+import { nowDelivered, reportFor } from './money.js';
 import { InputError, oneOf, text, type Input } from './input.js';
 import { hide, newTrip, routesKey, share, stopSharing } from './live.js';
 import { tell } from './notifications.js';
@@ -16,8 +17,6 @@ export const proofLasts = 24 * 60 * 60_000;
 export const mostWrong = 5;
 /** New PINs for one order, so that nobody can make them for ever. */
 const mostMade = 20;
-/** How long the buyer has to report a problem before the seller's money can move. */
-const reportFor = 48 * 60 * 60_000;
 
 const secretOf = (order: DocumentReference) => order.collection('private').doc('buyer');
 const checksOf = (order: DocumentReference) => order.collection('private').doc('checks');
@@ -158,7 +157,7 @@ export async function confirm(ref: DocumentReference, said: { pin?: string; code
     const by = said.code !== undefined ? 'qr' : 'pin';
     const reportBy = Date.now() + reportFor;
     transaction.update(ref, {
-      status: 'delivered', deliveredAt: FieldValue.serverTimestamp(), proof: by, reportUntil: Timestamp.fromMillis(reportBy),
+      ...nowDelivered(), proof: by,
     });
     forget(transaction, ref);
     note(transaction, ref, 'delivered', courier, by);
@@ -266,11 +265,11 @@ export const reportProblem = endpoint(async (uid, input) => {
     if (order.status === 'delivered' && order.deliveredAt && order.deliveredAt.toMillis() + reportFor < Date.now()) {
       throw new HttpsError('failed-precondition', 'Problems can be reported for 48 hours after delivery. Write to MarzNet for help.');
     }
-    transaction.update(ref, { problem: { open: true, by, words, at: FieldValue.serverTimestamp() } });
+    transaction.update(ref, { releaseAt: FieldValue.delete(), problem: { open: true, by, words, at: FieldValue.serverTimestamp() } });
     note(transaction, ref, 'problem', by);
     tell(transaction, {
       uid: by === 'buyer' ? order.sellerId : order.buyerId, event: `${ref.id}-problem`, kind: 'order', orderId: ref.id,
-      inApp: { title: 'A problem was reported', body: `The ${by} reported a problem with ${whatOf(order).name}. The money for it is on hold until it is settled.` },
+      inApp: { title: 'A problem was reported', body: `The ${by} reported a problem with ${whatOf(order).name}. The money for it is on hold until it is settled. Open the order to give your side.` },
     });
   });
   return {};

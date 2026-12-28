@@ -9,6 +9,7 @@ import { InputError, id, type Input } from './input.js';
 import { tell } from './notifications.js';
 import { syncAccount } from './selling.js';
 import { clearOldPositions } from './live.js';
+import { syncPayout } from './money.js';
 import { payBackRest } from './orders.js';
 import { tidyPhone } from './pickup.js';
 import { findLocker, shippingKey, type Locker } from './shipping.js';
@@ -28,6 +29,7 @@ interface Part {
   items: { id: string; name: string; pence: number; photo: string | null }[];
   itemsPence: number;
   feePence: number;
+  smallPence: number;
   delivery: Option;
   parcel: Packed | null;
 }
@@ -44,11 +46,11 @@ export function chosenParts(
   sellers: SellerPart[], chosen: unknown, photoOf: (id: string) => string | null,
 ): { parts: Part[]; totalPence: number } {
   const methods = (typeof chosen === 'object' && chosen !== null ? chosen : {}) as Input;
-  const parts = sellers.map(({ sellerId, items, itemsPence, feePence, options, parcel }): Part => {
+  const parts = sellers.map(({ sellerId, items, itemsPence, feePence, smallPence, options, parcel }): Part => {
     const method = Object.hasOwn(methods, sellerId) ? methods[sellerId] : undefined;
     const delivery = options.find((option) => option.method === method);
     if (!delivery) throw new InputError('Choose how each part of your order is delivered.');
-    return { sellerId, itemsPence, feePence, delivery, parcel, items: items.map((item) => ({ ...item, photo: photoOf(item.id) })) };
+    return { sellerId, itemsPence, feePence, smallPence, delivery, parcel, items: items.map((item) => ({ ...item, photo: photoOf(item.id) })) };
   });
   return { parts, totalPence: parts.reduce((sum, part) => sum + part.itemsPence + part.feePence + part.delivery.pence, 0) };
 }
@@ -114,6 +116,7 @@ function placeOrder(transaction: Transaction, checkoutId: string, index: number,
     items: part.items,
     itemsPence: part.itemsPence,
     feePence: part.feePence,
+    smallPence: part.smallPence,
     deliveryPence: part.delivery.pence,
     totalPence: part.itemsPence + part.feePence + part.delivery.pence,
     sellerPence: sellerGets(part),
@@ -134,7 +137,8 @@ function placeOrder(transaction: Transaction, checkoutId: string, index: number,
     uid: checkout.buyerId, event: `${orderId}-confirmed`, kind: 'order', orderId,
     inApp: { title: 'Order confirmed', body: `${what}. The seller is paid only after you have it.` },
     email: { template: 'orderConfirmed', params: {
-      ...shown, itemTotal: pounds(part.itemsPence + part.feePence),
+      ...shown, itemTotal: pounds(part.itemsPence), buyerFee: pounds(part.feePence - part.smallPence),
+      ...(part.smallPence > 0 && { smallFee: pounds(part.smallPence) }),
       deliveryPrice: part.delivery.pence === 0 ? 'Free' : pounds(part.delivery.pence),
       total: pounds(part.itemsPence + part.feePence + part.delivery.pence), when: shownDay(today),
     } },
@@ -289,6 +293,8 @@ export const stripeWebhook = onRequest({ secrets: [stripeKey], maxInstances: 3, 
     if (request.method === 'POST' && typeof about === 'string') {
       if (type === 'account.updated' && about === account && /^acct_\w{1,60}$/.test(about)) {
         await syncAccount(about);
+      } else if (typeof type === 'string' && type.startsWith('payout.') && typeof account === 'string' && /^acct_\w{1,60}$/.test(account) && /^po_\w{1,60}$/.test(about)) {
+        await syncPayout(about, account);
       } else if (typeof type === 'string' && type.startsWith('payment_intent.') && /^pi_\w{1,60}$/.test(about)) {
         const checkoutId = (await stripe<Payment>('GET', `/payment_intents/${about}`)).metadata?.checkoutId;
         if (checkoutId && /^\w{1,40}$/.test(checkoutId)) await settle(checkoutId);
