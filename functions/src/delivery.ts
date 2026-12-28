@@ -3,8 +3,8 @@ import { parcels } from './listing.js';
 import { milesBetween, readDistricts, type Place } from './postcodes.js';
 
 // The app has the same list in lib/shop/delivery.dart.
-/** Booked by MarzNet from the seller's pickup address, at the carrier's live price. */
-export const live = ['royal_mail', 'evri'] as const;
+/** MarzNet makes the label, at the carrier's live price. InPost goes to a locker the buyer chooses. */
+export const live = ['royal_mail', 'inpost'] as const;
 export const methods = [...live, 'courier', 'local', 'collection'] as const;
 export type Method = (typeof methods)[number];
 export type Parcel = (typeof parcels)[number];
@@ -228,7 +228,7 @@ export function optionFor(method: Exclude<Method, (typeof live)[number]>, saved:
 
 /** What anyone may see on an item before they buy it. */
 export function publicSummary(method: Method, saved: Record<string, unknown>) {
-  if (method === 'royal_mail' || method === 'evri') return { live: true };
+  if (method === 'royal_mail' || method === 'inpost') return { live: true };
   if (method === 'collection') return { district: (saved as unknown as CollectionMethod).origin.district };
   if (method === 'local') {
     const { feePence, freeOverPence, miles, districts } = saved as unknown as LocalMethod;

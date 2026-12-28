@@ -11,7 +11,7 @@ import { InputError, id, type Input } from './input.js';
 import type { Listing } from './listing.js';
 import { pickupOf, type Pickup } from './pickup.js';
 import { findPostcode, type Place } from './postcodes.js';
-import { livePrice, shippingKey, type Area, type LiveMethod } from './shipping.js';
+import { livePrice, lockersNear, shippingKey, type Area, type LiveMethod } from './shipping.js';
 
 const mostItems = 30;
 
@@ -26,7 +26,7 @@ async function mayDeliver(uid: string) {
 }
 
 const isLive = (method: Method): method is LiveMethod => (live as readonly string[]).includes(method);
-const carrier = { royal_mail: 'Royal Mail', evri: 'Evri' };
+const carrier = { royal_mail: 'Royal Mail', inpost: 'InPost' };
 
 /** Turns one way of delivering on, changes it, or turns it off. */
 export const saveDeliveryMethod = endpoint(async (uid, input) => {
@@ -68,7 +68,22 @@ export interface SellerPart {
   feePence: number;
   options: Option[];
   refusals: Refusal[];
+  /** Null when the seller has not said what it weighs. */
+  parcel: Packed | null;
 }
+
+/** InPost lockers near one of this person's own addresses. */
+export const findLockers = endpoint(async (uid, input) => {
+  const address = (await getFirestore().doc(`users/${uid}/addresses/${id(input.addressId)}`).get()).data();
+  if (!address) throw new HttpsError('not-found', 'That address could not be found.');
+  const near = await findPostcode(address.postcode);
+  try {
+    return { lockers: await lockersNear(near) };
+  } catch (error) {
+    console.error('No lockers:', error instanceof Error ? error.message : 'unknown');
+    throw new HttpsError('failed-precondition', 'The lockers could not be loaded. Please try again soon.');
+  }
+}, { secrets: [shippingKey] });
 
 /** Asks a carrier what one seller's part of an order costs to send, and adds MarzNet's fee. */
 async function liveOption(
@@ -189,6 +204,7 @@ export async function priceBasket(uid: string, input: Input): Promise<Basket> {
       feePence: buyerFee(itemsPence, fees),
       options,
       refusals,
+      parcel,
     };
   }));
   return {

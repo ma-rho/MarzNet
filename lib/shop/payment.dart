@@ -3,6 +3,7 @@ import 'package:flutter_stripe/flutter_stripe.dart';
 // Stripe's package has moved to Flutter's new home for its design parts.
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:myapp/services/server.dart';
+import 'package:myapp/shop/locker.dart';
 
 /// What the server answers once items are held for someone to pay for.
 typedef StartedPayment = ({String checkoutId, String clientSecret, String publicKey});
@@ -26,6 +27,7 @@ class Till {
     required String? addressId,
     required Map<String, String> delivery,
     required int totalPence,
+    LockerChoice? locker,
   }) start;
 
   /// Shows Stripe's form. False when the person closes it.
@@ -42,6 +44,7 @@ class Till {
     required Map<String, String> delivery,
     required int totalPence,
     required bool dark,
+    LockerChoice? locker,
   }) async {
     final StartedPayment payment;
     try {
@@ -50,6 +53,7 @@ class Till {
         addressId: addressId,
         delivery: delivery,
         totalPence: totalPence,
+        locker: locker,
       );
     } catch (e) {
       debugPrint('Could not start a payment: $e');

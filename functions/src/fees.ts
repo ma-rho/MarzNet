@@ -4,7 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 export interface Fees {
   percent: number;
   fixedPence: number;
-  /** Added to Royal Mail and Evri's price, for making the label and handling the parcel. */
+  /** Added to Royal Mail and InPost's price, for making the label and handling the parcel. */
   postagePence: number;
 }
 

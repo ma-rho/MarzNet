@@ -8,14 +8,18 @@ import 'package:myapp/services/photos.dart';
 import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/fees.dart';
+import 'package:myapp/shop/label.dart';
+import 'package:myapp/shop/locker.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 typedef OrderItem = ({String name, int pence, String? photo});
 
 /// What one person bought from one seller. Only the server writes these.
 class Order {
   const Order({
+    this.id = '',
     required this.number,
     required this.buyerId,
     required this.sellerId,
@@ -26,15 +30,23 @@ class Order {
     required this.sellerPence,
     this.delivery,
     this.deliverTo,
+    this.locker,
+    this.handover,
+    this.trackingNumber,
+    this.trackingUrl,
     this.at,
   });
 
-  factory Order.read(Map<String, dynamic> data) {
+  factory Order.read(Map<String, dynamic> data, {String id = ''}) {
     int pence(Object? value) => value is num ? value.toInt() : 0;
     final items = data['items'];
     final to = data['deliverTo'];
     final at = data['createdAt'];
+    final locker = data['locker'];
+    final tracking = data['tracking'];
+    final link = tracking is Map ? Uri.tryParse('${tracking['url']}') : null;
     return Order(
+      id: id,
       number: '${data['number']}',
       buyerId: '${data['buyerId']}',
       sellerId: '${data['sellerId']}',
@@ -53,10 +65,15 @@ class Order {
       sellerPence: pence(data['sellerPence']),
       delivery: DeliveryOption.read(data['delivery']),
       deliverTo: to is Map ? Address.read(Map<String, dynamic>.from(to)) : null,
+      locker: locker is Map ? Locker.read(locker) : null,
+      handover: Handover.values.asNameMap()['${data['handover']}'],
+      trackingNumber: tracking is Map ? '${tracking['number']}' : null,
+      trackingUrl: link != null && link.isScheme('https') ? link : null,
       at: at is Timestamp ? at.toDate() : null,
     );
   }
 
+  final String id;
   final String number;
   final String buyerId;
   final String sellerId;
@@ -69,8 +86,14 @@ class Order {
   final int sellerPence;
   final DeliveryOption? delivery;
 
-  /// Null when the buyer collects it.
+  /// Null when the buyer collects it, from the seller or a locker.
   final Address? deliverTo;
+  final Locker? locker;
+
+  /// How the seller gives it to the carrier. Null until there is a label.
+  final Handover? handover;
+  final String? trackingNumber;
+  final Uri? trackingUrl;
   final DateTime? at;
 
   int get totalPence => itemsPence + feePence + deliveryPence;
@@ -103,7 +126,7 @@ class OrdersPage extends StatefulWidget {
         .orderBy('createdAt', descending: true)
         .limit(100)
         .snapshots()
-        .map((list) => [for (final doc in list.docs) Order.read(doc.data())]);
+        .map((list) => [for (final doc in list.docs) Order.read(doc.data(), id: doc.id)]);
   }
 
   @override
@@ -292,6 +315,28 @@ class OrderPage extends StatelessWidget {
             Text(to.name, style: const TextStyle(fontSize: 16)),
             Text(to.place, style: const TextStyle(fontSize: 16, height: 1.4)),
             if (to.note.isNotEmpty) Text(to.note, style: quiet),
+          ],
+          if (order.locker case final locker?) ...[
+            const SizedBox(height: 10),
+            Text(locker.name, style: const TextStyle(fontSize: 16)),
+            Text(locker.place, style: const TextStyle(fontSize: 16, height: 1.4)),
+          ],
+          if (order.trackingUrl case final url?)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => launchUrl(url, mode: LaunchMode.externalApplication),
+                child: const Text('Track this parcel'),
+              ),
+            ),
+          if (selling && delivery != null && delivery.method.isLive) ...[
+            heading('Send it'),
+            SendParcel(
+              orderId: order.id,
+              method: delivery.method,
+              handover: order.handover,
+              trackingNumber: order.trackingNumber,
+            ),
           ],
           heading(selling ? 'You receive' : 'You paid'),
           if (selling) ...[

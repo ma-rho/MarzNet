@@ -82,8 +82,7 @@ class _PickupPageState extends State<PickupPage> {
             onDone: _save,
             children: [
               Text(
-                'Evri collects from here. It is also used to work out postage. '
-                'Buyers never see it.',
+                'This is used to work out postage, and goes on your labels as the sender.',
                 style: TextStyle(
                   fontSize: 15,
                   height: 1.4,
@@ -92,7 +91,7 @@ class _PickupPageState extends State<PickupPage> {
               ),
               ..._address.fields(nameLabel: 'First and last name'),
               WordsField(
-                label: 'Phone number for the courier',
+                label: 'Phone number for the carrier',
                 controller: _phone,
                 limit: 20,
                 keyboardType: TextInputType.phone,
@@ -119,7 +118,7 @@ class PickupTile extends StatelessWidget {
         contentPadding: EdgeInsets.symmetric(horizontal: inset, vertical: 4),
         leading: const Icon(Icons.place_outlined),
         title: const Text('Pickup address'),
-        subtitle: Text(pickup?.address.place ?? 'Add one to use Royal Mail or Evri'),
+        subtitle: Text(pickup?.address.place ?? 'Add one to use Royal Mail or InPost'),
         trailing: const Icon(Icons.chevron_right),
         onTap: onTap,
       );

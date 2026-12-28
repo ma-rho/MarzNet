@@ -8,7 +8,7 @@ import 'package:myapp/shop/listing.dart';
 /// list in functions/src/delivery.ts.
 enum DeliveryMethod {
   royalMail('royal_mail', 'Royal Mail', Icons.markunread_mailbox_outlined),
-  evri('evri', 'Evri', Icons.inventory_2_outlined),
+  inpost('inpost', 'InPost locker', Icons.grid_view_outlined),
   courier('courier', 'Your own courier', Icons.local_shipping_outlined),
   local('local', 'Local delivery', Icons.pedal_bike_outlined),
   collection('collection', 'Collection', Icons.storefront_outlined);
@@ -21,8 +21,8 @@ enum DeliveryMethod {
   final String label;
   final IconData icon;
 
-  /// Collected from the seller's pickup address, at the carrier's own price.
-  bool get isLive => this == royalMail || this == evri;
+  /// MarzNet makes the label, at the carrier's own price.
+  bool get isLive => this == royalMail || this == inpost;
 
   static DeliveryMethod? of(Object? id) => values.where((method) => method.id == id).firstOrNull;
 }

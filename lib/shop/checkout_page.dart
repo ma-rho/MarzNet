@@ -7,6 +7,7 @@ import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/address_page.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/fees.dart';
+import 'package:myapp/shop/locker.dart';
 import 'package:myapp/shop/orders_page.dart';
 import 'package:myapp/shop/payment.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -22,6 +23,7 @@ class CheckoutPage extends StatefulWidget {
     this.sellerName = _nameOf,
     this.till = const Till(),
     this.onBought = _emptyCart,
+    this.lockers = Server.findLockers,
   });
 
   final List<String> postIds;
@@ -29,6 +31,7 @@ class CheckoutPage extends StatefulWidget {
   final Future<Quote> Function(List<String> postIds, String? addressId) price;
   final Future<String> Function(String uid) sellerName;
   final Till till;
+  final Future<List<Locker>> Function(String addressId) lockers;
 
   /// Told which items were paid for.
   final Future<void> Function(List<String> postIds) onBought;
@@ -50,6 +53,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   /// What each seller's part is sent with, once chosen by hand.
   final _chosen = <String, DeliveryMethod>{};
+
+  /// Where InPost takes it, once chosen.
+  LockerChoice? _locker;
 
   String? _addressId;
   Address? _address;
@@ -92,6 +98,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
         addresses.firstOrNull;
     final changed = chosen?.id != _addressId || chosen?.address.postcode != _address?.postcode;
     _address = chosen?.address;
+    // A locker near the old address is no use for a new one.
+    if (changed) _locker = null;
     if (_started && !changed) return;
     _started = true;
     _addressId = chosen?.id;
@@ -106,14 +114,33 @@ class _CheckoutPageState extends State<CheckoutPage> {
     );
     if (id == null || !mounted || id == _addressId) return;
     // The address book has its details, and notices if the price may differ.
-    setState(() => _addressId = id);
+    setState(() {
+      _addressId = id;
+      _locker = null;
+    });
   }
 
-  /// What they chose, or the cheapest that comes to them. Collecting is never
-  /// assumed, though it is free.
+  Future<void> _chooseLocker() async {
+    final choice = await Navigator.of(context).push<LockerChoice>(
+      MaterialPageRoute(
+        builder: (_) => LockerPage(find: () => widget.lockers(_addressId!), chosen: _locker),
+      ),
+    );
+    if (choice != null && mounted) setState(() => _locker = choice);
+  }
+
+  bool _toLocker(SellerQuote seller) => _optionFor(seller)?.method == DeliveryMethod.inpost;
+
+  /// What they chose, or the cheapest that comes to their door. Collecting it
+  /// from the seller or a locker is only assumed when there is nothing else.
   DeliveryOption? _optionFor(SellerQuote seller) =>
       seller.options.where((one) => one.method == _chosen[seller.sellerId]).firstOrNull ??
-      seller.options.where((one) => one.method != DeliveryMethod.collection).firstOrNull ??
+      seller.options
+          .where(
+            (one) =>
+                one.method != DeliveryMethod.collection && one.method != DeliveryMethod.inpost,
+          )
+          .firstOrNull ??
       seller.options.firstOrNull;
 
   int _totalOf(Quote quote) => quote.sellers.fold(
@@ -135,6 +162,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         for (final seller in quote.sellers) seller.sellerId: _optionFor(seller)!.method.id,
       },
       totalPence: _totalOf(quote),
+      locker: quote.sellers.any(_toLocker) ? _locker : null,
       dark: Theme.of(context).brightness == Brightness.dark,
     );
     if (result.paid) {
@@ -234,6 +262,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     onChosen: (method) {
                       if (!_paying) setState(() => _chosen[seller.sellerId] = method);
                     },
+                    locker: _toLocker(seller)
+                        ? ListTile(
+                            leading: const Icon(Icons.grid_view_outlined),
+                            title: Text(_locker?.locker.name ?? 'Choose a locker near you'),
+                            subtitle: Text(
+                              _locker?.locker.place ?? 'InPost texts you a code when it arrives',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: _paying ? null : _chooseLocker,
+                          )
+                        : null,
                   ),
                 if (quote.unavailable.isNotEmpty)
                   Padding(
@@ -267,6 +306,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     final fee = sum((seller) => seller.feePence);
     final delivery = sum((seller) => _optionFor(seller)?.pence ?? 0);
     final complete = quote.sellers.every((seller) => seller.options.isNotEmpty);
+    final needsLocker = _locker == null && quote.sellers.any(_toLocker);
     Widget line(String label, String amount, {bool strong = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: MergeSemantics(
@@ -325,9 +365,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   ),
                 ),
               PrimaryButton(
-                label: complete ? 'Pay ${pounds(items + fee + delivery)}' : 'Pay',
+                label: !complete
+                    ? 'Pay'
+                    : needsLocker
+                        ? 'Choose a locker'
+                        : 'Pay ${pounds(items + fee + delivery)}',
                 busy: _paying,
-                onPressed: complete && !kIsWeb ? () => _pay(quote) : null,
+                onPressed: !complete || kIsWeb
+                    ? null
+                    : needsLocker
+                        ? _chooseLocker
+                        : () => _pay(quote),
               ),
               const SizedBox(height: 8),
               Text(
@@ -352,12 +400,16 @@ class _SellerPart extends StatelessWidget {
     required this.name,
     required this.chosen,
     required this.onChosen,
+    this.locker,
   });
 
   final SellerQuote quote;
   final Future<String> name;
   final DeliveryOption? chosen;
   final ValueChanged<DeliveryMethod> onChosen;
+
+  /// Which locker it goes to, when it goes to one.
+  final Widget? locker;
 
   @override
   Widget build(BuildContext context) {
@@ -423,6 +475,7 @@ class _SellerPart extends StatelessWidget {
               ],
             ),
           ),
+        ?locker,
         for (final reason in quote.refusals)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),

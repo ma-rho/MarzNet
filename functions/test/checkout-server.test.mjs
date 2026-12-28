@@ -37,7 +37,7 @@ const shipping = createServer(async (request, response) => {
     quotes: priced ? [{ lead_time: 48, price: { total: { value: pounds.toFixed(2), currency: 'GBP' } } }] : null,
   });
   return answer(200, { data: [
-    option('hermes_c2c_gb', 'Evri Dropoff', 'dropoff', 2), option('hermes_c2c_gb', 'Evri Dropoff', 'pickup', 2.5),
+    option('inpost_gb', 'InPost Locker to Address', 'dropoff', 2),
     option('royal_mail', 'Royal Mail Tracked 48', 'dropoff', 3 + Number(weight.value) / 10),
   ] });
 });

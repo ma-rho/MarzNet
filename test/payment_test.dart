@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
@@ -5,6 +7,8 @@ import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/checkout_page.dart';
 import 'package:myapp/shop/delivery.dart';
+import 'package:myapp/shop/label.dart';
+import 'package:myapp/shop/locker.dart';
 import 'package:myapp/shop/orders_page.dart';
 import 'package:myapp/shop/payment.dart';
 import 'package:myapp/shop/selling.dart';
@@ -53,7 +57,13 @@ final _quote = Quote(
       feePence: 149,
       options: [
         DeliveryOption(
-          method: DeliveryMethod.evri,
+          method: DeliveryMethod.inpost,
+          pence: 299,
+          earliest: DateTime(2026, 12, 30),
+          latest: DateTime(2027, 1, 2),
+        ),
+        DeliveryOption(
+          method: DeliveryMethod.royalMail,
           pence: 329,
           earliest: DateTime(2026, 12, 30),
           latest: DateTime(2027, 1, 2),
@@ -75,8 +85,9 @@ class _Shop {
   final said = <String>[];
 
   late final till = Till(
-    start: ({required postIds, required addressId, required delivery, required totalPence}) async {
+    start: ({required postIds, required addressId, required delivery, required totalPence, locker}) async {
       said.add('start $postIds $addressId $delivery $totalPence');
+      if (locker != null) said.add('locker ${locker.locker.id} ${locker.mobile}');
       if (refuses case final words?) throw ServerException(words);
       return (checkoutId: 'c1', clientSecret: 'secret', publicKey: 'pk_test_x');
     },
@@ -96,7 +107,7 @@ class _Shop {
     pause: Duration.zero,
   );
 
-  Future<List<String>> pay(WidgetTester tester) async {
+  Future<List<String>> pay(WidgetTester tester, {Future<void> Function()? first}) async {
     final bought = <String>[];
     await _pump(
       tester,
@@ -107,9 +118,14 @@ class _Shop {
         price: (_, __) async => _quote,
         till: till,
         onBought: (ids) async => bought.addAll(ids),
+        lockers: (addressId) async => const [
+          Locker(id: '11', name: 'Tesco Express', place: '2 Rye Lane, London, SE15 5BS', metres: 500),
+          Locker(id: '12', name: 'Shell Garage', place: '9 Old Road, London, SE5 1AA', metres: 1900),
+        ],
       ),
     );
-    await tester.tap(find.text('Pay £24.78'));
+    if (first != null) await first();
+    await tester.tap(find.textContaining('Pay £'));
     await _settle(tester);
     return bought;
   }
@@ -120,8 +136,79 @@ void main() {
       (tester) async {
     final shop = _Shop();
     expect(await shop.pay(tester), ['jacket']);
-    expect(shop.said, ['start [jacket] home {sam: evri} 2478', 'show', 'check c1']);
+    expect(shop.said, ['start [jacket] home {sam: royal_mail} 2478', 'show', 'check c1']);
     expect(find.text('Order confirmed'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('InPost needs a locker and a mobile number before paying', (tester) async {
+    final shop = _Shop();
+    await shop.pay(
+      tester,
+      first: () async {
+        await tester.tap(find.text('InPost locker'));
+        await _settle(tester);
+        expect(find.textContaining('Pay £'), findsNothing);
+        await tester.tap(find.text('Choose a locker'));
+        await _settle(tester);
+        expect(find.textContaining('0.3 miles away'), findsOneWidget);
+        await tester.tap(find.text('Use this locker'));
+        await _settle(tester);
+        expect(find.text('Choose a locker.'), findsOneWidget);
+        await tester.tap(find.text('Shell Garage'));
+        await tester.enterText(find.byType(TextField), '020 7946 0000');
+        await tester.tap(find.text('Use this locker'));
+        await _settle(tester);
+        expect(find.textContaining('UK mobile'), findsOneWidget);
+        await tester.enterText(find.byType(TextField), '+44 7700 900123');
+        await tester.tap(find.text('Use this locker'));
+        await _settle(tester);
+        expect(find.text('Shell Garage'), findsOneWidget);
+      },
+    );
+    expect(
+      shop.said,
+      ['start [jacket] home {sam: inpost} 2448', 'locker 12 07700900123', 'show', 'check c1'],
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a seller drops it off or has it picked up, and gets the label', (tester) async {
+    final asked = <Handover>[];
+    final shown = <ParcelLabel>[];
+    Widget page(DeliveryMethod method, {Handover? before}) => Scaffold(
+          body: ListView(
+            children: [
+              SendParcel(
+                key: UniqueKey(),
+                orderId: 'o1',
+                method: method,
+                handover: before,
+                make: (id, handover) async {
+                  asked.add(handover);
+                  return ParcelLabel(pdf: Uint8List(3), trackingNumber: 'RM123', isTest: true);
+                },
+                show: (_, label) async => shown.add(label),
+              ),
+            ],
+          ),
+        );
+    await _pump(tester, page(DeliveryMethod.royalMail));
+    expect(find.text('Book the collection'), findsNothing);
+    await tester.tap(find.text('Have it picked up'));
+    await tester.tap(find.text('Get the label'));
+    await _settle(tester);
+    expect(asked, [Handover.pickup]);
+    expect(shown, hasLength(1));
+    expect(find.textContaining('RM123'), findsOneWidget);
+    expect(find.textContaining('test label'), findsOneWidget);
+    expect(find.text('Book the collection'), findsOneWidget);
+    // InPost only takes what is brought to it.
+    await _pump(tester, page(DeliveryMethod.inpost, before: Handover.dropoff));
+    expect(find.text('Have it picked up'), findsNothing);
+    await tester.tap(find.text('Open the label'));
+    await _settle(tester);
+    expect(asked.last, Handover.dropoff);
     expect(tester.takeException(), isNull);
   });
 
@@ -233,6 +320,14 @@ void main() {
     await tester.tap(find.text('Sold'));
     await _settle(tester);
     expect(find.text('Nothing here yet'), findsOneWidget);
+    final toLocker = Order.read(const {
+      'number': 'AB12CD-2', 'deliverTo': null,
+      'delivery': {'method': 'inpost', 'pence': 299, 'earliest': '2026-12-30', 'latest': '2027-01-02'},
+      'locker': {'id': '12', 'name': 'Shell Garage', 'place': '9 Old Road, London, SE5 1AA'},
+    });
+    await _pump(tester, OrderPage(order: toLocker, selling: true), height: 1600);
+    expect(find.text('Shell Garage'), findsOneWidget);
+    expect(find.text('Get the label'), findsOneWidget);
     // What an older app cannot read still opens.
     await _pump(tester, OrderPage(order: Order.read(const {}), selling: false));
     expect(tester.takeException(), isNull);

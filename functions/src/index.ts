@@ -7,11 +7,12 @@ import { countToday } from './limits.js';
 import { listingFields, readListing, readPhotos, readStatus } from './listing.js';
 import { readReport, reportsADay } from './report.js';
 
-export { getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
+export { findLockers, getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
 export { registerDevice } from './devices.js';
 export { brevoWebhook } from './email/reports.js';
 export { sendEmail } from './email/send.js';
 export { cancelCheckout, checkPayment, releaseCheckouts, startCheckout, stripeWebhook } from './payment.js';
+export { makeLabel } from './label.js';
 export { savePickup } from './pickup.js';
 export { checkSelling, sellerReturn, startSelling } from './selling.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';

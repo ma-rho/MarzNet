@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chosenParts } from '../lib/payment.js';
 import { readAccount, readBirth } from '../lib/selling.js';
+import { shipmentFor } from '../lib/label.js';
 import { form } from '../lib/stripe.js';
 
 const today = new Date('2026-12-27T12:00:00Z');
@@ -34,11 +35,26 @@ test('Stripe is written to the way it reads', () => {
 test('every seller\u2019s part needs a way of delivering that is on offer', () => {
   const option = (method, pence) => ({ method, pence });
   const seller = (sellerId, options) => ({ sellerId, items: [{ id: `${sellerId}1`, name: 'X', pence: 2000 }], itemsPence: 2000, feePence: 149, options, refusals: [] });
-  const sellers = [seller('sam', [option('collection', 0), option('evri', 300)]), seller('tess', [option('courier', 500)])];
-  const { totalPence, parts } = chosenParts(sellers, { sam: 'evri', tess: 'courier' }, () => null);
+  const sellers = [seller('sam', [option('collection', 0), option('inpost', 300)]), seller('tess', [option('courier', 500)])];
+  const { totalPence, parts } = chosenParts(sellers, { sam: 'inpost', tess: 'courier' }, () => null);
   assert.equal(totalPence, 2 * 2149 + 800);
   assert.equal(parts[0].delivery.pence, 300);
-  for (const wrong of [undefined, {}, { sam: 'evri' }, { sam: 'royal_mail', tess: 'courier' }, 'evri']) {
+  for (const wrong of [undefined, {}, { sam: 'inpost' }, { sam: 'royal_mail', tess: 'courier' }, 'inpost']) {
     assert.throws(() => chosenParts(sellers, wrong, () => null), /delivered/);
   }
+});
+
+test('a label takes the buyer\u2019s place from the order, and their number only for a locker', () => {
+  const from = { name: 'Sam Maker', line1: '4 Mill Yard', line2: '', town: 'London', postcode: 'SE15 4QN', phone: '07700900123' };
+  const to = { name: 'Bea', line1: '1 High Street', line2: 'Flat 2', town: 'London', postcode: 'SE5 8AB', note: 'Blue door' };
+  const said = shipmentFor({
+    code: 'inpost_gb:l2l/size=m', reference: 'o1-0', number: 'AB-1', from, to, parcel: { size: 'small', grams: 2000 },
+    locker: '12', mobile: '07700900456', email: 'bea@x.test',
+  });
+  assert.deepEqual(said.to_service_point, { id: '12' });
+  assert.deepEqual([said.from_address.phone_number, said.to_address.phone_number, said.to_address.email], ['+447700900123', '+447700900456', 'bea@x.test']);
+  assert.equal(said.to_address.address_line_2, 'Flat 2');
+  assert.deepEqual(said.parcels, [{ weight: { value: '2', unit: 'kg' }, dimensions: { length: '45', width: '35', height: '16', unit: 'cm' } }]);
+  const home = shipmentFor({ code: 'x', reference: 'o1-0', number: 'AB-1', from, to, parcel: { size: 'letter', grams: 750 }, locker: null, mobile: null, email: null });
+  assert.ok(!('to_service_point' in home) && !('phone_number' in home.to_address) && !JSON.stringify(home).includes('Blue door'));
 });

@@ -122,6 +122,8 @@ void main() {
       'courier': {'name': 'Speedy', 'prices': {'large': 900}},
       'local': {'feePence': 300, 'freeOverPence': 5000, 'miles': 1},
       'collection': {'district': 'SE15'},
+      // No longer offered.
+      'evri': {'live': true},
       'pigeon': {'prices': {'small': 1}},
     });
     expect(summary.lines(ParcelSize.small).map((line) => '${line.label}: ${line.price}'), [
@@ -348,8 +350,7 @@ void main() {
     const origin = {'postcode': 'SE15 4QN', 'district': 'SE15', 'latitude': 51.4, 'longitude': -0.06};
     stored.add(const {
       DeliveryMethod.royalMail: <String, dynamic>{},
-      // From before MarzNet asked the carrier.
-      DeliveryMethod.evri: {'name': '', 'prices': {'small': 329}, 'minDays': 2, 'maxDays': 4},
+      DeliveryMethod.inpost: <String, dynamic>{},
       DeliveryMethod.courier: {'name': 'Speedy', 'prices': {'large': 0}, 'minDays': 1, 'maxDays': 1},
       DeliveryMethod.local: {
         'feePence': 0, 'miles': null, 'districts': ['SE1'], 'minOrderPence': 0,

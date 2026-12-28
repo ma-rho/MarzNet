@@ -47,6 +47,36 @@ const stand = createServer(async (request, response) => {
   }
   return answer(found);
 });
+
+// Sendcloud's lockers and labels.
+const labels = new Map();
+let refusesLabels = false;
+const parcels = createServer(async (request, response) => {
+  let body = '';
+  for await (const part of request) body += part;
+  const answer = (data, status = 200) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
+  const path = request.url.split('?')[0];
+  const locker = (id) => ({ id, name: `Locker ${id}`, carrier: { code: 'inpost_gb' }, general_shop_type: 'locker', distance: id, address: { street: 'Old Road', house_number: '9', postal_code: 'SE5 1AA', city: 'London' } });
+  if (path === '/service-points') return answer({ data: { results: [locker(11), locker(12)] } });
+  if (path.startsWith('/service-points/')) return path.endsWith('/12') ? answer({ data: locker(12) }) : answer({}, 404);
+  if (path === '/shipping-options') {
+    return answer({ data: [{
+      code: 'inpost_gb:l2l/size=m', name: 'InPost Locker to Locker', carrier: { code: 'inpost_gb' },
+      functionalities: { first_mile: 'dropoff', last_mile: 'locker_or_service_point' }, quotes: [{ lead_time: 48, price: { total: { value: '3.39', currency: 'GBP' } } }],
+    }] });
+  }
+  if (path === '/shipments/announce') {
+    const said = JSON.parse(body);
+    const known = labels.get(said.external_reference_id);
+    if (known) return answer({ data: known.made }, 409);
+    const id = labels.size + 1;
+    const made = { id: `s${id}`, parcels: [{ id, status: { code: refusesLabels ? 'ANNOUNCEMENT_FAILED' : 'READY_TO_SEND' }, tracking_number: refusesLabels ? '' : `T${id}`, tracking_url: 'https://track.test/x' }] };
+    labels.set(said.external_reference_id, { said, made });
+    return answer({ data: made }, 201);
+  }
+  if (path.endsWith('/documents/label')) return response.writeHead(200, { 'content-type': 'application/pdf' }).end('%PDF label');
+  return answer({}, 404);
+});
 const pay = (payment) => Object.assign(payment, { status: 'succeeded', amount_received: payment.amount });
 const paymentOf = (checkoutId) => [...payments.values()].find((one) => one.metadata.checkoutId === checkoutId);
 const webhook = (event) => fetch('http://127.0.0.1:5001/demo-marznet/europe-west2/stripeWebhook', {
@@ -77,15 +107,18 @@ const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: 
 
 before(async () => {
   await new Promise((resolve) => stand.listen(5058, '127.0.0.1', resolve));
+  await new Promise((resolve) => parcels.listen(5057, '127.0.0.1', resolve));
   await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
   [sue, bob, cat] = await Promise.all(['sue', 'bob', 'kit'].map(person));
   for (const { uid } of [bob, cat]) {
     await db.doc(`users/${uid}/addresses/home`).set({ name: 'Bob', line1: '1 High Street', line2: '', town: 'London', postcode: 'SE5 8AB', note: '' });
   }
+  await sue.call('savePickup', { name: 'Sue Seller', line1: '4 Mill Yard', town: 'London', postcode: 'SE15 4QN', phone: '07700 900123' });
+  await sue.call('saveDeliveryMethod', { method: 'inpost' });
   await sue.call('saveDeliveryMethod', { method: 'courier', name: 'Speedy', prices: { small: 300 }, minDays: 2, maxDays: 4 });
 });
 after(async () => {
-  for (const server of [stand, postcodes]) {
+  for (const server of [stand, postcodes, parcels]) {
     server.closeAllConnections();
     server.close();
   }
@@ -176,4 +209,38 @@ test('giving up after paying keeps the order', async () => {
   const { checkoutId } = await bob.call('startCheckout', order('cup'));
   pay(paymentOf(checkoutId));
   assert.deepEqual(await bob.call('cancelCheckout', { checkoutId }), { status: 'paid' });
+});
+
+test('InPost goes to the locker the buyer chose, and the seller gets a label', async () => {
+  await item('hat');
+  const { lockers } = await bob.call('findLockers', { addressId: 'home' });
+  assert.deepEqual(lockers[0], { id: '11', name: 'Locker 11', place: '9 Old Road, London, SE5 1AA', metres: 11 });
+  await fails(sue.call('findLockers', { addressId: 'home' }), 'not-found');
+  // \u00a33.39 and VAT, with MarzNet's 99p.
+  const wanted = (change) => order('hat', { delivery: { [sue.uid]: 'inpost' }, totalPence: 2149 + 407 + 99, lockerId: '12', mobile: '07700 900456', ...change });
+  await fails(bob.call('startCheckout', wanted({ mobile: '020 7946 0000' })), 'invalid-argument', /mobile/);
+  await fails(bob.call('startCheckout', wanted({ lockerId: '99' })), 'invalid-argument', /locker/);
+  const { checkoutId } = await bob.call('startCheckout', wanted());
+  pay(paymentOf(checkoutId));
+  assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paid' });
+  const ref = db.doc(`orders/${checkoutId}-1`);
+  const made = (await ref.get()).data();
+  assert.deepEqual([made.locker.id, made.deliverTo, made.sellerPence], ['12', null, 2000]);
+  assert.ok(!/07700900456|High Street|Elsewhere/.test(JSON.stringify(made)), 'the seller cannot see the buyer\u2019s number or home');
+
+  const label = (who, handover) => who.call('makeLabel', { orderId: ref.id, handover });
+  await fails(label(bob, 'dropoff'), 'not-found');
+  await fails(label(sue, 'pickup'), 'failed-precondition', /any InPost locker/);
+  refusesLabels = true;
+  await fails(label(sue, 'dropoff'), 'failed-precondition', /could not be made/);
+  refusesLabels = false;
+  const first = await label(sue, 'dropoff');
+  assert.equal(Buffer.from(first.pdf, 'base64').toString(), '%PDF label');
+  assert.deepEqual([first.test, first.trackingNumber], [true, 'T2']);
+  assert.deepEqual(await label(sue, 'dropoff'), first);
+  assert.equal(labels.size, 2, 'asking again does not buy another');
+  // Only the live app buys real ones.
+  assert.ok([...labels.values()].every(({ said }) => said.ship_with.properties.shipping_option_code === 'sendcloud:letter'));
+  const after = (await ref.get()).data();
+  assert.deepEqual([after.handover, after.tracking], ['dropoff', { number: 'T2', url: 'https://track.test/x' }]);
 });

@@ -3,12 +3,13 @@ import { HttpsError, onRequest } from 'firebase-functions/https';
 import { defineString } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { priceBasket, type SellerPart } from './checkout.js';
-import { live, plusWorkingDays, ukDay, type Method, type Option } from './delivery.js';
+import { live, plusWorkingDays, ukDay, type Method, type Option, type Packed } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import { InputError, id, type Input } from './input.js';
 import { tell } from './notifications.js';
 import { syncAccount } from './selling.js';
-import { shippingKey } from './shipping.js';
+import { tidyPhone } from './pickup.js';
+import { findLocker, shippingKey, type Locker } from './shipping.js';
 import { connectWebhooks, stripe, StripeError, stripeKey } from './stripe.js';
 
 /** Stripe's public key for the app. It cannot move money, so it is not a secret. */
@@ -26,12 +27,13 @@ interface Part {
   itemsPence: number;
   feePence: number;
   delivery: Option;
+  parcel: Packed | null;
 }
 
 const checkoutOf = (one: string) => getFirestore().doc(`checkouts/${one}`);
 const shownDay = (day: Date) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(day);
 const deliveryName: Record<Method, string> = {
-  royal_mail: 'Royal Mail', evri: 'Evri', courier: 'Your own courier', local: 'You deliver it', collection: 'The buyer collects it',
+  royal_mail: 'Royal Mail', inpost: 'InPost', courier: 'Your own courier', local: 'You deliver it', collection: 'The buyer collects it',
 };
 const pounds = (pence: number) => `\u00a3${(pence / 100).toFixed(2)}`;
 
@@ -40,11 +42,11 @@ export function chosenParts(
   sellers: SellerPart[], chosen: unknown, photoOf: (id: string) => string | null,
 ): { parts: Part[]; totalPence: number } {
   const methods = (typeof chosen === 'object' && chosen !== null ? chosen : {}) as Input;
-  const parts = sellers.map(({ sellerId, items, itemsPence, feePence, options }): Part => {
+  const parts = sellers.map(({ sellerId, items, itemsPence, feePence, options, parcel }): Part => {
     const method = Object.hasOwn(methods, sellerId) ? methods[sellerId] : undefined;
     const delivery = options.find((option) => option.method === method);
     if (!delivery) throw new InputError('Choose how each part of your order is delivered.');
-    return { sellerId, itemsPence, feePence, delivery, items: items.map((item) => ({ ...item, photo: photoOf(item.id) })) };
+    return { sellerId, itemsPence, feePence, delivery, parcel, items: items.map((item) => ({ ...item, photo: photoOf(item.id) })) };
   });
   return { parts, totalPence: parts.reduce((sum, part) => sum + part.itemsPence + part.feePence + part.delivery.pence, 0) };
 }
@@ -114,8 +116,11 @@ function placeOrder(transaction: Transaction, checkoutId: string, index: number,
     totalPence: part.itemsPence + part.feePence + part.delivery.pence,
     sellerPence: sellerGets(part),
     delivery: part.delivery,
+    parcel: part.parcel,
     // A copy, so later changes to the buyer's address book do not move it.
-    deliverTo: part.delivery.method === 'collection' ? null : checkout.address,
+    // For a locker, the seller has no need to know where the buyer lives.
+    deliverTo: ['collection', 'inpost'].includes(part.delivery.method) ? null : checkout.address,
+    locker: part.delivery.method === 'inpost' ? checkout.locker : null,
     status: 'paid',
     createdAt: FieldValue.serverTimestamp(),
   });
@@ -171,6 +176,15 @@ async function settle(checkoutId: string, { giveUp = false } = {}): Promise<Stat
   return (await checkoutOf(checkoutId).get()).data()!.status;
 }
 
+/** The locker a buyer chose, and the number InPost sends the code to open it. */
+async function readLockerChoice(input: Input): Promise<{ locker: Locker; mobile: string }> {
+  const mobile = tidyPhone(input.mobile);
+  if (!mobile || !/^07[1-9]/.test(mobile)) throw new InputError('Enter a UK mobile number, like 07700 900123.');
+  const locker = await findLocker(input.lockerId);
+  if (!locker) throw new InputError('Choose a locker. The one you had may have closed.');
+  return { locker, mobile };
+}
+
 /** Holds the items, and answers with what the app needs to take the payment. */
 export const startCheckout = endpoint(async (uid, input) => {
   if (!publicKey.value()) throw new HttpsError('failed-precondition', 'Payments are not open yet.');
@@ -178,6 +192,7 @@ export const startCheckout = endpoint(async (uid, input) => {
   if (unavailable.length > 0) throw new HttpsError('failed-precondition', unavailable[0]!.reason);
   const { parts, totalPence } = chosenParts(sellers, input.delivery, (one) => items.get(one)?.productImageUrl ?? null);
   if (!address && parts.some((part) => part.delivery.method !== 'collection')) throw new InputError('Add your address first.');
+  const toLocker = parts.some((part) => part.delivery.method === 'inpost') ? await readLockerChoice(input) : null;
   if (totalPence !== input.totalPence) {
     throw new HttpsError('failed-precondition', 'The price has just changed. Please check it, then pay again.');
   }
@@ -206,6 +221,8 @@ export const startCheckout = endpoint(async (uid, input) => {
     }
     transaction.create(checkout, {
       buyerId: uid, status: 'paying' satisfies Status, itemIds, parts, totalPence, address, paymentId: null,
+      // The mobile number stays here, where the seller cannot see it.
+      locker: toLocker?.locker ?? null, mobile: toLocker?.mobile ?? null,
       createdAt: FieldValue.serverTimestamp(),
       holdUntil: Timestamp.fromMillis(Date.now() + holdMinutes * 60_000),
     });

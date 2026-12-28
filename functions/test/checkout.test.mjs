@@ -5,7 +5,7 @@ import {
   biggestParcel, optionFor, packed, plusWorkingDays, postedOption, publicSummary, readCollection, readCourier, readLocal, ukDay,
 } from '../lib/delivery.js';
 import { readPickup, tidyPhone } from '../lib/pickup.js';
-import { readOptions } from '../lib/shipping.js';
+import { readLocker, readOptions } from '../lib/shipping.js';
 import { milesBetween, readDistricts, tidyPostcode } from '../lib/postcodes.js';
 
 const peckham = { postcode: 'SE15 4QN', district: 'SE15', latitude: 51.4699, longitude: -0.0693 };
@@ -102,7 +102,7 @@ test('items share one parcel, which goes up a size when they are too heavy', () 
 test('a carrier\u2019s price is its cheapest to the door, in pounds and with VAT', () => {
   const kg = (value) => ({ min: { value: '0.001', unit: 'kg' }, max: { value, unit: 'kg' } });
   const option = (name, value, functionalities, more) => ({
-    code: 'x', name, carrier: { code: 'y', name }, functionalities: { first_mile: 'pickup', last_mile: 'home_delivery', ...functionalities },
+    code: 'x', name, carrier: { code: 'y', name }, functionalities: { first_mile: 'dropoff', last_mile: 'home_delivery', ...functionalities },
     weight: kg('20.001'), quotes: [{ lead_time: 48, price: { total: { value, currency: 'GBP' } } }], ...more,
   });
   const priced = (value, currency, lead_time) => ({ quotes: [{ lead_time, price: { total: { value, currency } } }] });
@@ -111,20 +111,34 @@ test('a carrier\u2019s price is its cheapest to the door, in pounds and with VAT
     option('Royal Mail', '1.00', { last_mile: 'locker' }), option('Royal Mail', '1.00', { returns: true }),
     option('Royal Mail', '', {}, priced('1.00', 'EUR', 24)), option('Royal Mail', '0.00'), option('Royal Mail', 'x'),
     option('Royal Mail', '', {}, { quotes: null }),
-    option('Evri Dropoff', '2.741', {}, { weight: kg('15') }), option('Evri C2C', '6'), option('Evri C2C', '1', { first_mile: 'dropoff' }),
-    // For businesses with many parcels a day.
-    option('Evri Standard Two Day', '1'), option('DPD', '1'), {},
+    option('InPost Locker to Locker', '2.741', { last_mile: 'locker' }, { weight: kg('10') }),
+    option('InPost Locker to Locker', '6', { last_mile: 'locker_or_service_point' }),
+    // Collected from the seller, which InPost only does for ten parcels at once, or not to a locker.
+    option('InPost Address to Locker', '1', { first_mile: 'pickup', last_mile: 'locker' }), option('InPost Locker to Address', '1'),
+    option('DPD', '1'), {},
   ];
-  assert.deepEqual(readOptions('royal_mail', found, 2000), { pence: 360, days: 2 });
-  assert.deepEqual(readOptions('evri', found, 2000), { pence: 329, days: 2 });
-  assert.equal(readOptions('evri', found, 20_000).pence, 720);
-  assert.equal(readOptions('evri', found, 25_000), null);
-  const days = (hours) => readOptions('evri', [option('Evri C2C', '', {}, priced('3', 'GBP', hours))], 100).days;
+  assert.deepEqual(readOptions('royal_mail', found, 2000), { pence: 360, days: 2, code: 'x' });
+  assert.deepEqual(readOptions('inpost', found, 2000), { pence: 329, days: 2, code: 'x' });
+  assert.equal(readOptions('inpost', found, 15_000).pence, 720);
+  assert.equal(readOptions('inpost', found, 25_000), null);
+  const days = (hours) => readOptions('royal_mail', [option('Royal Mail', '', {}, priced('3', 'GBP', hours))], 100).days;
   assert.deepEqual([days(24), days(30), days(null), days(-5)], [1, 2, null, null]);
 });
 
+test('only InPost lockers in use can be chosen', () => {
+  const point = {
+    id: 12, name: 'Shell Garage', carrier: { code: 'inpost_gb' }, general_shop_type: 'locker', is_expired: false, distance: 85.4,
+    address: { street: 'Old Road', house_number: '9', postal_code: 'SE5 1AA', city: 'London', country_code: 'GB' },
+  };
+  assert.deepEqual(readLocker(point), { id: '12', name: 'Shell Garage', place: '9 Old Road, London, SE5 1AA', metres: 85 });
+  assert.equal(readLocker({ ...point, address: { street: 'Old Road', house_number: '', city: 'London' } }).place, 'Old Road, London');
+  for (const wrong of [undefined, { ...point, carrier: { code: 'dpd_gb' } }, { ...point, general_shop_type: 'servicepoint' }, { ...point, is_expired: true }, { ...point, id: '../x' }]) {
+    assert.equal(readLocker(wrong), null);
+  }
+});
+
 test('posting leaves the seller time to hand it over', () => {
-  const { earliest, latest, pence } = postedOption('evri', { pence: 299, days: 2 }, now);
+  const { earliest, latest, pence } = postedOption('inpost', { pence: 299, days: 2 }, now);
   assert.deepEqual([earliest, latest, pence], ['2026-12-29', '2026-12-31', 299]);
 });
 

@@ -81,7 +81,7 @@ echo "Checking your Google sign-in. A browser may open: use the account that own
 firebase login || stop "You are not signed in yet. Open this file again to retry."
 
 # The server names these keys, so they have to exist. "none" means there is no
-# account yet: Royal Mail and Evri then show no price, and nobody can pay.
+# account yet: Royal Mail and InPost then show no price, and nobody can pay.
 for name in SENDCLOUD_KEY STRIPE_SECRET_KEY; do
   if ! firebase functions:secrets:get "$name" --project marznet-test >/dev/null 2>&1; then
     echo "Making a place for $name..."

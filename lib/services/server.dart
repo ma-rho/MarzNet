@@ -1,6 +1,8 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:myapp/shop/delivery.dart';
+import 'package:myapp/shop/label.dart';
+import 'package:myapp/shop/locker.dart';
 import 'package:myapp/shop/payment.dart';
 import 'package:myapp/shop/selling.dart';
 
@@ -95,10 +97,17 @@ class Server {
     required String? addressId,
     required Map<String, String> delivery,
     required int totalPence,
+    LockerChoice? locker,
   }) async {
     final answer = await _call(
       'startCheckout',
-      {'items': postIds, 'addressId': addressId, 'delivery': delivery, 'totalPence': totalPence},
+      {
+        'items': postIds,
+        'addressId': addressId,
+        'delivery': delivery,
+        'totalPence': totalPence,
+        if (locker != null) ...{'lockerId': locker.locker.id, 'mobile': locker.mobile},
+      },
       wait: const Duration(minutes: 1),
     );
     return (
@@ -107,6 +116,22 @@ class Server {
       publicKey: answer['publicKey'] as String,
     );
   }
+
+  /// InPost lockers near one of this person's addresses, closest first.
+  static Future<List<Locker>> findLockers(String addressId) async => [
+        for (final one in (await _call('findLockers', {'addressId': addressId}))['lockers'] as List)
+          Locker.read(one as Map<Object?, Object?>),
+      ];
+
+  /// The label for something sold, as a PDF. Asking again gives the same one.
+  static Future<ParcelLabel> makeLabel(String orderId, Handover handover) async =>
+      ParcelLabel.read(
+        await _call(
+          'makeLabel',
+          {'orderId': orderId, 'handover': handover.name},
+          wait: const Duration(minutes: 1),
+        ),
+      );
 
   /// "paid", "paying" or "closed", as Stripe tells the server.
   static Future<String> checkPayment(String checkoutId) async =>

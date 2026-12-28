@@ -47,7 +47,7 @@ enum ParcelSize {
   medium('Medium parcel', 'Up to 61 by 46 by 46 cm', [5, 10, 15, 20]),
   large(
     'Large parcel',
-    'Anything bigger. Royal Mail and Evri do not take these.',
+    'Anything bigger. Royal Mail and InPost do not take these.',
     [5, 10, 15, 20, 30],
   );
 
