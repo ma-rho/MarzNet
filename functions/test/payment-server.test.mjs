@@ -480,7 +480,7 @@ test('a driver delivers with a private link, and sees no more than they need', a
   // The seller ending it in the app also ends the driver's link.
   const second = await link();
   const { phone: another } = await ask(second, 'accept', { name: 'Dan' });
-  await ask(second, 'start', { phone: another });
+  assert.equal((await ask(second, 'start', { phone: another })).job.step, 'on_the_way', 'a new driver can try again');
   await sue.call('reportAttempt', { orderId: ref.id, reason: 'refused' });
   assert.equal((await ask(second, 'start', { phone: another })).job.place, undefined);
   assert.equal((await now()).status, 'attempted');
@@ -499,6 +499,7 @@ test('a driver delivers with a private link, and sees no more than they need', a
   assert.equal((await ask(last, 'look', { phone: final })).status, 404);
 
   // Photos go after 90 days, but not while a problem is open.
+  initializeAdmin({ projectId: 'demo-marznet', storageBucket: 'demo-marznet.appspot.com' });
   const { clearOldPhotos } = await import('../lib/driver.js');
   const later = Date.now() + 91 * 24 * 60 * 60_000;
   const open = () => bob.call('deliveryPhoto', { orderId: ref.id, photo: id });

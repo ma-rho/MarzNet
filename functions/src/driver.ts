@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { FieldValue, getFirestore, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp, type DocumentData, type DocumentReference } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { HttpsError, onRequest } from 'firebase-functions/https';
 import { onSchedule } from 'firebase-functions/scheduler';
@@ -58,12 +58,16 @@ export const revokeDriverLink = endpoint(async (uid, input) => {
   return {};
 });
 
+/** Where this job is. An order that could not be delivered is ready again once it has a new driver. */
+const stepOf = (order: DocumentData): string => (order.status === 'attempted' && order.driver ? 'ready' : order.status);
+const isOver = (step: string) => ['delivered', 'attempted', 'cancelled'].includes(step);
+
 /** What a driver is told. Nothing about the buyer before they accept, or once it is over. */
 async function job(ref: DocumentReference, accepted: boolean) {
   const order = (await ref.get()).data()!;
   const seller = (await getFirestore().doc(`users/${order.sellerId}`).get()).data();
   const about = {
-    step: order.status as string,
+    step: stepOf(order),
     number: order.number as string,
     seller: String(seller?.username ?? 'the seller'),
     area: tidyPostcode(order.deliverTo?.postcode)?.split(' ')[0] ?? '',
@@ -71,7 +75,7 @@ async function job(ref: DocumentReference, accepted: boolean) {
     from: order.delivery.from ?? null,
     to: order.delivery.to ?? null,
   };
-  if (!accepted || !['paid', 'ready', 'on_the_way', 'arrived'].includes(order.status)) return about;
+  if (!accepted || isOver(about.step)) return about;
   const { name, line1, line2, town, postcode, note } = order.deliverTo;
   return {
     ...about,
@@ -173,7 +177,7 @@ export async function answer(input: Input): Promise<Record<string, unknown>> {
   const ref = getFirestore().doc(`orders/${kept.orderId}`);
 
   const order = (await ref.get()).data()!;
-  const ended = ['delivered', 'attempted', 'cancelled'].includes(order.status);
+  const ended = isOver(stepOf(order));
   // The seller has taken the delivery back since.
   if (!ended && !order.driver) throw new HttpsError('not-found', gone);
 
@@ -201,7 +205,7 @@ export async function answer(input: Input): Promise<Record<string, unknown>> {
   }
   const now = await job(ref, true);
   // The job is over, and so is what they could see.
-  if (['delivered', 'attempted', 'cancelled'].includes(now.step)) await link.update({ stopped: true });
+  if (isOver(now.step)) await link.update({ stopped: true });
   return { job: now };
 }
 
