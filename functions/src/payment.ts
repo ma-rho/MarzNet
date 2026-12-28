@@ -8,6 +8,7 @@ import { endpoint } from './endpoint.js';
 import { InputError, id, type Input } from './input.js';
 import { tell } from './notifications.js';
 import { syncAccount } from './selling.js';
+import { payBackRest } from './orders.js';
 import { tidyPhone } from './pickup.js';
 import { findLocker, shippingKey, type Locker } from './shipping.js';
 import { connectWebhooks, stripe, StripeError, stripeKey } from './stripe.js';
@@ -272,6 +273,7 @@ export async function releaseOld() {
     await settle(checkout.id, { giveUp: true }).catch((error) =>
       console.error(`Checkout ${checkout.id} could not be released:`, error instanceof Error ? error.message : 'unknown'));
   }
+  await payBackRest();
 }
 
 /**

@@ -133,6 +133,22 @@ class Server {
         ),
       );
 
+  /// Tells the buyer that it is on the way. Couriers can have a tracking link.
+  static Future<void> markSent(String orderId, {String? trackingUrl}) => _call(
+        'markSent',
+        {'orderId': orderId, if (trackingUrl != null) 'trackingUrl': trackingUrl},
+      );
+
+  /// Calls an order off. The buyer gets all of their money back.
+  static Future<void> cancelOrder(String orderId, String reason) => _call(
+        'cancelOrder',
+        {'orderId': orderId, 'reason': reason},
+        wait: const Duration(minutes: 1),
+      );
+
+  /// Asks the carrier for news of an order. It shows in the order itself.
+  static Future<void> trackOrder(String orderId) => _call('trackOrder', {'orderId': orderId});
+
   /// "paid", "paying" or "closed", as Stripe tells the server.
   static Future<String> checkPayment(String checkoutId) async =>
       (await _call('checkPayment', {'checkoutId': checkoutId}))['status'] as String;

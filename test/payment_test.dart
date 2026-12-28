@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -130,6 +131,33 @@ class _Shop {
     return bought;
   }
 }
+
+Widget _order(
+  Order order, {
+  required bool selling,
+  Stream<Order>? changes,
+  List<String>? said,
+}) =>
+    OrderPage(
+      order: order,
+      selling: selling,
+      watch: (_) => changes ?? const Stream.empty(),
+      send: (id, {trackingUrl}) async => said?.add('send $id $trackingUrl'),
+      cancel: (id, reason) async => said?.add('cancel $id $reason'),
+      track: (id) async => said?.add('track $id'),
+    );
+
+Order _sold(String method, {String status = 'paid', Map<String, dynamic> more = const {}}) =>
+    Order.read(
+      {
+        'number': 'AB12CD-1', 'status': status, 'buyerId': 'bea', 'sellerId': 'sam',
+        'items': [{'name': 'Green work jacket', 'pence': 2000}],
+        'itemsPence': 2000, 'feePence': 149, 'deliveryPence': 300, 'sellerPence': 2000,
+        'delivery': {'method': method, 'pence': 300, 'earliest': '2026-12-30', 'latest': '2027-01-02'},
+        ...more,
+      },
+      id: 'o1',
+    );
 
 void main() {
   testWidgets('paying sends only what can be bought, and waits for the server\u2019s word',
@@ -303,12 +331,12 @@ void main() {
       },
       'deliverTo': {'name': 'Bea Example', 'line1': '1 High Street', 'town': 'London', 'postcode': 'SE5 8AB'},
     });
-    await _pump(tester, OrderPage(order: order, selling: true), height: 1600);
+    await _pump(tester, _order(order, selling: true), height: 2000);
     expect(find.text('1 High Street, London, SE5 8AB'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('£23.00'), findsOneWidget);
     expect(find.text('Buyer fee'), findsNothing);
-    await _pump(tester, OrderPage(order: order, selling: false), height: 1600);
+    await _pump(tester, _order(order, selling: false), height: 2000);
     expect(find.text('£24.49'), findsOneWidget);
     expect(find.text('Message the seller'), findsOneWidget);
 
@@ -325,11 +353,77 @@ void main() {
       'delivery': {'method': 'inpost', 'pence': 299, 'earliest': '2026-12-30', 'latest': '2027-01-02'},
       'locker': {'id': '12', 'name': 'Shell Garage', 'place': '9 Old Road, London, SE5 1AA'},
     });
-    await _pump(tester, OrderPage(order: toLocker, selling: true), height: 1600);
+    await _pump(tester, _order(toLocker, selling: true), height: 2000);
     expect(find.text('Shell Garage'), findsOneWidget);
     expect(find.text('Get the label'), findsOneWidget);
     // What an older app cannot read still opens.
-    await _pump(tester, OrderPage(order: Order.read(const {}), selling: false));
+    await _pump(tester, _order(Order.read(const {}), selling: false));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a seller marks an order as on the way, and can cancel it', (tester) async {
+    final said = <String>[];
+    await _pump(tester, _order(_sold('courier'), selling: true, said: said), height: 2000);
+    await tester.enterText(find.byType(TextField), 'https://speedy.test/t/1');
+    await tester.tap(find.text('Mark as on the way'));
+    await _settle(tester);
+    expect(said, ['send o1 https://speedy.test/t/1']);
+
+    await tester.tap(find.text('Cancel this order'));
+    await _settle(tester);
+    expect(find.textContaining('gets £24.49 back'), findsOneWidget);
+    await tester.tap(find.text('Keep it'));
+    await _settle(tester);
+    expect(said, hasLength(1));
+    await tester.tap(find.text('Cancel this order'));
+    await _settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'It broke');
+    await tester.tap(find.text('Cancel order'));
+    await _settle(tester);
+    expect(said.last, 'cancel o1 It broke');
+
+    // Without a label there is nothing to hand over yet.
+    await _pump(tester, _order(_sold('inpost'), selling: true), height: 2000);
+    expect(find.text('Mark as on the way'), findsNothing);
+    await _pump(tester, _order(_sold('inpost', more: {'handover': 'dropoff'}), selling: true), height: 2000);
+    expect(find.text('Mark as on the way'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a buyer sees each step, and can only cancel before it is sent', (tester) async {
+    final changes = StreamController<Order>();
+    addTearDown(changes.close);
+    const tracking = {'number': 'T1', 'url': 'https://track.test/x', 'news': 'Parcel en route'};
+    final said = <String>[];
+    await _pump(
+      tester,
+      _order(
+        _sold('inpost', more: const {'handover': 'dropoff', 'tracking': tracking}),
+        selling: false,
+        changes: changes.stream,
+        said: said,
+      ),
+      height: 2000,
+    );
+    expect(said, ['track o1']);
+    expect(find.text('Cancel this order'), findsOneWidget);
+    expect(find.textContaining('track.test'), findsNothing);
+    changes.add(_sold('inpost', status: 'on_the_way', more: const {'tracking': tracking}));
+    await _settle(tester);
+    expect(find.text('Cancel this order'), findsNothing);
+    expect(find.text('Track it on track.test'), findsOneWidget);
+    expect(find.textContaining('Parcel en route'), findsOneWidget);
+    changes.add(_sold('inpost', status: 'at_locker', more: const {'tracking': tracking}));
+    await _settle(tester);
+    expect(find.text('Ready in your locker'), findsOneWidget);
+    changes.add(
+      _sold('inpost', status: 'cancelled', more: const {
+        'cancelled': {'by': 'seller', 'reason': 'It broke'}, 'refund': {'status': 'done'},
+      }),
+    );
+    await _settle(tester);
+    expect(find.textContaining('The seller cancelled this. \u201cIt broke\u201d £24.49 has gone back'), findsOneWidget);
+    expect(find.textContaining('track.test'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

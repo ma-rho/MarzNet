@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -68,7 +69,7 @@ class SendParcel extends StatefulWidget {
 }
 
 class _SendParcelState extends State<SendParcel> {
-  static final _collection = Uri.parse('https://www.royalmail.com/collection');
+  static final _collection = Uri.parse('https://send.royalmail.com/collect/youritems');
 
   late Handover _handover = widget.handover ?? Handover.dropoff;
   late bool _made = widget.handover != null;
@@ -157,8 +158,24 @@ class _SendParcelState extends State<SendParcel> {
           ),
         if (_made && _handover == Handover.pickup) ...[
           const SizedBox(height: 12),
+          Text(
+            _tracking == null
+                ? 'Royal Mail asks for the tracking number on the label.'
+                : 'Royal Mail asks for this tracking number, then your address and a day.',
+            style: quiet,
+          ),
           if (_tracking case final number?)
-            SelectableText('Royal Mail asks for the tracking number: $number', style: quiet),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(number),
+              trailing: const Icon(Icons.copy_outlined, size: 20),
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: number));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Tracking number copied')));
+              },
+            ),
           OutlinedButton(
             onPressed: () => launchUrl(_collection, mode: LaunchMode.externalApplication),
             child: const Text('Book the collection'),

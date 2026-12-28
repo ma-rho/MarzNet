@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -5,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/chat_page.dart';
 import 'package:myapp/services/photos.dart';
+import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/fees.dart';
@@ -13,6 +16,22 @@ import 'package:myapp/shop/locker.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+/// How far an order is. The server has the same in functions/src/orders.ts.
+enum OrderStep {
+  paid('paid'),
+  onTheWay('on_the_way'),
+  atLocker('at_locker'),
+  delivered('delivered'),
+  cancelled('cancelled');
+
+  const OrderStep(this.id);
+
+  final String id;
+
+  static OrderStep of(Object? id) =>
+      values.where((step) => step.id == id).firstOrNull ?? OrderStep.paid;
+}
 
 typedef OrderItem = ({String name, int pence, String? photo});
 
@@ -34,6 +53,11 @@ class Order {
     this.handover,
     this.trackingNumber,
     this.trackingUrl,
+    this.news,
+    this.step = OrderStep.paid,
+    this.cancelledBySeller = false,
+    this.cancelReason = '',
+    this.refunded = false,
     this.at,
   });
 
@@ -44,6 +68,8 @@ class Order {
     final at = data['createdAt'];
     final locker = data['locker'];
     final tracking = data['tracking'];
+    final cancelled = data['cancelled'];
+    final refund = data['refund'];
     final link = tracking is Map ? Uri.tryParse('${tracking['url']}') : null;
     return Order(
       id: id,
@@ -67,7 +93,15 @@ class Order {
       deliverTo: to is Map ? Address.read(Map<String, dynamic>.from(to)) : null,
       locker: locker is Map ? Locker.read(locker) : null,
       handover: Handover.values.asNameMap()['${data['handover']}'],
-      trackingNumber: tracking is Map ? '${tracking['number']}' : null,
+      trackingNumber:
+          tracking is Map && tracking['number'] is String ? tracking['number'] as String : null,
+      news: tracking is Map && tracking['news'] is String ? tracking['news'] as String : null,
+      step: OrderStep.of(data['status']),
+      cancelledBySeller: cancelled is Map && cancelled['by'] == 'seller',
+      cancelReason: cancelled is Map && cancelled['reason'] is String
+          ? cancelled['reason'] as String
+          : '',
+      refunded: refund is Map && refund['status'] == 'done',
       trackingUrl: link != null && link.isScheme('https') ? link : null,
       at: at is Timestamp ? at.toDate() : null,
     );
@@ -94,6 +128,15 @@ class Order {
   final Handover? handover;
   final String? trackingNumber;
   final Uri? trackingUrl;
+
+  /// The carrier's latest words, such as "Delivery delayed".
+  final String? news;
+  final OrderStep step;
+  final bool cancelledBySeller;
+  final String cancelReason;
+
+  /// Whether the money for a cancelled order is on its way back.
+  final bool refunded;
   final DateTime? at;
 
   int get totalPence => itemsPence + feePence + deliveryPence;
@@ -106,9 +149,17 @@ class Order {
 
   bool get isCollected => delivery?.method == DeliveryMethod.collection;
 
-  String status({required bool selling}) => selling
-      ? (isCollected ? 'Agree a time with the buyer' : 'Ready for you to send')
-      : (isCollected ? 'Agree a time with the seller' : 'Waiting for the seller to send it');
+  bool get isToLocker => delivery?.method == DeliveryMethod.inpost;
+
+  String status({required bool selling}) => switch (step) {
+        OrderStep.paid when isCollected =>
+          selling ? 'Agree a time with the buyer' : 'Agree a time with the seller',
+        OrderStep.paid => selling ? 'Ready for you to send' : 'Waiting for the seller to send it',
+        OrderStep.onTheWay => 'On the way',
+        OrderStep.atLocker => selling ? 'In the buyer\u2019s locker' : 'Ready in your locker',
+        OrderStep.delivered => isToLocker ? 'Collected' : 'Delivered',
+        OrderStep.cancelled => 'Cancelled',
+      };
 }
 
 /// What someone bought and sold.
@@ -236,12 +287,138 @@ class _ItemPhoto extends StatelessWidget {
   }
 }
 
-/// One order. The address is only shown: nobody can change it.
-class OrderPage extends StatelessWidget {
-  const OrderPage({super.key, required this.order, required this.selling});
+/// One order, which follows what happens to it. The address is only shown:
+/// nobody can change it.
+class OrderPage extends StatefulWidget {
+  const OrderPage({
+    super.key,
+    required this.order,
+    required this.selling,
+    this.watch = _live,
+    this.send = Server.markSent,
+    this.cancel = Server.cancelOrder,
+    this.track = Server.trackOrder,
+  });
 
   final Order order;
   final bool selling;
+  final Stream<Order> Function(String id) watch;
+  final Future<void> Function(String id, {String? trackingUrl}) send;
+  final Future<void> Function(String id, String reason) cancel;
+  final Future<void> Function(String id) track;
+
+  static Stream<Order> _live(String id) => FirebaseFirestore.instance
+      .collection('orders')
+      .doc(id)
+      .snapshots()
+      .where((doc) => doc.exists)
+      .map((doc) => Order.read(doc.data()!, id: doc.id));
+
+  @override
+  State<OrderPage> createState() => _OrderPageState();
+}
+
+class _OrderPageState extends State<OrderPage> {
+  final _link = TextEditingController();
+  late final StreamSubscription<Order> _changes;
+  late final AppLifecycleListener _app;
+
+  late Order order = widget.order;
+  bool _busy = false;
+  String? _error;
+
+  bool get selling => widget.selling;
+
+  bool get _canCancel => switch (order.step) {
+        OrderStep.paid => true,
+        OrderStep.onTheWay || OrderStep.atLocker => selling,
+        OrderStep.delivered || OrderStep.cancelled => false,
+      };
+
+  String get _explained {
+    final step = order.step;
+    if (step == OrderStep.cancelled) {
+      final who = order.cancelledBySeller == selling
+          ? 'You cancelled this.'
+          : selling
+              ? 'The buyer cancelled this. Do not send it.'
+              : 'The seller cancelled this.';
+      final money = pounds(order.totalPence);
+      return [
+        who,
+        if (order.cancelReason.isNotEmpty) '\u201c${order.cancelReason}\u201d',
+        if (!selling)
+          order.refunded
+              ? '$money has gone back to the way you paid. It can take up to 10 days to show.'
+              : '$money is going back to the way you paid.',
+      ].join(' ');
+    }
+    if (!selling && step == OrderStep.atLocker) {
+      return 'InPost has sent you the code by text and email. You have 3 days to collect it.';
+    }
+    return selling
+        ? 'Your money is released after the buyer has the order.'
+        : 'The seller is paid only after you have your order.';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.watch(order.id).listen(
+      (now) => setState(() => order = now),
+      onError: (Object e) => debugPrint('Could not follow an order: $e'),
+    );
+    _app = AppLifecycleListener(onResume: _track);
+    _track();
+  }
+
+  @override
+  void dispose() {
+    _changes.cancel();
+    _app.dispose();
+    _link.dispose();
+    super.dispose();
+  }
+
+  /// Any news shows by itself, as the order changes.
+  Future<void> _track() async {
+    if (order.handover == null) return;
+    try {
+      await widget.track(order.id);
+    } catch (e) {
+      debugPrint('Could not ask where an order is: $e');
+    }
+  }
+
+  Future<void> _do(Future<void> Function() what) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await what();
+    } catch (e) {
+      debugPrint('Could not change an order: $e');
+      if (mounted) {
+        setState(() => _error = e is ServerException ? e.message : 'That did not work. Please try again.');
+      }
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _send() {
+    FocusScope.of(context).unfocus();
+    final link = _link.text.trim();
+    return _do(() => widget.send(order.id, trackingUrl: link.isEmpty ? null : link));
+  }
+
+  Future<void> _cancel() async {
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => _CancelDialog(order: order, selling: selling),
+    );
+    if (reason != null && mounted) await _do(() => widget.cancel(order.id, reason));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -272,6 +449,7 @@ class OrderPage extends StatelessWidget {
     }
 
     final delivery = order.delivery;
+    final step = order.step;
     final to = order.deliverTo;
     return Scaffold(
       appBar: AppBar(title: Text('Order ${order.number}')),
@@ -283,12 +461,8 @@ class OrderPage extends StatelessWidget {
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          Text(
-            selling
-                ? 'Your money is released after the buyer has the order.'
-                : 'The seller is paid only after you have your order.',
-            style: quiet,
-          ),
+          Text(_explained, style: quiet),
+          if (step != OrderStep.cancelled) _Progress(order: order),
           if (order.at case final at?)
             Text('Ordered ${DateFormat('EEEE d MMMM').format(at)}', style: quiet),
           const SizedBox(height: 16),
@@ -321,24 +495,66 @@ class OrderPage extends StatelessWidget {
             Text(locker.name, style: const TextStyle(fontSize: 16)),
             Text(locker.place, style: const TextStyle(fontSize: 16, height: 1.4)),
           ],
-          if (order.trackingUrl case final url?)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: () => launchUrl(url, mode: LaunchMode.externalApplication),
-                child: const Text('Track this parcel'),
+          if (step != OrderStep.paid && step != OrderStep.cancelled) ...[
+            if (order.trackingNumber case final number?)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: SelectableText('Tracking number: $number', style: quiet),
+              ),
+            if (order.trackingUrl case final url?)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => launchUrl(url, mode: LaunchMode.externalApplication),
+                  // A seller can give this link, so say where it goes.
+                  child: Text('Track it on ${url.host}'),
+                ),
+              ),
+          ],
+          if (selling && step == OrderStep.paid && delivery != null && !order.isCollected) ...[
+            heading('Send it'),
+            if (delivery.method.isLive)
+              SendParcel(
+                orderId: order.id,
+                method: delivery.method,
+                handover: order.handover,
+                trackingNumber: order.trackingNumber,
+              ),
+            if (delivery.method == DeliveryMethod.courier)
+              WordsField(
+                label: 'Tracking link, if you have one',
+                controller: _link,
+                limit: 500,
+                keyboardType: TextInputType.url,
+              ),
+            const SizedBox(height: 12),
+            if (!delivery.method.isLive || order.handover != null) ...[
+              Text(
+                delivery.method == DeliveryMethod.local
+                    ? 'Press this when you set off. The buyer is told straight away.'
+                    : 'Press this once you have handed it over. The buyer is told straight away.',
+                style: quiet,
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _busy ? null : _send,
+                child: const Text('Mark as on the way'),
+              ),
+            ],
+          ],
+          if (_error case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(error, style: quiet.copyWith(color: scheme.error)),
               ),
             ),
-          if (selling && delivery != null && delivery.method.isLive) ...[
-            heading('Send it'),
-            SendParcel(
-              orderId: order.id,
-              method: delivery.method,
-              handover: order.handover,
-              trackingNumber: order.trackingNumber,
-            ),
-          ],
-          heading(selling ? 'You receive' : 'You paid'),
+          heading(
+            selling
+                ? (step == OrderStep.cancelled ? 'You would have received' : 'You receive')
+                : 'You paid',
+          ),
           if (selling) ...[
             line('Items', pounds(order.itemsPence)),
             if (order.sellerPence > order.itemsPence)
@@ -359,6 +575,136 @@ class OrderPage extends StatelessWidget {
             ),
             child: Text(selling ? 'Message the buyer' : 'Message the seller'),
           ),
+          if (_canCancel)
+            TextButton(
+              onPressed: _busy ? null : _cancel,
+              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              child: const Text('Cancel this order'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Makes sure, and asks why. Returns the reason, which can be empty.
+class _CancelDialog extends StatefulWidget {
+  const _CancelDialog({required this.order, required this.selling});
+
+  final Order order;
+  final bool selling;
+
+  @override
+  State<_CancelDialog> createState() => _CancelDialogState();
+}
+
+class _CancelDialogState extends State<_CancelDialog> {
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final money = pounds(widget.order.totalPence);
+    return AlertDialog(
+      title: const Text('Cancel this order?'),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            !widget.selling
+                ? 'You get $money back, to the way you paid.'
+                : widget.order.step == OrderStep.paid
+                    ? 'The buyer gets $money back, and you are not paid. The item stays off sale '
+                        'until you put it back.'
+                    : 'You have already sent this. The buyer gets $money back and you are not paid, '
+                        'even if the parcel still reaches them.',
+          ),
+          const SizedBox(height: 16),
+          WordsField(
+            label: widget.selling ? 'Tell the buyer why' : 'Tell the seller why, if you like',
+            controller: _reason,
+            limit: 200,
+            lines: 2,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep it')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _reason.text.trim()),
+          style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+          child: const Text('Cancel order'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Every step an order goes through, and how far it is.
+class _Progress extends StatelessWidget {
+  const _Progress({required this.order});
+
+  final Order order;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final steps = [
+      (OrderStep.paid, 'Paid'),
+      if (!order.isCollected) (OrderStep.onTheWay, 'On the way'),
+      if (order.isToLocker) (OrderStep.atLocker, 'In the locker'),
+      (OrderStep.delivered, order.isToLocker || order.isCollected ? 'Collected' : 'Delivered'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (step, label) in steps)
+            Semantics(
+              label: '$label, ${step.index <= order.step.index ? 'done' : 'not yet'}',
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      step.index <= order.step.index
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                      size: 20,
+                      color: step.index <= order.step.index ? scheme.primary : scheme.outline,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: step == order.step ? FontWeight.w700 : null,
+                          color: step.index <= order.step.index ? null : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (order.step != OrderStep.paid && order.news != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 30),
+              child: Text(
+                'Latest from the carrier: ${order.news}',
+                style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+              ),
+            ),
         ],
       ),
     );

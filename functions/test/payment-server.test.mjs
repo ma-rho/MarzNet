@@ -16,6 +16,7 @@ const db = getFirestore(getApp('payment'));
 const accounts = new Map();
 const payments = new Map();
 const seen = [];
+const refunds = [];
 let refuses = false;
 const stand = createServer(async (request, response) => {
   let body = '';
@@ -37,6 +38,12 @@ const stand = createServer(async (request, response) => {
     const payment = { id: `pi_${payments.size + 1}`, status: 'requires_payment_method', amount: Number(said.amount), amount_received: 0, currency: said.currency, client_secret: 'pi_secret', metadata: { checkoutId: said['metadata[checkoutId]'] } };
     payments.set(payment.id, payment);
     return answer(payment);
+  }
+  if (path === '/refunds') {
+    if (request.method === 'GET') return answer({ data: refunds });
+    if (refuses) return answer({ error: { message: 'No' } }, 500);
+    refunds.push({ id: `re_${refunds.length + 1}`, status: 'pending', amount: Number(said.amount), payment: said.payment_intent, metadata: { orderId: said['metadata[orderId]'] } });
+    return answer(refunds.at(-1));
   }
   const [, kind, id, action] = path.split('/');
   const found = (kind === 'accounts' ? accounts : payments).get(id);
@@ -74,12 +81,18 @@ const parcels = createServer(async (request, response) => {
     labels.set(said.external_reference_id, { said, made });
     return answer({ data: made }, 201);
   }
+  const shipment = [...labels.values()].find(({ made }) => path.startsWith(`/shipments/${made.id}`))?.made;
+  if (shipment && path.endsWith('/cancel')) {
+    shipment.parcels[0].status = { code: 'CANCELLED', message: 'Cancelled' };
+    return answer({ status: 'cancelled' });
+  }
+  if (shipment) return answer({ data: shipment });
   if (path.endsWith('/documents/label')) return response.writeHead(200, { 'content-type': 'application/pdf' }).end('%PDF label');
   return answer({}, 404);
 });
 const pay = (payment) => Object.assign(payment, { status: 'succeeded', amount_received: payment.amount });
 const paymentOf = (checkoutId) => [...payments.values()].find((one) => one.metadata.checkoutId === checkoutId);
-const webhook = (event) => fetch('http://127.0.0.1:5001/demo-marznet/europe-west2/stripeWebhook', {
+const webhook = (event, name = 'stripeWebhook') => fetch(`http://127.0.0.1:5001/demo-marznet/europe-west2/${name}`, {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event),
 }).then((response) => response.status);
 
@@ -254,4 +267,67 @@ test('InPost goes to the locker the buyer chose, and the seller gets a label', a
   assert.ok([...labels.values()].every(({ said }) => said.ship_with.properties.shipping_option_code === 'sendcloud:letter'));
   const after = (await ref.get()).data();
   assert.deepEqual([after.handover, after.tracking], ['dropoff', { number: 'T2', url: 'https://track.test/x' }]);
+
+  // The carrier moves it, without anyone pressing anything.
+  const parcel = labels.get(`${ref.id}-1`).made.parcels[0];
+  const moved = async (code, message) => {
+    parcel.status = { code, message };
+    assert.equal(await webhook({ action: 'parcel_status_changed', parcel: { id: parcel.id, status: { message: 'Delivered' } } }, 'sendcloudWebhook'), 204);
+    return (await ref.get()).data().status;
+  };
+  // What it says itself is not believed.
+  assert.equal(await moved('READY_TO_SEND', 'Ready to send'), 'paid');
+  parcel.status = { code: 'PARCEL_EN_ROUTE', message: 'Parcel en route' };
+  await fails(bob.call('cancelOrder', { orderId: ref.id }), 'failed-precondition', /already on its way/);
+  assert.equal((await ref.get()).data().status, 'on_the_way');
+  assert.equal(await moved('AWAITING_CUSTOMER_PICKUP', 'Awaiting customer pickup'), 'at_locker');
+  assert.equal(await moved('PARCEL_EN_ROUTE', 'Parcel en route'), 'at_locker');
+  assert.equal(await moved('SHIPMENT_COLLECTED_BY_CUSTOMER', 'Shipment collected by customer'), 'delivered');
+  await fails(sue.call('cancelOrder', { orderId: ref.id }), 'failed-precondition', /already arrived/);
+  const told = (await db.collection(`users/${bob.uid}/notifications`).get()).docs.map((one) => one.data().title);
+  for (const title of ['Your order is on the way', 'Ready in your locker', 'Your order was delivered']) {
+    assert.equal(told.filter((one) => one === title).length, 1, title);
+  }
+});
+
+async function bought(id, change) {
+  await item(id, change);
+  const { checkoutId } = await bob.call('startCheckout', order(id));
+  pay(paymentOf(checkoutId));
+  await bob.call('checkPayment', { checkoutId });
+  return db.doc(`orders/${checkoutId}-1`);
+}
+
+test('a buyer can cancel before it is sent: money back, and back on sale', async () => {
+  const ref = await bought('clock');
+  assert.equal((await post('clock')).status, 'sold');
+  await fails(cat.call('cancelOrder', { orderId: ref.id }), 'not-found');
+  refuses = true;
+  await bob.call('cancelOrder', { orderId: ref.id, reason: 'Wrong size' });
+  let now = (await ref.get()).data();
+  assert.deepEqual([now.status, now.cancelled.by, now.refund], ['cancelled', 'buyer', { status: 'pending', pence: 2449 }]);
+  refuses = false;
+  // Again finishes the refund, and does nothing twice.
+  for (let i = 0; i < 2; i++) await bob.call('cancelOrder', { orderId: ref.id });
+  now = (await ref.get()).data();
+  assert.equal(now.refund.status, 'done');
+  const mine = refunds.filter((one) => one.metadata.orderId === ref.id);
+  assert.deepEqual(mine.map((one) => one.amount), [2449]);
+  assert.deepEqual([(await post('clock')).stock, (await post('clock')).status], [1, 'active']);
+  await fails(sue.call('markSent', { orderId: ref.id }), 'failed-precondition', /Do not send/);
+  assert.equal((await db.doc(`outbox/${ref.id}-cancelled-${sue.uid}`).get()).data().template, 'saleCancelled');
+});
+
+test('a seller sends it with a link, and can still cancel until it arrives', async () => {
+  const ref = await bought('chair');
+  await fails(bob.call('markSent', { orderId: ref.id }), 'not-found');
+  await fails(sue.call('markSent', { orderId: ref.id, trackingUrl: 'nope' }), 'invalid-argument', /https/);
+  for (let i = 0; i < 2; i++) await sue.call('markSent', { orderId: ref.id, trackingUrl: 'https://speedy.test/1' });
+  const now = (await ref.get()).data();
+  assert.deepEqual([now.status, now.tracking.url], ['on_the_way', 'https://speedy.test/1']);
+  await fails(bob.call('cancelOrder', { orderId: ref.id }), 'failed-precondition', /Message the seller/);
+  await sue.call('cancelOrder', { orderId: ref.id, reason: 'Lost by the courier' });
+  assert.equal((await ref.get()).data().refund.status, 'done');
+  // The seller may not have it any more.
+  assert.deepEqual([(await post('chair')).stock, (await post('chair')).status], [0, 'sold']);
 });

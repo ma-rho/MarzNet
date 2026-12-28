@@ -5,6 +5,7 @@ import { projectID } from 'firebase-functions/params';
 import { live, type Packed } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import { id, oneOf } from './input.js';
+import { cancelLabel } from './orders.js';
 import { pickupOf, type Pickup } from './pickup.js';
 import { livePrice, measured, sendcloud, shippingKey, type LiveMethod } from './shipping.js';
 
@@ -120,10 +121,20 @@ async function make(orderId: string, order: DocumentData, method: LiveMethod, ha
   }
   const trackingNumber = typeof made.tracking_number === 'string' && made.tracking_number ? made.tracking_number : null;
   const url = typeof made.tracking_url === 'string' && made.tracking_url.startsWith('https://') ? made.tracking_url : null;
-  await db.doc(`orders/${orderId}`).update({
-    label: { shipmentId: String(data!.id), parcelId: String(made.id), madeAt: FieldValue.serverTimestamp() },
-    tracking: trackingNumber ? { number: trackingNumber, url } : null,
-    handover,
+  const ref = db.doc(`orders/${orderId}`);
+  const wanted = await db.runTransaction(async (transaction) => {
+    if ((await transaction.get(ref)).data()?.status !== 'paid') return false;
+    transaction.update(ref, {
+      label: { shipmentId: String(data!.id), parcelId: String(made.id), madeAt: FieldValue.serverTimestamp() },
+      tracking: trackingNumber ? { number: trackingNumber, url } : {},
+      handover,
+    });
+    return true;
   });
+  if (!wanted) {
+    // It was cancelled while the label was being made.
+    await cancelLabel(String(data!.id));
+    throw new HttpsError('failed-precondition', 'This order was cancelled. Do not send it.');
+  }
   return { pdf: typeof made.label_file === 'string' && made.label_file ? made.label_file : await printed(String(made.id)), trackingNumber };
 }

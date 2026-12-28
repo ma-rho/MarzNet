@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { chosenParts } from '../lib/payment.js';
 import { readAccount, readBirth } from '../lib/selling.js';
 import { shipmentFor } from '../lib/label.js';
+import { readStep, readTrackingLink } from '../lib/orders.js';
 import { form } from '../lib/stripe.js';
 
 const today = new Date('2026-12-27T12:00:00Z');
@@ -57,4 +58,29 @@ test('a label takes the buyer\u2019s place from the order, and their number only
   assert.deepEqual(said.parcels, [{ weight: { value: '2', unit: 'kg' }, dimensions: { length: '45', width: '35', height: '16', unit: 'cm' } }]);
   const home = shipmentFor({ code: 'x', reference: 'o1-0', number: 'AB-1', from, to, parcel: { size: 'letter', grams: 750 }, locker: null, mobile: null, email: null });
   assert.ok(!('to_service_point' in home) && !('phone_number' in home.to_address) && !JSON.stringify(home).includes('Blue door'));
+});
+
+test('a carrier\u2019s news becomes a step only when the parcel moved', () => {
+  const of = (code, message) => readStep({ code, message });
+  for (const [code, message, step] of [
+    ['READY_TO_SEND', 'Ready to send', null], ['ANNOUNCED_NOT_COLLECTED', 'Announced: not collected', null],
+    ['NOT_SORTED', 'Not sorted', null], ['CANCELLED', 'Cancelled', null], ['DELIVERY_DELAYED', 'Delivery delayed', null],
+    ['UNABLE_TO_DELIVER', 'Unable to deliver', null], ['ERROR_COLLECTING', 'Error collecting', null],
+    ['EN_ROUTE_TO_SORTING_CENTER', 'En route to sorting center', 'on_the_way'], ['PARCEL_EN_ROUTE', 'Parcel en route', 'on_the_way'],
+    ['SHIPMENT_PICKED_UP_BY_DRIVER', 'Shipment picked up by driver', 'on_the_way'], ['DELIVERY_ATTEMPT_FAILED', 'Delivery attempt failed', 'on_the_way'],
+    ['AWAITING_CUSTOMER_PICKUP', 'Awaiting customer pickup', 'at_locker'], ['DELIVERED', 'Delivered', 'delivered'],
+    ['SHIPMENT_COLLECTED_BY_CUSTOMER', 'Shipment collected by customer', 'delivered'],
+  ]) {
+    assert.equal(of(code, message), step, message);
+    assert.equal(of(undefined, message), step, message);
+  }
+  assert.equal(readStep(undefined), null);
+});
+
+test('a tracking link is a real https address', () => {
+  assert.equal(readTrackingLink(' https://speedy.test/t?n=1 '), 'https://speedy.test/t?n=1');
+  assert.equal(readTrackingLink(''), null);
+  for (const wrong of ['http://speedy.test', 'javascript:alert(1)', 'speedy.test/1', 'https://bank.test@evil.test/', 'https://localhost/']) {
+    assert.throws(() => readTrackingLink(wrong), /https/, wrong);
+  }
 });
