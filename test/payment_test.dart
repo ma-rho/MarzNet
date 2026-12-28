@@ -333,7 +333,9 @@ void main() {
     });
     await _pump(tester, _order(order, selling: true), height: 2000);
     expect(find.text('1 High Street, London, SE5 8AB'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    // Only the courier's tracking link can be typed in.
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.widgetWithText(TextField, '1 High Street'), findsNothing);
     expect(find.text('£23.00'), findsOneWidget);
     expect(find.text('Buyer fee'), findsNothing);
     await _pump(tester, _order(order, selling: false), height: 2000);

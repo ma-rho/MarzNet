@@ -87,7 +87,10 @@ async function follow(ref: DocumentReference, shipmentId: string) {
   // Some carriers only give these a little after the label.
   if (typeof parcel?.tracking_number === 'string' && parcel.tracking_number) change['tracking.number'] = parcel.tracking_number;
   if (typeof parcel?.tracking_url === 'string' && parcel.tracking_url.startsWith('https://')) change['tracking.url'] = parcel.tracking_url;
-  await getFirestore().runTransaction((transaction) => (step ? moveOn(transaction, ref, step, change) : Promise.resolve(transaction.update(ref, change))));
+  await getFirestore().runTransaction(async (transaction) => {
+    if (step) await moveOn(transaction, ref, step, change);
+    else transaction.update(ref, change);
+  });
 }
 
 /** The app asks when an order is opened, in case Sendcloud's news got lost. */
