@@ -12,6 +12,7 @@ import 'package:myapp/shop/delivery_settings_page.dart';
 import 'package:myapp/shop/edit_listing_page.dart';
 import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/listing.dart';
+import 'package:myapp/shop/selling_page.dart';
 import 'package:myapp/shop/shop_filters.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/linked_item.dart';
@@ -101,10 +102,9 @@ class _ItemPageState extends State<ItemPage> with PostActions {
     }
   }
 
-  Future<void> _setUpDelivery() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const DeliverySettingsPage()),
-    );
+  /// Opens a page about selling, then shows what changed there.
+  Future<void> _setUp(Widget page) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     if (!mounted) return;
     setState(() {
       _delivery = DeliverySummary.load(authorId);
@@ -169,9 +169,16 @@ class _ItemPageState extends State<ItemPage> with PostActions {
               future: _delivery,
               builder: (context, snapshot) => snapshot.data == null
                   ? const SizedBox.shrink()
-                  : DeliveryLines(
-                      lines: snapshot.data!.lines(_item.parcel),
-                      onSetUp: isOwn ? _setUpDelivery : null,
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (isOwn && !snapshot.data!.canSell)
+                          SignUpToSellNote(onOpen: () => _setUp(const SellingPage())),
+                        DeliveryLines(
+                          lines: snapshot.data!.lines(_item.parcel),
+                          onSetUp: isOwn ? () => _setUp(const DeliverySettingsPage()) : null,
+                        ),
+                      ],
                     ),
             ),
             const SizedBox(height: 8),
@@ -213,14 +220,18 @@ class _ItemPageState extends State<ItemPage> with PostActions {
                 )
               : ListenableBuilder(
                   listenable: PostList.cart,
-                  builder: (context, _) => _item.isForSale
+                  builder: (context, _) => _item.isForSale && _item.stock > 0
                       ? BuyButtons(
                           inCart: PostList.cart.contains(postId),
                           onCart: tapCart,
                           onBuy: buy,
                         )
                       : Text(
-                          status == ItemStatus.sold ? 'This has been sold' : 'This is not for sale now',
+                          switch (status) {
+                            ItemStatus.sold => 'This has been sold',
+                            ItemStatus.active => 'Someone is buying this right now',
+                            ItemStatus.paused => 'This is not for sale now',
+                          },
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                         ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/shop/address_page.dart';
 import 'package:myapp/shop/delivery_settings_page.dart';
+import 'package:myapp/shop/orders_page.dart';
+import 'package:myapp/shop/selling_page.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Orders, deliveries, notifications and help.
@@ -16,10 +18,7 @@ class SettingsPage extends StatelessWidget {
               icon: Icon(Icons.receipt_long_outlined),
               title: 'Orders',
               note: 'What you buy and sell',
-              page: _NothingYet(
-                title: 'Orders',
-                message: 'Your orders will be here once you can buy on MarzNet.',
-              ),
+              page: OrdersPage(),
             ),
             _Entry(
               icon: Icon(Icons.local_shipping_outlined),
@@ -38,6 +37,12 @@ class SettingsPage extends StatelessWidget {
             ),
             _Entry(
               icon: Icon(Icons.storefront_outlined),
+              title: 'Selling',
+              note: 'Sign up to sell, and get paid',
+              page: SellingPage(),
+            ),
+            _Entry(
+              icon: Icon(Icons.inventory_2_outlined),
               title: 'Delivery options',
               note: 'How you deliver what you sell',
               page: DeliverySettingsPage(),

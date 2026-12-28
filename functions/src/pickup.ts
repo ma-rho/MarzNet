@@ -3,7 +3,7 @@ import { endpoint } from './endpoint.js';
 import { InputError, text, type Input } from './input.js';
 import { findPostcode } from './postcodes.js';
 
-/** Where couriers collect from. Only the seller and the server can see it. */
+/** Where the seller sends from. Only the seller and the server can see it. */
 export interface Pickup {
   name: string;
   line1: string;

@@ -312,8 +312,10 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
               : () => Navigator.pop(context),
           children: [
             _note(
-              'Buyers see ${widget.method.label}\u2019s own price for your parcel at checkout, and pay '
-              'it on top. When something sells, you choose to have it collected or to drop it off.',
+              'Buyers see today\u2019s price for your parcel at checkout, with MarzNet\u2019s postage '
+              'fee in it, and pay it on top. ${widget.method == DeliveryMethod.inpost
+                  ? 'The buyer chooses a locker near them. You drop the parcel at any InPost locker.'
+                  : 'You drop it off, or Royal Mail collects it from your door for 30p.'}',
             ),
             PickupTile(
               inset: 0,
@@ -321,8 +323,8 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
               onTap: () => PickupPage.open(context, snapshot.data),
             ),
             _note(
-              'MarzNet gives the buyer\u2019s address to ${widget.method.label} for you. You can see it '
-              'on the order, but it cannot be changed.',
+              'When something sells, get its label from the order. MarzNet fills in where it goes, '
+              'and that cannot be changed.',
             ),
           ],
         ),

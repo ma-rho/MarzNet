@@ -1,6 +1,10 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:myapp/shop/delivery.dart';
+import 'package:myapp/shop/label.dart';
+import 'package:myapp/shop/locker.dart';
+import 'package:myapp/shop/payment.dart';
+import 'package:myapp/shop/selling.dart';
 
 /// Something MarzNet's server would not do, in words to show the person.
 class ServerException implements Exception {
@@ -71,6 +75,87 @@ class Server {
   /// What a basket costs, and how each seller can deliver it.
   static Future<Quote> priceBasket(List<String> postIds, String? addressId) async =>
       Quote.read(await _call('getDeliveryOptions', {'items': postIds, 'addressId': addressId}));
+
+  /// How far this person is with signing up to sell.
+  static Future<SellerState> checkSelling() async =>
+      SellerState.read(await _call('checkSelling', const {}));
+
+  /// Stripe's page to sign up to sell, or to carry on. [born] is only needed
+  /// the first time, as "1990-05-17".
+  static Future<Uri> startSelling({String? born}) async => Uri.parse(
+        (await _call(
+          'startSelling',
+          {if (born != null) 'born': born},
+          wait: const Duration(minutes: 1),
+        ))['url'] as String,
+      );
+
+  /// Holds the items while this person pays. [delivery] has a method's ID for
+  /// each seller, and the server refuses a total that is not the real one.
+  static Future<StartedPayment> startCheckout({
+    required List<String> postIds,
+    required String? addressId,
+    required Map<String, String> delivery,
+    required int totalPence,
+    LockerChoice? locker,
+  }) async {
+    final answer = await _call(
+      'startCheckout',
+      {
+        'items': postIds,
+        'addressId': addressId,
+        'delivery': delivery,
+        'totalPence': totalPence,
+        if (locker != null) ...{'lockerId': locker.locker.id, 'mobile': locker.mobile},
+      },
+      wait: const Duration(minutes: 1),
+    );
+    return (
+      checkoutId: answer['checkoutId'] as String,
+      clientSecret: answer['clientSecret'] as String,
+      publicKey: answer['publicKey'] as String,
+    );
+  }
+
+  /// InPost lockers near one of this person's addresses, closest first.
+  static Future<List<Locker>> findLockers(String addressId) async => [
+        for (final one in (await _call('findLockers', {'addressId': addressId}))['lockers'] as List)
+          Locker.read(one as Map<Object?, Object?>),
+      ];
+
+  /// The label for something sold, as a PDF. Asking again gives the same one.
+  static Future<ParcelLabel> makeLabel(String orderId, Handover handover) async =>
+      ParcelLabel.read(
+        await _call(
+          'makeLabel',
+          {'orderId': orderId, 'handover': handover.name},
+          wait: const Duration(minutes: 1),
+        ),
+      );
+
+  /// Tells the buyer that it is on the way. Couriers can have a tracking link.
+  static Future<void> markSent(String orderId, {String? trackingUrl}) => _call(
+        'markSent',
+        {'orderId': orderId, if (trackingUrl != null) 'trackingUrl': trackingUrl},
+      );
+
+  /// Calls an order off. The buyer gets all of their money back.
+  static Future<void> cancelOrder(String orderId, String reason) => _call(
+        'cancelOrder',
+        {'orderId': orderId, 'reason': reason},
+        wait: const Duration(minutes: 1),
+      );
+
+  /// Asks the carrier for news of an order. It shows in the order itself.
+  static Future<void> trackOrder(String orderId) => _call('trackOrder', {'orderId': orderId});
+
+  /// "paid", "paying" or "closed", as Stripe tells the server.
+  static Future<String> checkPayment(String checkoutId) async =>
+      (await _call('checkPayment', {'checkoutId': checkoutId}))['status'] as String;
+
+  /// Puts the items back for others, unless the payment went through.
+  static Future<String> cancelCheckout(String checkoutId) async =>
+      (await _call('cancelCheckout', {'checkoutId': checkoutId}))['status'] as String;
 
   /// Turns an uploaded recording into a sound. Long ones take a little while.
   static Future<void> createSound(Map<String, dynamic> sound) =>

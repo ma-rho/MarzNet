@@ -58,6 +58,21 @@ address='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
   printf 'EMAIL_SENDER=%s\nEMAIL_SUPPORT=%s\nEMAIL_TEST_LIST=%s\n' "$from" "$from" "$own" > "$email_settings"
 fi
 
+# Lets the app show the payment form. It cannot move money, so it is not secret.
+if ! grep -q '^STRIPE_PUBLISHABLE_KEY=.' "$email_settings" 2>/dev/null; then
+  printf '\nStripe, asked once. In Stripe, with test mode on, copy the PUBLISHABLE key. It starts with pk_test_.\n'
+  while true; do
+    read -r -p "Publishable key (or just press Return to do this later): " stripe_key
+    stripe_key="${stripe_key//[[:space:]]/}"
+    [ -z "$stripe_key" ] && break
+    if [[ "$stripe_key" =~ ^pk_test_[A-Za-z0-9_]+$ ]]; then
+      printf 'STRIPE_PUBLISHABLE_KEY=%s\n' "$stripe_key" >> "$email_settings"
+      break
+    fi
+    echo "That is not a test publishable key. It has to start with pk_test_."
+  done
+fi
+
 echo "Preparing the server..."
 npm --prefix functions install --no-fund --no-audit ||
   stop "The server's parts could not be downloaded. Check your connection, then try again."
@@ -65,14 +80,16 @@ npm --prefix functions install --no-fund --no-audit ||
 echo "Checking your Google sign-in. A browser may open: use the account that owns marznet-test."
 firebase login || stop "You are not signed in yet. Open this file again to retry."
 
-# The server names this key, so it has to exist. "none" means there is no
-# Parcel2Go account yet, and Royal Mail and Evri then show no price.
-if ! firebase functions:secrets:get PARCEL2GO_KEY --project marznet-test >/dev/null 2>&1; then
-  echo "Making a place for the Parcel2Go key..."
-  printf 'none' |
-    firebase functions:secrets:set PARCEL2GO_KEY --project marznet-test --data-file - --force ||
-    stop "The place for the Parcel2Go key could not be made. Copy the text in this window and send it to Claude."
-fi
+# The server names these keys, so they have to exist. "none" means there is no
+# account yet: Royal Mail and InPost then show no price, and nobody can pay.
+for name in SENDCLOUD_KEY STRIPE_SECRET_KEY; do
+  if ! firebase functions:secrets:get "$name" --project marznet-test >/dev/null 2>&1; then
+    echo "Making a place for $name..."
+    printf 'none' |
+      firebase functions:secrets:set "$name" --project marznet-test --data-file - --force ||
+      stop "The place for $name could not be made. Copy the text in this window and send it to Claude."
+  fi
+done
 
 echo "Publishing to marznet-test. The first time takes a few minutes."
 publish() {

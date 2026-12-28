@@ -7,11 +7,11 @@ import {
 } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import { buyerFee, currentFees } from './fees.js';
-import { InputError, id } from './input.js';
+import { InputError, id, type Input } from './input.js';
 import type { Listing } from './listing.js';
 import { pickupOf, type Pickup } from './pickup.js';
 import { findPostcode, type Place } from './postcodes.js';
-import { livePrice, shippingKey, type Area, type LiveMethod } from './shipping.js';
+import { livePrice, lockersNear, shippingKey, type Area, type LiveMethod } from './shipping.js';
 
 const mostItems = 30;
 
@@ -26,7 +26,7 @@ async function mayDeliver(uid: string) {
 }
 
 const isLive = (method: Method): method is LiveMethod => (live as readonly string[]).includes(method);
-const carrier = { royal_mail: 'Royal Mail', evri: 'Evri' };
+const carrier = { royal_mail: 'Royal Mail', inpost: 'InPost' };
 
 /** Turns one way of delivering on, changes it, or turns it off. */
 export const saveDeliveryMethod = endpoint(async (uid, input) => {
@@ -61,26 +61,42 @@ export const saveDeliveryMethod = endpoint(async (uid, input) => {
 });
 
 interface Line { id: string; name: string; pence: number }
-interface SellerPart {
+export interface SellerPart {
   sellerId: string;
   items: Line[];
   itemsPence: number;
   feePence: number;
   options: Option[];
   refusals: Refusal[];
+  /** Null when the seller has not said what it weighs. */
+  parcel: Packed | null;
 }
 
-/** Asks a carrier what one seller's part of an order costs to send. */
+/** InPost lockers near one of this person's own addresses. */
+export const findLockers = endpoint(async (uid, input) => {
+  const address = (await getFirestore().doc(`users/${uid}/addresses/${id(input.addressId)}`).get()).data();
+  if (!address) throw new HttpsError('not-found', 'That address could not be found.');
+  const near = await findPostcode(address.postcode);
+  try {
+    return { lockers: await lockersNear(near) };
+  } catch (error) {
+    console.error('No lockers:', error instanceof Error ? error.message : 'unknown');
+    throw new HttpsError('failed-precondition', 'The lockers could not be loaded. Please try again soon.');
+  }
+}, { secrets: [shippingKey] });
+
+/** Asks a carrier what one seller's part of an order costs to send, and adds MarzNet's fee. */
 async function liveOption(
-  method: LiveMethod, from: Pickup | undefined, to: Area | null, parcel: Packed | null, order: Order,
+  method: LiveMethod, from: Pickup | undefined, to: Area | null, parcel: Packed | null, now: Date,
+  postagePence: number,
 ): Promise<Option | Refusal> {
   const name = carrier[method];
   if (!to) return { method, reason: `Add an address to see what ${name} costs.` };
   if (!from) return { method, reason: `The seller has not finished setting up ${name}.` };
   if (!parcel) return { method, reason: `The seller has to say what this weighs before ${name} can take it.` };
   try {
-    const price = await livePrice(method, from, to, parcel, order.itemsPence);
-    return price ? postedOption(method, price, order.now)
+    const price = await livePrice(method, from, to, parcel);
+    return price ? postedOption(method, { ...price, pence: price.pence + postagePence }, now)
       : { method, reason: `${name} does not take a parcel this size to that address.` };
   } catch (error) {
     console.error(`No ${name} price:`, error instanceof Error ? error.message : 'unknown');
@@ -89,23 +105,37 @@ async function liveOption(
 }
 
 /** Why an item cannot be bought right now, or null if it can. */
-function problemWith(post: DocumentSnapshot, uid: string, blockedBy: Set<string>): string | null {
+function problemWith(
+  post: DocumentSnapshot, uid: string, blockedBy: Set<string>, canSell: Set<string>,
+): string | null {
   const item = post.data();
   if (item?.type !== 'product') return 'This item was removed.';
   if (item.authorId === uid) return 'This is your own item.';
   if (blockedBy.has(item.authorId)) return 'This item is not available.';
   if ((item.status ?? 'active') !== 'active') return 'This is no longer for sale.';
+  if (!canSell.has(item.authorId)) return 'The seller has not finished signing up to sell yet.';
+  // The last one is held while someone pays, and comes back if they do not.
+  if (item.stock === 0) return 'Someone is buying this right now. Try again in a few minutes.';
   if (item.currency !== 'GBP' || !Number.isInteger(item.pricePence) || !item.parcel) {
     return 'The seller has to update this item before it can be bought.';
   }
   return null;
 }
 
+export interface Basket {
+  sellers: SellerPart[];
+  unavailable: { id: string; reason: string }[];
+  /** Null until one is chosen. */
+  address: Record<string, unknown> | null;
+  /** What each item is, by ID. */
+  items: Map<string, Listing & { authorId: string; productImageUrl?: string }>;
+}
+
 /**
  * Prices a basket for one person and address. The app only sends IDs: every
  * amount is read here, from what the sellers saved.
  */
-export const getDeliveryOptions = endpoint(async (uid, input) => {
+export async function priceBasket(uid: string, input: Input): Promise<Basket> {
   if (!Array.isArray(input.items) || input.items.length === 0) throw new InputError('Your cart is empty.');
   if (input.items.length > mostItems) throw new InputError(`You can buy up to ${mostItems} items at once.`);
   const ids = [...new Set(input.items.map(id))];
@@ -113,8 +143,9 @@ export const getDeliveryOptions = endpoint(async (uid, input) => {
 
   let to: Place | null = null;
   let area: Area | null = null;
+  let address: Record<string, unknown> | null = null;
   if (input.addressId !== undefined && input.addressId !== null) {
-    const address = (await db.doc(`users/${uid}/addresses/${id(input.addressId)}`).get()).data();
+    address = (await db.doc(`users/${uid}/addresses/${id(input.addressId)}`).get()).data() ?? null;
     if (!address) throw new HttpsError('not-found', 'That address could not be found.');
     to = await findPostcode(address.postcode);
     area = { town: String(address.town), postcode: to.postcode };
@@ -122,14 +153,17 @@ export const getDeliveryOptions = endpoint(async (uid, input) => {
 
   const posts = await db.getAll(...ids.map((one) => db.doc(`posts/${one}`)));
   const sellerIds = [...new Set(posts.map((post) => post.data()?.authorId).filter((one): one is string => typeof one === 'string'))];
-  const blocks = sellerIds.length === 0 ? []
-    : await db.getAll(...sellerIds.map((seller) => db.doc(`users/${seller}/blocked/${uid}`)));
-  const blockedBy = new Set(sellerIds.filter((_, index) => blocks[index]!.exists));
+  const [blocks, shops] = sellerIds.length === 0 ? [[], []] : await Promise.all([
+    db.getAll(...sellerIds.map((seller) => db.doc(`users/${seller}/blocked/${uid}`))),
+    db.getAll(...sellerIds.map((seller) => db.doc(`sellers/${seller}`))),
+  ]);
+  const blockedBy = new Set<string>(sellerIds.filter((_, index) => blocks[index]!.exists));
+  const canSell = new Set<string>(sellerIds.filter((_, index) => shops[index]!.data()?.canSell === true));
 
   const unavailable: { id: string; reason: string }[] = [];
   const bySeller = new Map<string, (Listing & { id: string })[]>();
   for (const post of posts) {
-    const reason = problemWith(post, uid, blockedBy);
+    const reason = problemWith(post, uid, blockedBy, canSell);
     if (reason) {
       unavailable.push({ id: post.id, reason });
       continue;
@@ -155,7 +189,7 @@ export const getDeliveryOptions = endpoint(async (uid, input) => {
       ? (await pickupOf(sellerId).get()).data() as Pickup | undefined : undefined;
     const answers = await Promise.all(on.map((one) => {
       const method = one.id as Method;
-      return isLive(method) ? liveOption(method, pickup, area, parcel, order) : optionFor(method, one.data(), order);
+      return isLive(method) ? liveOption(method, pickup, area, parcel, now, fees.postagePence) : optionFor(method, one.data(), order);
     }));
     for (const answer of answers) {
       if ('reason' in answer) refusals.push(answer);
@@ -170,7 +204,16 @@ export const getDeliveryOptions = endpoint(async (uid, input) => {
       feePence: buyerFee(itemsPence, fees),
       options,
       refusals,
+      parcel,
     };
   }));
+  return {
+    sellers, unavailable, address,
+    items: new Map(posts.filter((post) => post.exists).map((post) => [post.id, post.data() as Listing & { authorId: string }])),
+  };
+}
+
+export const getDeliveryOptions = endpoint(async (uid, input) => {
+  const { sellers, unavailable } = await priceBasket(uid, input);
   return { sellers, unavailable };
 }, { secrets: [shippingKey], timeoutSeconds: 60 });

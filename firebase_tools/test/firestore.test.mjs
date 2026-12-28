@@ -414,7 +414,8 @@ test('selling: the shop window is public, where a seller lives is not, and only 
   await assertFails(getDocs(collection(ben, 'sellers/ann/deliveryMethods')));
   await assertSucceeds(getDoc(doc(ann, 'users/ann/private/pickup')));
   await assertFails(getDoc(doc(ben, 'users/ann/private/pickup')));
-  await assertFails(getDoc(doc(ann, 'users/ann/private/seller')));
+  await assertSucceeds(getDoc(doc(ann, 'users/ann/private/seller')));
+  await assertFails(getDoc(doc(ben, 'users/ann/private/seller')));
   for (const path of ['sellers/ann', 'sellers/ann/deliveryMethods/local', 'settings/fees', 'users/ann/private/seller', 'users/ann/private/pickup']) {
     await assertFails(setDoc(doc(ann, path), { ownDelivery: true, percent: 0 }));
   }
@@ -432,4 +433,16 @@ test('orders: the buyer and seller see where it goes, and neither can change it'
   }
   await assertFails(getDoc(doc(eve, 'orders/o1')));
   await assertFails(getDoc(doc(guest, 'orders/o1')));
+  const orders = (db, who, uid) => getDocs(query(collection(db, 'orders'), where(who, '==', uid)));
+  await assertSucceeds(orders(ann, 'sellerId', 'ann'));
+  await assertSucceeds(orders(ben, 'buyerId', 'ben'));
+  await assertFails(orders(eve, 'sellerId', 'ann'));
+});
+
+test('checkouts: only the buyer sees one, and nobody marks it paid', async () => {
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'checkouts/c1'), { buyerId: 'ben', status: 'paying' }));
+  await assertSucceeds(getDoc(doc(ben, 'checkouts/c1')));
+  for (const db of [ann, eve, guest]) await assertFails(getDoc(doc(db, 'checkouts/c1')));
+  await assertFails(updateDoc(doc(ben, 'checkouts/c1'), { status: 'paid' }));
+  await assertFails(setDoc(doc(ben, 'checkouts/c2'), { buyerId: 'ben', status: 'paid' }));
 });

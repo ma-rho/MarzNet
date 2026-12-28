@@ -1,15 +1,19 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:myapp/services/people.dart';
+import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/address_page.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/fees.dart';
+import 'package:myapp/shop/locker.dart';
+import 'package:myapp/shop/orders_page.dart';
+import 'package:myapp/shop/payment.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Where someone chooses an address and delivery, and sees the whole price.
-/// Paying is not built yet, so its button stays off.
 class CheckoutPage extends StatefulWidget {
   const CheckoutPage({
     super.key,
@@ -17,12 +21,25 @@ class CheckoutPage extends StatefulWidget {
     this.book = const AddressBook(),
     this.price = Server.priceBasket,
     this.sellerName = _nameOf,
+    this.till = const Till(),
+    this.onBought = _emptyCart,
+    this.lockers = Server.findLockers,
   });
 
   final List<String> postIds;
   final AddressBook book;
   final Future<Quote> Function(List<String> postIds, String? addressId) price;
   final Future<String> Function(String uid) sellerName;
+  final Till till;
+  final Future<List<Locker>> Function(String addressId) lockers;
+
+  /// Told which items were paid for.
+  final Future<void> Function(List<String> postIds) onBought;
+
+  static Future<void> _emptyCart(List<String> postIds) => Future.wait([
+        for (final id in postIds)
+          if (PostList.cart.contains(id)) PostList.cart.remove(id),
+      ]);
 
   static Future<String> _nameOf(String uid) async => (await People.instance.load(uid)).name;
 
@@ -37,12 +54,19 @@ class _CheckoutPageState extends State<CheckoutPage> {
   /// What each seller's part is sent with, once chosen by hand.
   final _chosen = <String, DeliveryMethod>{};
 
+  /// Where InPost takes it, once chosen.
+  LockerChoice? _locker;
+
   String? _addressId;
   Address? _address;
   bool _started = false;
 
   Quote? _quote;
   String? _error;
+
+  /// Whether a payment is under way, and what to say about the last one.
+  bool _paying = false;
+  String? _payError;
 
   /// Goes up with each request, so a slow old answer cannot replace a new one.
   int _asked = 0;
@@ -74,6 +98,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
         addresses.firstOrNull;
     final changed = chosen?.id != _addressId || chosen?.address.postcode != _address?.postcode;
     _address = chosen?.address;
+    // A locker near the old address is no use for a new one.
+    if (changed) _locker = null;
     if (_started && !changed) return;
     _started = true;
     _addressId = chosen?.id;
@@ -88,34 +114,99 @@ class _CheckoutPageState extends State<CheckoutPage> {
     );
     if (id == null || !mounted || id == _addressId) return;
     // The address book has its details, and notices if the price may differ.
-    setState(() => _addressId = id);
+    setState(() {
+      _addressId = id;
+      _locker = null;
+    });
   }
 
-  /// What they chose, or the cheapest that comes to them. Collecting is never
-  /// assumed, though it is free.
+  Future<void> _chooseLocker() async {
+    final choice = await Navigator.of(context).push<LockerChoice>(
+      MaterialPageRoute(
+        builder: (_) => LockerPage(find: () => widget.lockers(_addressId!), chosen: _locker),
+      ),
+    );
+    if (choice != null && mounted) setState(() => _locker = choice);
+  }
+
+  bool _toLocker(SellerQuote seller) => _optionFor(seller)?.method == DeliveryMethod.inpost;
+
+  /// What they chose, or the cheapest that comes to their door. Collecting it
+  /// from the seller or a locker is only assumed when there is nothing else.
   DeliveryOption? _optionFor(SellerQuote seller) =>
       seller.options.where((one) => one.method == _chosen[seller.sellerId]).firstOrNull ??
-      seller.options.where((one) => one.method != DeliveryMethod.collection).firstOrNull ??
+      seller.options
+          .where(
+            (one) =>
+                one.method != DeliveryMethod.collection && one.method != DeliveryMethod.inpost,
+          )
+          .firstOrNull ??
       seller.options.firstOrNull;
 
+  int _totalOf(Quote quote) => quote.sellers.fold(
+        0,
+        (total, seller) =>
+            total + seller.itemsPence + seller.feePence + (_optionFor(seller)?.pence ?? 0),
+      );
+
+  Future<void> _pay(Quote quote) async {
+    setState(() {
+      _paying = true;
+      _payError = null;
+    });
+    final postIds = [for (final seller in quote.sellers) for (final item in seller.items) item.id];
+    final result = await widget.till.pay(
+      postIds: postIds,
+      addressId: _addressId,
+      delivery: {
+        for (final seller in quote.sellers) seller.sellerId: _optionFor(seller)!.method.id,
+      },
+      totalPence: _totalOf(quote),
+      locker: quote.sellers.any(_toLocker) ? _locker : null,
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
+    if (result.paid) {
+      try {
+        await widget.onBought(postIds);
+      } catch (e) {
+        debugPrint('Could not empty the cart: $e');
+      }
+      if (!mounted) return;
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => OrderPlacedPage(orders: quote.sellers.length)),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _paying = false;
+      _payError = result.message;
+    });
+    // Something may have been sold or changed price.
+    if (result.message != null) await _ask();
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Checkout')),
-        body: StreamBuilder(
-          stream: _addresses,
-          builder: (context, snapshot) {
-            if (snapshot.data case final addresses?) {
-              _follow(addresses);
-            } else if (!snapshot.hasError) {
-              return const Center(child: OrbitLoader(size: 48));
-            } else {
-              return const EmptyState(
-                title: 'Checkout could not be opened',
-                message: 'Check your connection, then try again.',
-              );
-            }
-            return _body(context);
-          },
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_paying,
+        child: Scaffold(
+          appBar: AppBar(title: const Text('Checkout')),
+          body: StreamBuilder(
+            stream: _addresses,
+            builder: (context, snapshot) {
+              if (snapshot.data case final addresses?) {
+                _follow(addresses);
+              } else if (!snapshot.hasError) {
+                return const Center(child: OrbitLoader(size: 48));
+              } else {
+                return const EmptyState(
+                  title: 'Checkout could not be opened',
+                  message: 'Check your connection, then try again.',
+                );
+              }
+              return _body(context);
+            },
+          ),
         ),
       );
 
@@ -133,7 +224,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 title: Text(_address == null ? 'Add your address' : _address!.name),
                 subtitle: Text(_address?.place ?? 'To see every way it can be delivered'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: _chooseAddress,
+                onTap: _paying ? null : _chooseAddress,
               ),
               const Divider(),
               if (_error case final error?)
@@ -168,7 +259,20 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       () => widget.sellerName(seller.sellerId),
                     ),
                     chosen: _optionFor(seller),
-                    onChosen: (method) => setState(() => _chosen[seller.sellerId] = method),
+                    onChosen: (method) {
+                      if (!_paying) setState(() => _chosen[seller.sellerId] = method);
+                    },
+                    locker: _toLocker(seller)
+                        ? ListTile(
+                            leading: const Icon(Icons.grid_view_outlined),
+                            title: Text(_locker?.locker.name ?? 'Choose a locker near you'),
+                            subtitle: Text(
+                              _locker?.locker.place ?? 'InPost texts you a code when it arrives',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: _paying ? null : _chooseLocker,
+                          )
+                        : null,
                   ),
                 if (quote.unavailable.isNotEmpty)
                   Padding(
@@ -202,6 +306,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     final fee = sum((seller) => seller.feePence);
     final delivery = sum((seller) => _optionFor(seller)?.pence ?? 0);
     final complete = quote.sellers.every((seller) => seller.options.isNotEmpty);
+    final needsLocker = _locker == null && quote.sellers.any(_toLocker);
     Widget line(String label, String amount, {bool strong = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: MergeSemantics(
@@ -247,11 +352,36 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 strong: true,
               ),
               const SizedBox(height: 12),
-              // Payments are not built yet, so this must not look ready.
-              const PrimaryButton(label: 'Pay', onPressed: null),
+              if (_payError case final error?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      error,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 15, height: 1.4, color: scheme.error),
+                    ),
+                  ),
+                ),
+              PrimaryButton(
+                label: !complete
+                    ? 'Pay'
+                    : needsLocker
+                        ? 'Choose a locker'
+                        : 'Pay ${pounds(items + fee + delivery)}',
+                busy: _paying,
+                onPressed: !complete || kIsWeb
+                    ? null
+                    : needsLocker
+                        ? _chooseLocker
+                        : () => _pay(quote),
+              ),
               const SizedBox(height: 8),
               Text(
-                'Payments are not open yet. Nothing has been ordered.',
+                kIsWeb
+                    ? 'You can pay in the MarzNet app on your phone.'
+                    : 'The seller is paid only after you have your order.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
               ),
@@ -270,12 +400,16 @@ class _SellerPart extends StatelessWidget {
     required this.name,
     required this.chosen,
     required this.onChosen,
+    this.locker,
   });
 
   final SellerQuote quote;
   final Future<String> name;
   final DeliveryOption? chosen;
   final ValueChanged<DeliveryMethod> onChosen;
+
+  /// Which locker it goes to, when it goes to one.
+  final Widget? locker;
 
   @override
   Widget build(BuildContext context) {
@@ -341,6 +475,7 @@ class _SellerPart extends StatelessWidget {
               ],
             ),
           ),
+        ?locker,
         for (final reason in quote.refusals)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),

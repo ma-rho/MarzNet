@@ -26,7 +26,8 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.marzz.marketplace"
-    compileSdk = flutter.compileSdkVersion
+    // Stripe needs it.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

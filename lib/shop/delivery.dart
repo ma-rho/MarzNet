@@ -8,7 +8,7 @@ import 'package:myapp/shop/listing.dart';
 /// list in functions/src/delivery.ts.
 enum DeliveryMethod {
   royalMail('royal_mail', 'Royal Mail', Icons.markunread_mailbox_outlined),
-  evri('evri', 'Evri', Icons.inventory_2_outlined),
+  inpost('inpost', 'InPost locker', Icons.grid_view_outlined),
   courier('courier', 'Your own courier', Icons.local_shipping_outlined),
   local('local', 'Local delivery', Icons.pedal_bike_outlined),
   collection('collection', 'Collection', Icons.storefront_outlined);
@@ -21,8 +21,8 @@ enum DeliveryMethod {
   final String label;
   final IconData icon;
 
-  /// Collected from the seller's pickup address, at the carrier's own price.
-  bool get isLive => this == royalMail || this == evri;
+  /// MarzNet makes the label, at the carrier's own price.
+  bool get isLive => this == royalMail || this == inpost;
 
   static DeliveryMethod? of(Object? id) => values.where((method) => method.id == id).firstOrNull;
 }
@@ -159,15 +159,21 @@ class Quote {
 
 /// The public part of how a seller delivers, for an item's page.
 class DeliverySummary {
-  const DeliverySummary(this._said);
+  const DeliverySummary(this._said, {this.canSell = true});
 
   static Future<DeliverySummary> load(String sellerId) async {
     final seller = await FirebaseFirestore.instance.collection('sellers').doc(sellerId).get();
     final said = seller.data()?['delivery'];
-    return DeliverySummary(said is Map ? said : const {});
+    return DeliverySummary(
+      said is Map ? said : const {},
+      canSell: seller.data()?['canSell'] == true,
+    );
   }
 
   final Map<Object?, Object?> _said;
+
+  /// Whether the seller finished signing up, so people can buy from them.
+  final bool canSell;
 
   /// A line for each method that fits [parcel], cheapest first.
   List<({DeliveryMethod method, String label, String price})> lines(ParcelSize? parcel) {

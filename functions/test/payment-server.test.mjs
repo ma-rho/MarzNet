@@ -1,0 +1,333 @@
+// Runs against the emulators, with a stand-in for Stripe: npm run test:server
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { after, before, test } from 'node:test';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth } from 'firebase/auth';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { getApp, initializeApp as initializeAdmin } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+
+process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
+initializeAdmin({ projectId: 'demo-marznet' }, 'payment');
+const db = getFirestore(getApp('payment'));
+
+// Remembers accounts and payments, as Stripe does.
+const accounts = new Map();
+const payments = new Map();
+const seen = [];
+const refunds = [];
+let refuses = false;
+const stand = createServer(async (request, response) => {
+  let body = '';
+  for await (const part of request) body += part;
+  const said = Object.fromEntries(new URLSearchParams(body));
+  const answer = (data, status = 200) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
+  if (request.headers.authorization !== 'Bearer sk_test_marznet') return answer({ error: {} }, 401);
+  const path = request.url.split('?')[0].replace('/v1', '');
+  seen.push({ path, method: request.method, said });
+  if (refuses && request.method === 'POST' && path === '/payment_intents') return answer({ error: { message: 'No' } }, 402);
+  if (path === '/webhook_endpoints') return answer(request.method === 'GET' ? { data: [] } : { id: 'we_1' });
+  if (path === '/accounts') {
+    const account = { id: `acct_${accounts.size + 1}`, details_submitted: false, payouts_enabled: false, capabilities: { transfers: 'inactive' }, metadata: { uid: said['metadata[uid]'] } };
+    accounts.set(account.id, account);
+    return answer(account);
+  }
+  if (path === '/account_links') return answer({ url: `https://connect.stripe.com/setup/${said.account}` });
+  if (path === '/payment_intents') {
+    const payment = { id: `pi_${payments.size + 1}`, status: 'requires_payment_method', amount: Number(said.amount), amount_received: 0, currency: said.currency, client_secret: 'pi_secret', metadata: { checkoutId: said['metadata[checkoutId]'] } };
+    payments.set(payment.id, payment);
+    return answer(payment);
+  }
+  if (path === '/refunds') {
+    if (request.method === 'GET') return answer({ data: refunds });
+    if (refuses) return answer({ error: { message: 'No' } }, 500);
+    refunds.push({ id: `re_${refunds.length + 1}`, status: 'pending', amount: Number(said.amount), payment: said.payment_intent, metadata: { orderId: said['metadata[orderId]'] } });
+    return answer(refunds.at(-1));
+  }
+  const [, kind, id, action] = path.split('/');
+  const found = (kind === 'accounts' ? accounts : payments).get(id);
+  if (!found) return answer({ error: { code: 'resource_missing' } }, 404);
+  if (action === 'cancel') {
+    if (found.status === 'succeeded') return answer({ error: { code: 'payment_intent_unexpected_state' } }, 400);
+    found.status = 'canceled';
+  }
+  return answer(found);
+});
+
+// Sendcloud's lockers and labels.
+const labels = new Map();
+let refusesLabels = false;
+const parcels = createServer(async (request, response) => {
+  let body = '';
+  for await (const part of request) body += part;
+  const answer = (data, status = 200) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
+  const path = request.url.split('?')[0];
+  const locker = (id) => ({ id, name: `Locker ${id}`, carrier: { code: 'inpost_gb' }, general_shop_type: 'locker', distance: id, address: { street: 'Old Road', house_number: '9', postal_code: 'SE5 1AA', city: 'London' } });
+  if (path === '/service-points') return answer({ data: { results: [locker(11), locker(12)] } });
+  if (path.startsWith('/service-points/')) return path.endsWith('/12') ? answer({ data: locker(12) }) : answer({}, 404);
+  if (path === '/shipping-options') {
+    return answer({ data: [{
+      code: 'inpost_gb:l2l/size=m', name: 'InPost Locker to Locker', carrier: { code: 'inpost_gb' },
+      functionalities: { first_mile: 'dropoff', last_mile: 'locker_or_service_point' }, quotes: [{ lead_time: 48, price: { total: { value: '3.39', currency: 'GBP' } } }],
+    }] });
+  }
+  if (path === '/shipments/announce') {
+    const said = JSON.parse(body);
+    const known = labels.get(said.external_reference_id);
+    if (known) return answer({ data: known.made }, 409);
+    const id = labels.size + 1;
+    const made = { id: `s${id}`, parcels: [{ id, status: { code: refusesLabels ? 'ANNOUNCEMENT_FAILED' : 'READY_TO_SEND' }, tracking_number: refusesLabels ? '' : `T${id}`, tracking_url: 'https://track.test/x' }] };
+    labels.set(said.external_reference_id, { said, made });
+    return answer({ data: made }, 201);
+  }
+  const shipment = [...labels.values()].find(({ made }) => path.startsWith(`/shipments/${made.id}`))?.made;
+  if (shipment && path.endsWith('/cancel')) {
+    shipment.parcels[0].status = { code: 'CANCELLED', message: 'Cancelled' };
+    return answer({ status: 'cancelled' });
+  }
+  if (shipment) return answer({ data: shipment });
+  if (path.endsWith('/documents/label')) return response.writeHead(200, { 'content-type': 'application/pdf' }).end('%PDF label');
+  return answer({}, 404);
+});
+const pay = (payment) => Object.assign(payment, { status: 'succeeded', amount_received: payment.amount });
+const paymentOf = (checkoutId) => [...payments.values()].find((one) => one.metadata.checkoutId === checkoutId);
+const webhook = (event, name = 'stripeWebhook') => fetch(`http://127.0.0.1:5001/demo-marznet/europe-west2/${name}`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event),
+}).then((response) => response.status);
+
+const apps = [];
+async function person(name) {
+  const app = initializeApp({ projectId: 'demo-marznet', apiKey: 'demo' }, `pay-${name}`);
+  apps.push(app);
+  connectAuthEmulator(getAuth(app), 'http://127.0.0.1:9099', { disableWarnings: true });
+  const { user } = await createUserWithEmailAndPassword(getAuth(app), `${name}${Date.now()}@x.test`, 'only-for-tests');
+  const functions = getFunctions(app, 'europe-west2');
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+  return { uid: user.uid, call: (endpoint, data = {}) => httpsCallable(functions, endpoint)(data).then((answer) => answer.data) };
+}
+const fails = (promise, code, words) =>
+  assert.rejects(promise, (error) => error.code === `functions/${code}` && (!words || words.test(error.message)));
+
+let sue, bob, cat;
+const postcodes = createServer((_, response) => response.writeHead(200, { 'content-type': 'application/json' })
+  .end(JSON.stringify({ result: { latitude: 51.47, longitude: -0.07 } })));
+const item = (id, change = {}) => db.doc(`posts/${id}`).set({
+  type: 'product', authorId: sue.uid, productName: id, pricePence: 2000, currency: 'GBP', parcel: 'small', status: 'active', stock: 1, ...change,
+});
+const post = async (id) => (await db.doc(`posts/${id}`).get()).data();
+const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: { [sue.uid]: 'courier' }, totalPence: 2000 + 149 + 300, ...change });
+
+before(async () => {
+  await new Promise((resolve) => stand.listen(5058, '127.0.0.1', resolve));
+  await new Promise((resolve) => parcels.listen(5057, '127.0.0.1', resolve));
+  await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
+  [sue, bob, cat] = await Promise.all(['sue', 'bob', 'kit'].map(person));
+  for (const { uid } of [bob, cat]) {
+    await db.doc(`users/${uid}/addresses/home`).set({ name: 'Bob', line1: '1 High Street', line2: '', town: 'London', postcode: 'SE5 8AB', note: '' });
+  }
+  await sue.call('savePickup', { name: 'Sue Seller', line1: '4 Mill Yard', town: 'London', postcode: 'SE15 4QN', phone: '07700 900123' });
+  await sue.call('saveDeliveryMethod', { method: 'inpost' });
+  await sue.call('saveDeliveryMethod', { method: 'courier', name: 'Speedy', prices: { small: 300 }, minDays: 2, maxDays: 4 });
+});
+after(async () => {
+  for (const server of [stand, postcodes, parcels]) {
+    server.closeAllConnections();
+    server.close();
+  }
+  await Promise.all(apps.map(deleteApp));
+});
+
+test('a seller signs up at Stripe, and can sell once it has checked them', async () => {
+  await item('vase');
+  assert.deepEqual(await sue.call('checkSelling'), { started: false });
+  await fails(sue.call('startSelling', { born: '2015-01-01' }), 'invalid-argument', /18 or over/);
+  assert.equal(accounts.size, 0);
+  assert.match((await sue.call('startSelling', { born: '1990-05-17' })).url, /connect\.stripe\.com/);
+  // Coming back carries on with the same account.
+  await sue.call('startSelling');
+  assert.equal(accounts.size, 1);
+  assert.equal(seen.find((one) => one.path === '/accounts').said['individual[dob][year]'], '1990');
+  const mine = () => db.doc(`users/${sue.uid}/private/seller`).get().then((one) => one.data());
+  assert.ok(!JSON.stringify(await mine()).includes('1990'), 'the date of birth is not kept');
+  await fails(bob.call('startCheckout', order('vase')), 'failed-precondition', /signing up/);
+
+  Object.assign(accounts.get('acct_1'), { details_submitted: true, payouts_enabled: true, capabilities: { transfers: 'active' } });
+  assert.equal(await webhook({ type: 'account.updated', account: 'acct_1', data: { object: { id: 'acct_1' } } }), 204);
+  assert.equal((await mine()).checksPassed, true);
+  const shop = (await db.doc(`sellers/${sue.uid}`).get()).data();
+  assert.equal(shop.canSell, true);
+  assert.ok(shop.delivery.courier && !JSON.stringify(shop).includes('acct_'));
+});
+
+test('buying holds the last one, and paying makes the order', async () => {
+  await fails(bob.call('startCheckout', order('vase', { totalPence: 1 })), 'failed-precondition', /price has just changed/);
+  assert.equal((await post('vase')).stock, 1);
+  const { checkoutId, clientSecret, publicKey } = await bob.call('startCheckout', order('vase'));
+  assert.deepEqual([clientSecret, publicKey], ['pi_secret', 'pk_test_marznet']);
+  assert.equal(paymentOf(checkoutId).amount, 2449);
+  assert.equal((await post('vase')).stock, 0);
+  await fails(cat.call('startCheckout', order('vase')), 'failed-precondition', /Someone is buying/);
+  await fails(cat.call('checkPayment', { checkoutId }), 'not-found');
+
+  // Saying that it was paid is not enough.
+  assert.equal(await webhook({ type: 'payment_intent.succeeded', data: { object: { id: paymentOf(checkoutId).id, status: 'succeeded' } } }), 204);
+  assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paying' });
+
+  // The seller moves or the buyer edits their address book: the order keeps its own copy.
+  await db.doc(`users/${bob.uid}/addresses/home`).update({ line1: '99 Elsewhere' });
+  pay(paymentOf(checkoutId));
+  const both = await Promise.all([
+    webhook({ type: 'payment_intent.succeeded', data: { object: { id: paymentOf(checkoutId).id } } }), bob.call('checkPayment', { checkoutId }),
+  ]);
+  assert.deepEqual(both, [204, { status: 'paid' }]);
+  const orders = await db.collection('orders').where('checkoutId', '==', checkoutId).get();
+  assert.equal(orders.size, 1);
+  const made = orders.docs[0].data();
+  assert.deepEqual([made.buyerId, made.sellerId, made.totalPence, made.sellerPence, made.status], [bob.uid, sue.uid, 2449, 2300, 'paid']);
+  assert.equal(made.deliverTo.line1, '1 High Street');
+  assert.deepEqual([(await post('vase')).stock, (await post('vase')).status], [0, 'sold']);
+  for (const [uid, title] of [[bob.uid, 'Order confirmed'], [sue.uid, 'You made a sale']]) {
+    const told = await db.collection(`users/${uid}/notifications`).get();
+    assert.deepEqual(told.docs.map((one) => one.data().title).filter((one) => one === title), [title]);
+  }
+  await sue.call('setListingStatus', { id: 'vase', status: 'active' });
+  assert.equal((await post('vase')).stock, 1);
+});
+
+test('giving up puts things back, and nothing is held twice', async () => {
+  await item('mug', { stock: 3 });
+  const first = await bob.call('startCheckout', order('mug'));
+  const second = await bob.call('startCheckout', order('mug'));
+  assert.equal(paymentOf(first.checkoutId).status, 'canceled');
+  assert.equal((await post('mug')).stock, 2);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await bob.call('cancelCheckout', { checkoutId: second.checkoutId }), { status: 'closed' });
+  assert.equal((await post('mug')).stock, 3);
+  refuses = true;
+  await fails(bob.call('startCheckout', order('mug')), 'unavailable', /Nothing was taken/);
+  refuses = false;
+  assert.equal((await post('mug')).stock, 3);
+});
+
+test('an item from before statuses and quantities can be bought once', async () => {
+  await db.doc('posts/heirloom').set({
+    type: 'product', authorId: sue.uid, productName: 'heirloom', pricePence: 2000, currency: 'GBP', parcel: 'small',
+  });
+  const { checkoutId } = await bob.call('startCheckout', order('heirloom'));
+  await fails(cat.call('startCheckout', order('heirloom')), 'failed-precondition', /Someone is buying/);
+  pay(paymentOf(checkoutId));
+  assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paid' });
+  assert.equal((await post('heirloom')).status, 'sold');
+});
+
+test('two people cannot buy the last one', async () => {
+  await item('rug');
+  const tries = await Promise.allSettled([bob, cat].map((one) => one.call('startCheckout', order('rug'))));
+  assert.deepEqual(tries.map((one) => one.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal((await post('rug')).stock, 0);
+  await fails(sue.call('setListingStatus', { id: 'rug', status: 'sold' }), 'failed-precondition', /Someone is buying/);
+});
+
+test('giving up after paying keeps the order', async () => {
+  await item('cup');
+  const { checkoutId } = await bob.call('startCheckout', order('cup'));
+  pay(paymentOf(checkoutId));
+  assert.deepEqual(await bob.call('cancelCheckout', { checkoutId }), { status: 'paid' });
+});
+
+test('InPost goes to the locker the buyer chose, and the seller gets a label', async () => {
+  await item('hat');
+  const { lockers } = await bob.call('findLockers', { addressId: 'home' });
+  assert.deepEqual(lockers[0], { id: '11', name: 'Locker 11', place: '9 Old Road, London, SE5 1AA', metres: 11 });
+  await fails(sue.call('findLockers', { addressId: 'home' }), 'not-found');
+  // \u00a33.39 and VAT, with MarzNet's 99p.
+  const wanted = (change) => order('hat', { delivery: { [sue.uid]: 'inpost' }, totalPence: 2149 + 407 + 99, lockerId: '12', mobile: '07700 900456', ...change });
+  await fails(bob.call('startCheckout', wanted({ mobile: '020 7946 0000' })), 'invalid-argument', /mobile/);
+  await fails(bob.call('startCheckout', wanted({ lockerId: '99' })), 'invalid-argument', /locker/);
+  const { checkoutId } = await bob.call('startCheckout', wanted());
+  pay(paymentOf(checkoutId));
+  assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paid' });
+  const ref = db.doc(`orders/${checkoutId}-1`);
+  const made = (await ref.get()).data();
+  assert.deepEqual([made.locker.id, made.deliverTo, made.sellerPence], ['12', null, 2000]);
+  assert.ok(!/07700900456|High Street|Elsewhere/.test(JSON.stringify(made)), 'the seller cannot see the buyer\u2019s number or home');
+
+  const label = (who, handover) => who.call('makeLabel', { orderId: ref.id, handover });
+  await fails(label(bob, 'dropoff'), 'not-found');
+  await fails(label(sue, 'pickup'), 'failed-precondition', /any InPost locker/);
+  refusesLabels = true;
+  await fails(label(sue, 'dropoff'), 'failed-precondition', /could not be made/);
+  refusesLabels = false;
+  const first = await label(sue, 'dropoff');
+  assert.equal(Buffer.from(first.pdf, 'base64').toString(), '%PDF label');
+  assert.deepEqual([first.test, first.trackingNumber], [true, 'T2']);
+  assert.deepEqual(await label(sue, 'dropoff'), first);
+  assert.equal(labels.size, 2, 'asking again does not buy another');
+  // Only the live app buys real ones.
+  assert.ok([...labels.values()].every(({ said }) => said.ship_with.properties.shipping_option_code === 'sendcloud:letter'));
+  const after = (await ref.get()).data();
+  assert.deepEqual([after.handover, after.tracking], ['dropoff', { number: 'T2', url: 'https://track.test/x' }]);
+
+  // The carrier moves it, without anyone pressing anything.
+  const parcel = labels.get(`${ref.id}-1`).made.parcels[0];
+  const moved = async (code, message) => {
+    parcel.status = { code, message };
+    assert.equal(await webhook({ action: 'parcel_status_changed', parcel: { id: parcel.id, status: { message: 'Delivered' } } }, 'sendcloudWebhook'), 204);
+    return (await ref.get()).data().status;
+  };
+  // What it says itself is not believed.
+  assert.equal(await moved('READY_TO_SEND', 'Ready to send'), 'paid');
+  parcel.status = { code: 'PARCEL_EN_ROUTE', message: 'Parcel en route' };
+  await fails(bob.call('cancelOrder', { orderId: ref.id }), 'failed-precondition', /already on its way/);
+  assert.equal((await ref.get()).data().status, 'on_the_way');
+  assert.equal(await moved('AWAITING_CUSTOMER_PICKUP', 'Awaiting customer pickup'), 'at_locker');
+  assert.equal(await moved('PARCEL_EN_ROUTE', 'Parcel en route'), 'at_locker');
+  assert.equal(await moved('SHIPMENT_COLLECTED_BY_CUSTOMER', 'Shipment collected by customer'), 'delivered');
+  await fails(sue.call('cancelOrder', { orderId: ref.id }), 'failed-precondition', /already arrived/);
+  const told = (await db.collection(`users/${bob.uid}/notifications`).get()).docs.map((one) => one.data().title);
+  for (const title of ['Your order is on the way', 'Ready in your locker', 'Your order was delivered']) {
+    assert.equal(told.filter((one) => one === title).length, 1, title);
+  }
+});
+
+async function bought(id, change) {
+  await item(id, change);
+  const { checkoutId } = await bob.call('startCheckout', order(id));
+  pay(paymentOf(checkoutId));
+  await bob.call('checkPayment', { checkoutId });
+  return db.doc(`orders/${checkoutId}-1`);
+}
+
+test('a buyer can cancel before it is sent: money back, and back on sale', async () => {
+  const ref = await bought('clock');
+  assert.equal((await post('clock')).status, 'sold');
+  await fails(cat.call('cancelOrder', { orderId: ref.id }), 'not-found');
+  refuses = true;
+  await bob.call('cancelOrder', { orderId: ref.id, reason: 'Wrong size' });
+  let now = (await ref.get()).data();
+  assert.deepEqual([now.status, now.cancelled.by, now.refund], ['cancelled', 'buyer', { status: 'pending', pence: 2449 }]);
+  refuses = false;
+  // Again finishes the refund, and does nothing twice.
+  for (let i = 0; i < 2; i++) await bob.call('cancelOrder', { orderId: ref.id });
+  now = (await ref.get()).data();
+  assert.equal(now.refund.status, 'done');
+  const mine = refunds.filter((one) => one.metadata.orderId === ref.id);
+  assert.deepEqual(mine.map((one) => one.amount), [2449]);
+  assert.deepEqual([(await post('clock')).stock, (await post('clock')).status], [1, 'active']);
+  await fails(sue.call('markSent', { orderId: ref.id }), 'failed-precondition', /Do not send/);
+  assert.equal((await db.doc(`outbox/${ref.id}-cancelled-${sue.uid}`).get()).data().template, 'saleCancelled');
+});
+
+test('a seller sends it with a link, and can still cancel until it arrives', async () => {
+  const ref = await bought('chair');
+  await fails(bob.call('markSent', { orderId: ref.id }), 'not-found');
+  await fails(sue.call('markSent', { orderId: ref.id, trackingUrl: 'nope' }), 'invalid-argument', /https/);
+  for (let i = 0; i < 2; i++) await sue.call('markSent', { orderId: ref.id, trackingUrl: 'https://speedy.test/1' });
+  const now = (await ref.get()).data();
+  assert.deepEqual([now.status, now.tracking.url], ['on_the_way', 'https://speedy.test/1']);
+  await fails(bob.call('cancelOrder', { orderId: ref.id }), 'failed-precondition', /Message the seller/);
+  await sue.call('cancelOrder', { orderId: ref.id, reason: 'Lost by the courier' });
+  assert.equal((await ref.get()).data().refund.status, 'done');
+  // The seller may not have it any more.
+  assert.deepEqual([(await post('chair')).stock, (await post('chair')).status], [0, 'sold']);
+});

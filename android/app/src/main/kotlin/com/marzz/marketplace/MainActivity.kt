@@ -1,5 +1,6 @@
 package com.marzz.marketplace
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+/** Stripe's payment form needs this kind of activity. */
+class MainActivity : FlutterFragmentActivity()
