@@ -52,7 +52,7 @@ export const whatOf = (order: Input) => {
 };
 
 /** Keeps what happened to an order, for when people disagree about it. */
-export function note(transaction: Transaction, ref: DocumentReference, what: string, by: 'buyer' | 'seller' | 'carrier', more: string | null = null) {
+export function note(transaction: Transaction, ref: DocumentReference, what: string, by: 'buyer' | 'seller' | 'driver' | 'carrier', more: string | null = null) {
   transaction.create(ref.collection('events').doc(), { what, by, more, at: FieldValue.serverTimestamp() });
 }
 

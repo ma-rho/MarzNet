@@ -15,6 +15,7 @@ export { cancelCheckout, checkPayment, releaseCheckouts, startCheckout, stripeWe
 export {
   confirmDelivery, markArrived, markReady, newDeliveryPin, reportAttempt, reportProblem, startDelivery,
 } from './local.js';
+export { addDeliveryPhoto, clearDeliveryPhotos, deliveryPhoto, driver, makeDriverLink, revokeDriverLink } from './driver.js';
 export { makeLabel } from './label.js';
 export { cancelOrder, markSent, sendcloudWebhook, trackOrder } from './orders.js';
 export { savePickup } from './pickup.js';

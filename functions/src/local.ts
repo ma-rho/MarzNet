@@ -9,6 +9,8 @@ import { note, theirs, whatOf } from './orders.js';
 
 /** Deliveries by the seller's own hands. Only the buyer's PIN or QR code finishes one. */
 
+export type Courier = 'seller' | 'driver';
+
 export const proofLasts = 24 * 60 * 60_000;
 export const mostWrong = 5;
 /** New PINs for one order, so that nobody can make them for ever. */
@@ -64,7 +66,7 @@ export function forget(transaction: Transaction, order: DocumentReference) {
 }
 
 /** This seller's own order, which they deliver by hand. */
-async function mine(uid: string, input: Input) {
+export async function mine(uid: string, input: Input) {
   const { ref, order, by } = await theirs(uid, input);
   if (by !== 'seller') throw new HttpsError('not-found', 'That order could not be found.');
   if (order.delivery.method !== 'local') throw new HttpsError('failed-precondition', 'You do not deliver this one yourself.');
@@ -102,40 +104,34 @@ export const markReady = endpoint(async (uid, input) => {
 });
 
 /** The seller sets off. The buyer gets a PIN and a QR code to give them at the door. */
-export const startDelivery = endpoint(async (uid, input) => {
-  const ref = await mine(uid, input);
+export async function setOff(ref: DocumentReference, by: Courier) {
   await change(ref, ['paid', 'ready', 'attempted'], async (transaction, order) => {
     const made = (await transaction.get(checksOf(ref))).data()?.made ?? 0;
     newSecret(transaction, ref, made + 1);
     transaction.update(ref, { status: 'on_the_way', sentAt: FieldValue.serverTimestamp(), nextTry: FieldValue.delete() });
-    note(transaction, ref, 'on_the_way', 'seller');
+    note(transaction, ref, 'on_the_way', by);
     tell(transaction, {
       uid: order.buyerId, event: `${ref.id}-out-${made + 1}`, kind: 'order',
       inApp: { title: 'Your order is on the way', body: `Open the order for your PIN. Give it only once you have ${whatOf(order).name}.` },
       email: { template: 'outForDelivery', params: { ...shown(order), usesPin: 'yes' } },
     });
   });
-  return {};
-});
+}
 
-export const markArrived = endpoint(async (uid, input) => {
-  const ref = await mine(uid, input);
+export async function arrive(ref: DocumentReference, by: Courier) {
   await change(ref, ['on_the_way'], async (transaction, order) => {
     const made = (await transaction.get(checksOf(ref))).data()?.made ?? 0;
     transaction.update(ref, { status: 'arrived' });
-    note(transaction, ref, 'arrived', 'seller');
+    note(transaction, ref, 'arrived', by);
     tell(transaction, {
       uid: order.buyerId, event: `${ref.id}-arrived-${made}`, kind: 'order',
       inApp: { title: 'Your delivery is here', body: 'Have your PIN or QR code ready. Give it only once you have your order.' },
     });
   });
-  return {};
-});
+}
 
 /** The only way a local delivery is finished. */
-export const confirmDelivery = endpoint(async (uid, input) => {
-  const said = readProof(input);
-  const ref = await mine(uid, input);
+export async function confirm(ref: DocumentReference, said: { pin?: string; code?: string }, courier: Courier) {
   const answer: { verdict: Verdict; left: number } = { verdict: 'none', left: 0 };
   await change(ref, ['on_the_way', 'arrived'], async (transaction, order) => {
     const [secret, checks] = await transaction.getAll(secretOf(ref), checksOf(ref));
@@ -146,7 +142,7 @@ export const confirmDelivery = endpoint(async (uid, input) => {
       // Saved in the same step as the look, so trying many at once does not help.
       transaction.set(checksOf(ref), { wrong: wrong + 1 }, { merge: true });
       if (wrong + 1 >= mostWrong) {
-        note(transaction, ref, 'locked', 'seller');
+        note(transaction, ref, 'locked', courier);
         tell(transaction, {
           uid: order.buyerId, event: `${ref.id}-locked-${checks!.data()?.made ?? 0}`, kind: 'order',
           inApp: { title: 'Your delivery PIN is locked', body: 'It was entered wrongly too many times. Open the order to make a new one.' },
@@ -161,7 +157,7 @@ export const confirmDelivery = endpoint(async (uid, input) => {
       status: 'delivered', deliveredAt: FieldValue.serverTimestamp(), proof: by, reportUntil: Timestamp.fromMillis(reportBy),
     });
     forget(transaction, ref);
-    note(transaction, ref, 'delivered', 'seller', by);
+    note(transaction, ref, 'delivered', courier, by);
     const { name } = whatOf(order);
     tell(transaction, {
       uid: order.buyerId, event: `${ref.id}-delivered`, kind: 'order',
@@ -174,14 +170,14 @@ export const confirmDelivery = endpoint(async (uid, input) => {
     });
   });
   const { verdict, left } = answer;
-  if (verdict === 'right') return {};
+  if (verdict === 'right') return;
   throw new HttpsError('failed-precondition', {
     wrong: left > 0 ? `That is not right. You have ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'That is not right, and the PIN is now locked. Ask the buyer to make a new one.',
     locked: 'The PIN is locked after too many wrong tries. Ask the buyer to make a new one.',
     expired: 'This PIN has run out. Ask the buyer to make a new one.',
     none: 'The buyer has no PIN yet. Ask them to open the order and make one.',
   }[verdict]);
-});
+}
 
 /** A new PIN and QR code for the buyer. The old ones stop working. */
 export const newDeliveryPin = endpoint(async (uid, input) => {
@@ -211,20 +207,21 @@ export function readNextTry(value: unknown, now: Date): string | null {
 }
 
 /** It could not be handed over. The order stays open, and nobody is paid. */
-export const reportAttempt = endpoint(async (uid, input) => {
+export async function attempt(ref: DocumentReference, input: Input, by: Courier) {
   const why = oneOf(input.reason, Object.keys(reasons) as (keyof typeof reasons)[], 'Say what happened.');
   const words = text(input.words, 300, 'note');
   const nextTry = readNextTry(input.nextTry, new Date());
-  const ref = await mine(uid, input);
   await change(ref, ['on_the_way', 'arrived'], async (transaction, order) => {
     const made = (await transaction.get(checksOf(ref))).data()?.made ?? 0;
     transaction.update(ref, {
       status: 'attempted', nextTry,
+      // The next delivery can have another driver.
+      driver: FieldValue.delete(),
       attempts: FieldValue.arrayUnion({ reason: why, words, at: Timestamp.now() }),
     });
     // The next delivery gets its own.
     forget(transaction, ref);
-    note(transaction, ref, 'attempted', 'seller', why);
+    note(transaction, ref, 'attempted', by, why);
     tell(transaction, {
       uid: order.buyerId, event: `${ref.id}-attempted-${made}`, kind: 'order',
       inApp: {
@@ -233,9 +230,24 @@ export const reportAttempt = endpoint(async (uid, input) => {
       },
       email: { template: 'attempted', params: { ...shown(order), reason: words ? `${reasons[why]}. ${words}` : reasons[why], when: day() } },
     });
+    if (by === 'driver') {
+      tell(transaction, {
+        uid: order.sellerId, event: `${ref.id}-attempted-${made}`, kind: 'order',
+        inApp: { title: 'Your driver could not deliver', body: `${whatOf(order).name}: ${reasons[why].toLowerCase()}. Agree another day with the buyer.` },
+      });
+    }
   });
+}
+
+// The same steps, taken by the seller in the app. Drivers use their link.
+export const startDelivery = endpoint(async (uid, input) => (await setOff(await mine(uid, input), 'seller'), {}));
+export const markArrived = endpoint(async (uid, input) => (await arrive(await mine(uid, input), 'seller'), {}));
+export const confirmDelivery = endpoint(async (uid, input) => {
+  const said = readProof(input);
+  await confirm(await mine(uid, input), said, 'seller');
   return {};
 });
+export const reportAttempt = endpoint(async (uid, input) => (await attempt(await mine(uid, input), input, 'seller'), {}));
 
 /** Something is wrong with an order. The money stays put until it is settled. */
 export const reportProblem = endpoint(async (uid, input) => {
