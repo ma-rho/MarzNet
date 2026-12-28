@@ -407,3 +407,94 @@ test('a local delivery ends only with the buyer\u2019s PIN or QR code', async ()
   assert.equal((await other.collection('private').doc('buyer').get()).exists, false);
   await fails(bob.call('newDeliveryPin', { orderId: other.id }), 'failed-precondition', /cancelled/);
 });
+
+test('a driver delivers with a private link, and sees no more than they need', async () => {
+  await item('mirror');
+  const { checkoutId } = await bob.call('startCheckout', order('mirror', { delivery: { [sue.uid]: 'local' } }));
+  pay(paymentOf(checkoutId));
+  await bob.call('checkPayment', { checkoutId });
+  const ref = db.doc(`orders/${checkoutId}-1`);
+  const now = async () => (await ref.get()).data();
+  const page = 'http://127.0.0.1:5001/demo-marznet/europe-west2/driver';
+  const ask = async (token, what, more = {}) => {
+    const answer = await fetch(page, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, ask: what, ...more }) });
+    return { status: answer.status, ...await answer.json() };
+  };
+  const link = async () => {
+    const { url } = await sue.call('makeDriverLink', { orderId: ref.id });
+    assert.match(url, /\/driver#[\w-]{43}$/);
+    return url.split('#')[1];
+  };
+
+  const html = await fetch(page);
+  assert.match(html.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.equal(html.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(await html.text(), /MarzNet delivery/);
+  assert.match(await (await fetch(`${page}?part=scanner`)).text(), /jsQR/);
+
+  await fails(bob.call('makeDriverLink', { orderId: ref.id }), 'not-found');
+  const first = await link();
+  const token = await link();
+  assert.equal((await ask(first, 'look')).status, 404, 'an earlier link stops');
+  assert.equal((await ask('A'.repeat(43), 'look')).status, 404);
+  assert.equal((await ask('nope', 'look')).status, 404);
+  assert.ok(!JSON.stringify((await db.collection('driverLinks').get()).docs.map((one) => [one.id, one.data()])).includes(token), 'the link itself is not kept');
+
+  const offer = await ask(token, 'look');
+  assert.deepEqual([offer.offered, offer.job.area], [true, 'SE5']);
+  assert.ok(!/Elsewhere|Bob|8AB/.test(JSON.stringify(offer)), 'no address before accepting');
+  assert.equal((await ask(token, 'start')).status, 403);
+  assert.equal((await ask(token, 'accept', { name: ' ' })).status, 400);
+  const accepted = await Promise.all(['Dan', 'Eve'].map((name) => ask(token, 'accept', { name })));
+  assert.deepEqual(accepted.map((one) => one.status).sort(), [200, 403], 'only one phone gets it');
+  const { phone, job } = accepted.find((one) => one.status === 200);
+  assert.deepEqual([job.buyer, job.place], ['Bob', '99 Elsewhere, London, SE5 8AB']);
+  assert.ok(!/pence|total|uid|\u00a3/i.test(JSON.stringify(job)), 'no prices or accounts');
+  assert.equal((await now()).driver.state, 'connected');
+  for (const wrong of [undefined, 'x', 'B'.repeat(43)]) assert.equal((await ask(token, 'look', { phone: wrong })).status, 403);
+
+  const mine = (what, more) => ask(token, what, { phone, ...more });
+  assert.equal((await mine('deliver')).status, 400);
+  assert.equal((await mine('confirm', { pin: '123456' })).status, 409);
+  assert.equal((await mine('start')).job.step, 'on_the_way');
+  const pin = async () => (await ref.collection('private').doc('buyer').get()).data().pin;
+  assert.ok(!JSON.stringify([await mine('look'), await mine('arrive')]).includes(await pin()), 'the page never holds the PIN');
+  assert.equal((await mine('write', { words: 'I am outside.' })).status, 200);
+
+  // A photo is kept, and finishes nothing.
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200)]).toString('base64');
+  assert.equal((await mine('photo', { photo: Buffer.from('<svg>'.repeat(50)).toString('base64') })).status, 400);
+  assert.equal((await mine('photo', { photo: jpeg })).job.photos, 1);
+  assert.equal((await now()).status, 'arrived');
+  const [{ id }] = (await now()).photos;
+  for (const who of [bob, sue]) assert.equal((await who.call('deliveryPhoto', { orderId: ref.id, photo: id })).photo, jpeg);
+  await fails(cat.call('deliveryPhoto', { orderId: ref.id, photo: id }), 'not-found');
+  await fails(bob.call('deliveryPhoto', { orderId: ref.id, photo: '../../x' }), 'not-found');
+
+  // Not handed over: the job ends, with what they could see.
+  const ended = await mine('failed', { reason: 'out', words: '' });
+  assert.deepEqual([ended.job.step, ended.job.place], ['attempted', undefined]);
+  assert.equal((await mine('start')).status, 404);
+  assert.equal((await now()).driver, undefined);
+
+  // The seller ending it in the app also ends the driver's link.
+  const second = await link();
+  const { phone: another } = await ask(second, 'accept', { name: 'Dan' });
+  await ask(second, 'start', { phone: another });
+  await sue.call('reportAttempt', { orderId: ref.id, reason: 'refused' });
+  assert.equal((await ask(second, 'start', { phone: another })).job.place, undefined);
+  assert.equal((await now()).status, 'attempted');
+  await sue.call('startDelivery', { orderId: ref.id });
+  assert.equal((await ask(second, 'look', { phone: another })).status, 404, 'an old driver is not let back in');
+  await sue.call('reportAttempt', { orderId: ref.id, reason: 'out' });
+
+  const third = await link();
+  await sue.call('revokeDriverLink', { orderId: ref.id });
+  assert.equal((await ask(third, 'look')).status, 404);
+  const last = await link();
+  const { phone: final } = await ask(last, 'accept', { name: 'Dan' });
+  await ask(last, 'start', { phone: final });
+  const done = await ask(last, 'confirm', { phone: final, pin: await pin() });
+  assert.deepEqual([done.job.step, done.job.place, (await now()).proof], ['delivered', undefined, 'pin']);
+  assert.equal((await ask(last, 'look', { phone: final })).status, 404);
+});

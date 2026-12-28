@@ -39,6 +39,7 @@ service firebase.storage {
     }
 
     // Everything else is closed, including sound_files, which holds the
-    // copies that the server joins to posts.
+    // copies that the server joins to posts, and delivery_photos, which the
+    // server shows only to the buyer and seller of that order.
   }
 }

@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter/material.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:myapp/app/theme.dart';
@@ -7,6 +12,7 @@ import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/orders_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Asks the server for one step of a delivery.
@@ -37,6 +43,30 @@ class DeliverySecret {
           expiresAt: until.toDate(),
         );
       });
+}
+
+/// Someone the seller sent with a private link. They have no account.
+class Driver {
+  const Driver({required this.connected, this.name, this.until});
+
+  static Driver? read(Object? data) {
+    if (data is! Map) return null;
+    final until = data['expiresAt'];
+    return Driver(
+      connected: data['state'] == 'connected',
+      name: data['name'] is String ? data['name'] as String : null,
+      until: until is Timestamp ? until.toDate() : null,
+    );
+  }
+
+  /// Whether they accepted the delivery.
+  final bool connected;
+  final String? name;
+
+  /// When their link stops working.
+  final DateTime? until;
+
+  bool get hasLapsed => until != null && until!.isBefore(DateTime.now());
 }
 
 /// The buyer's PIN and QR code, while the order is on its way.
@@ -152,13 +182,52 @@ class _DeliveryProofState extends State<DeliveryProof> {
 
 /// What a seller does next with an order they deliver themselves.
 class DeliverOrder extends StatefulWidget {
-  const DeliverOrder({super.key, required this.order, required this.step, this.scan = _scan});
+  const DeliverOrder({
+    super.key,
+    required this.order,
+    required this.step,
+    this.scan = _scan,
+    this.makeLink = Server.makeDriverLink,
+    this.share = _share,
+    this.takePhoto = _takePhoto,
+  });
 
   final Order order;
   final LocalStep step;
 
   /// Reads a QR code. Null when they went back.
   final Future<String?> Function(BuildContext context) scan;
+
+  final Future<String> Function(String orderId) makeLink;
+  final Future<void> Function(BuildContext context, String words) share;
+
+  /// A small photo, or null when they went back.
+  final Future<Uint8List?> Function() takePhoto;
+
+  static Future<void> _share(BuildContext context, String words) async {
+    // iPads open the sheet next to whatever was tapped.
+    final box = context.findRenderObject() as RenderBox?;
+    await SharePlus.instance.share(
+      ShareParams(
+        text: words,
+        sharePositionOrigin:
+            box == null || !box.hasSize ? null : box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
+  }
+
+  /// Made small by the phone's own camera tools, without where it was taken.
+  static Future<Uint8List?> _takePhoto() async {
+    final photo = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      maxWidth: 1280,
+      maxHeight: 1280,
+      imageQuality: 75,
+      requestFullMetadata: false,
+    );
+    if (photo == null) return null;
+    return FlutterImageCompress.compressWithList(await photo.readAsBytes(), quality: 80);
+  }
 
   static Future<String?> _scan(BuildContext context) => Navigator.of(context).push<String>(
         MaterialPageRoute(builder: (_) => const ScanPage()),
@@ -204,6 +273,40 @@ class _DeliverOrderState extends State<DeliverOrder> {
     if (code != null && mounted) await _do('confirmDelivery', {'code': code});
   }
 
+  Future<void> _sendDriver() async {
+    setState(() {
+      _busy = 'driver';
+      _error = null;
+    });
+    try {
+      final link = await widget.makeLink(order.id);
+      if (!mounted) return;
+      await widget.share(
+        context,
+        'Please deliver an order for me. Open this on the phone you will take with you: $link\n'
+        'It works for 24 hours, and only on the first phone that accepts it.',
+      );
+    } catch (e) {
+      debugPrint('No driver link: $e');
+      if (mounted) {
+        setState(() => _error = e is ServerException ? e.message : 'The link could not be shared.');
+      }
+    }
+    if (mounted) setState(() => _busy = null);
+  }
+
+  Future<void> _addPhoto() async {
+    try {
+      final photo = await widget.takePhoto();
+      if (photo != null && mounted) {
+        await _do('addDeliveryPhoto', {'photo': base64Encode(photo)});
+      }
+    } catch (e) {
+      debugPrint('No delivery photo: $e');
+      if (mounted) setState(() => _error = 'The camera cannot be used. Allow it in your phone\u2019s settings.');
+    }
+  }
+
   Future<void> _attempted() async {
     final said = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -229,6 +332,7 @@ class _DeliverOrderState extends State<DeliverOrder> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final quiet = TextStyle(fontSize: 15, height: 1.45, color: scheme.onSurfaceVariant);
+    final driver = order.driver;
     final out = order.step == OrderStep.onTheWay || order.step == OrderStep.arrived;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -238,12 +342,28 @@ class _DeliverOrderState extends State<DeliverOrder> {
           child: Semantics(
             header: true,
             child: Text(
-              out ? 'Hand it over' : 'Deliver it',
+              driver != null ? 'Your driver' : out ? 'Hand it over' : 'Deliver it',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
           ),
         ),
-        if (!out) ...[
+        if (driver != null) ...[
+          Text(
+            switch (driver) {
+              Driver(hasLapsed: true) => 'The link has run out. Send a new one, or cancel it.',
+              Driver(connected: true) => out
+                  ? '${driver.name} is on the way, and finishes the delivery with the buyer\u2019s '
+                      'PIN or QR code.'
+                  : '${driver.name} accepted the delivery and has not set off yet.',
+              _ => 'Waiting for your driver to open the link and accept.',
+            },
+            style: quiet,
+          ),
+          _button('Send a new link', _sendDriver),
+          _button('Cancel the link', () => _do('revokeDriverLink')),
+          const SizedBox(height: 8),
+          Text('Cancel the link to deliver it yourself.', style: quiet),
+        ] else if (!out) ...[
           Text(
             'Press Start delivery when you set off. The buyer is told, and gets a PIN and QR code '
             'to give you at the door.',
@@ -256,6 +376,7 @@ class _DeliverOrderState extends State<DeliverOrder> {
             onPressed: _busy == null ? () => _do('startDelivery') : null,
           ),
           if (order.step == OrderStep.paid) _button('Mark as ready', () => _do('markReady')),
+          _button('Send a driver instead', _sendDriver),
         ] else ...[
           Text(
             'Give the buyer their order first. Then ask for the PIN on their order page, or scan '
@@ -280,6 +401,7 @@ class _DeliverOrderState extends State<DeliverOrder> {
           _button('Scan the QR code', _scanned),
           if (order.step == OrderStep.onTheWay) _button('I have arrived', () => _do('markArrived')),
           if (order.deliverTo != null) _button('Directions', _directions),
+          _button('Add a photo', _addPhoto),
           _button('I could not deliver it', _attempted),
         ],
         if (_error case final error?)
@@ -291,6 +413,70 @@ class _DeliverOrderState extends State<DeliverOrder> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Photos from the door, for the buyer and seller only.
+class DeliveryPhotos extends StatefulWidget {
+  const DeliveryPhotos({
+    super.key,
+    required this.orderId,
+    required this.photos,
+    this.load = Server.deliveryPhoto,
+  });
+
+  final String orderId;
+  final List<String> photos;
+  final Future<Uint8List> Function(String orderId, String photo) load;
+
+  @override
+  State<DeliveryPhotos> createState() => _DeliveryPhotosState();
+}
+
+class _DeliveryPhotosState extends State<DeliveryPhotos> {
+  final _loaded = <String, Future<Uint8List>>{};
+
+  void _open(Uint8List photo) => showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          child: InteractiveViewer(child: Image.memory(photo, semanticLabel: 'Delivery photo')),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final blank = ColoredBox(color: Theme.of(context).colorScheme.surfaceContainer);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final id in widget.photos)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              child: SizedBox.square(
+                dimension: 72,
+                child: FutureBuilder(
+                  future: _loaded.putIfAbsent(id, () => widget.load(widget.orderId, id)),
+                  builder: (context, snapshot) => switch (snapshot.data) {
+                    null => blank,
+                    final photo => InkWell(
+                        onTap: () => _open(photo),
+                        child: Image.memory(
+                          photo,
+                          fit: BoxFit.cover,
+                          semanticLabel: 'Delivery photo',
+                          errorBuilder: (_, __, ___) => blank,
+                        ),
+                      ),
+                  },
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -508,4 +508,44 @@ void main() {
     expect(find.text('Confirm delivery'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a seller can send a driver, and follow whether they accepted', (tester) async {
+    final said = <String>[];
+    Widget page(Map<String, dynamic> more, {String status = 'paid'}) => Scaffold(
+          body: ListView(
+            children: [
+              DeliverOrder(
+                key: UniqueKey(),
+                order: _sold('local', status: status, more: more),
+                step: (endpoint, id, [more = const {}]) async => said.add('$endpoint ${more.keys}'),
+                makeLink: (id) async => 'https://marznet.test/driver#secret',
+                share: (_, words) async => said.add(words),
+                takePhoto: () async => Uint8List(4),
+              ),
+            ],
+          ),
+        );
+    await _pump(tester, page(const {}), height: 1400);
+    await tester.tap(find.text('Send a driver instead'));
+    await _settle(tester);
+    expect(said.single, contains('https://marznet.test/driver#secret'));
+    await _pump(tester, page(const {'driver': {'state': 'invited'}}), height: 1400);
+    expect(find.textContaining('Waiting for your driver'), findsOneWidget);
+    expect(find.text('Start delivery'), findsNothing);
+    await tester.tap(find.text('Cancel the link'));
+    await _settle(tester);
+    expect(said.last, 'revokeDriverLink ()');
+    const sam = {'driver': {'state': 'connected', 'name': 'Sam'}};
+    await _pump(tester, page(sam, status: 'on_the_way'), height: 1400);
+    expect(find.textContaining('Sam is on the way'), findsOneWidget);
+    expect(find.text('Confirm delivery'), findsNothing);
+    await _pump(tester, page(const {}, status: 'arrived'), height: 1400);
+    await tester.tap(find.text('Add a photo'));
+    await _settle(tester);
+    expect(said.last, 'addDeliveryPhoto (photo)');
+    // The buyer sees who is coming.
+    await _pump(tester, _order(_sold('local', status: 'ready', more: sam), selling: false), height: 2000);
+    expect(find.text('Sam is delivering this'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

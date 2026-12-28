@@ -69,6 +69,8 @@ class Order {
     this.refunded = false,
     this.nextTry,
     this.hasProblem = false,
+    this.driver,
+    this.photos = const [],
     this.at,
   });
 
@@ -80,6 +82,7 @@ class Order {
     final locker = data['locker'];
     final tracking = data['tracking'];
     final cancelled = data['cancelled'];
+    final photos = data['photos'];
     final refund = data['refund'];
     final link = tracking is Map ? Uri.tryParse('${tracking['url']}') : null;
     return Order(
@@ -113,6 +116,11 @@ class Order {
           ? cancelled['reason'] as String
           : '',
       nextTry: DateTime.tryParse('${data['nextTry']}'),
+      driver: Driver.read(data['driver']),
+      photos: [
+        if (photos is List)
+          for (final one in photos.whereType<Map<Object?, Object?>>()) '${one['id']}',
+      ],
       hasProblem: data['problem'] is Map && (data['problem'] as Map)['open'] == true,
       refunded: refund is Map && refund['status'] == 'done',
       trackingUrl: link != null && link.isScheme('https') ? link : null,
@@ -156,6 +164,12 @@ class Order {
 
   /// Whether someone reported a problem that is not settled yet.
   final bool hasProblem;
+
+  /// Someone the seller sent, for a local delivery.
+  final Driver? driver;
+
+  /// Photos taken at the door.
+  final List<String> photos;
   final DateTime? at;
 
   int get totalPence => itemsPence + feePence + deliveryPence;
@@ -564,6 +578,15 @@ class _OrderPageState extends State<OrderPage> {
                 ),
               ),
           ],
+          if (order.driver case Driver(connected: true, :final name?) when step != OrderStep.cancelled)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                step == OrderStep.delivered ? '$name delivered this' : '$name is delivering this',
+                style: const TextStyle(fontSize: 16),
+              ),
+            ),
+          if (order.photos.isNotEmpty) DeliveryPhotos(orderId: order.id, photos: order.photos),
           if (order.isLocal && selling && step.rank >= 0 && step != OrderStep.delivered)
             DeliverOrder(order: order, step: widget.step),
           if (selling &&

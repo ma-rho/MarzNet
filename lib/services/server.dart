@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:myapp/shop/delivery.dart';
@@ -149,6 +151,15 @@ class Server {
   /// One step of a delivery the seller makes: see functions/src/local.ts.
   static Future<void> localStep(String endpoint, String orderId, [Map<String, dynamic> more = const {}]) =>
       _call(endpoint, {'orderId': orderId, ...more});
+
+  /// A private link for someone else to make one delivery. The last one stops.
+  static Future<String> makeDriverLink(String orderId) async =>
+      (await _call('makeDriverLink', {'orderId': orderId}))['url'] as String;
+
+  /// One photo from a delivery, for its buyer or seller.
+  static Future<Uint8List> deliveryPhoto(String orderId, String photo) async => base64Decode(
+        (await _call('deliveryPhoto', {'orderId': orderId, 'photo': photo}))['photo'] as String,
+      );
 
   /// Asks the carrier for news of an order. It shows in the order itself.
   static Future<void> trackOrder(String orderId) => _call('trackOrder', {'orderId': orderId});

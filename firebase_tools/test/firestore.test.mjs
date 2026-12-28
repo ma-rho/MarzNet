@@ -464,3 +464,12 @@ test('delivery PINs: only the buyer reads theirs, and nobody writes one', async 
   for (const db of [ann, ben]) await assertSucceeds(getDocs(collection(db, 'orders/o3/events')));
   for (const db of [eve, guest]) await assertFails(getDocs(collection(db, 'orders/o3/events')));
 });
+
+test('driver links: nobody can read, find or make one from the app', async () => {
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'driverLinks/abc'), { orderId: 'o3', sellerId: 'ann' }));
+  for (const db of [ann, ben, eve, guest]) {
+    await assertFails(getDoc(doc(db, 'driverLinks/abc')));
+    await assertFails(getDocs(query(collection(db, 'driverLinks'), where('sellerId', '==', 'ann'))));
+    await assertFails(setDoc(doc(db, 'driverLinks/new'), { orderId: 'o3' }));
+  }
+});
