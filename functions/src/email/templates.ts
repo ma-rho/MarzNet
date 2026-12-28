@@ -125,7 +125,7 @@ export const designs = {
   settled: {
     subject: 'The problem with your MarzNet order is settled',
     heading: 'We have made a decision',
-    body: [{ text: '{{ params.message }}' }],
+    body: [{ text: '{{ params.message }}', needs: 'message' }],
     item: true,
     facts: [order],
     button: 'View order',

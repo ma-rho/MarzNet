@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/phone_alerts.dart';
+import 'package:myapp/settings/cases_page.dart';
 import 'package:myapp/shop/address_page.dart';
 import 'package:myapp/shop/delivery_settings_page.dart';
+import 'package:myapp/shop/earnings_page.dart';
 import 'package:myapp/shop/orders_page.dart';
 import 'package:myapp/shop/selling_page.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Orders, deliveries, notifications and help.
 class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.staff = isStaff});
+
+  final Future<bool> Function() staff;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -40,6 +44,12 @@ class SettingsPage extends StatelessWidget {
               page: SellingPage(),
             ),
             const _Entry(
+              icon: Icon(Icons.payments_outlined),
+              title: 'Earnings',
+              note: 'Your money, payments and invoices',
+              page: EarningsPage(),
+            ),
+            const _Entry(
               icon: Icon(Icons.inventory_2_outlined),
               title: 'Delivery options',
               note: 'How you deliver what you sell',
@@ -56,8 +66,36 @@ class SettingsPage extends StatelessWidget {
               title: 'Help',
               page: _NothingYet(title: 'Help', message: 'Help will be here soon.'),
             ),
+            _ForStaff(staff: staff),
           ],
         ),
+      );
+}
+
+/// Shows only to MarzNet's staff.
+class _ForStaff extends StatefulWidget {
+  const _ForStaff({required this.staff});
+
+  final Future<bool> Function() staff;
+
+  @override
+  State<_ForStaff> createState() => _ForStaffState();
+}
+
+class _ForStaffState extends State<_ForStaff> {
+  late final _staff = widget.staff();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: _staff,
+        builder: (context, snapshot) => snapshot.data != true
+            ? const SizedBox()
+            : const _Entry(
+                icon: Icon(Icons.gavel_outlined),
+                title: 'Problems to settle',
+                note: 'For MarzNet staff',
+                page: CasesPage(),
+              ),
       );
 }
 

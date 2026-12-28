@@ -169,7 +169,8 @@ class ListingFields extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       'You get ${pounds(pence)}. Buyers see ${pounds(Fees.current.shown(pence))}, '
-                      'which includes MarzNet\u2019s fee.',
+                      'which includes MarzNet\u2019s fee'
+                      '${Fees.current.small(pence) > 0 ? ' and a small order fee' : ''}.',
                       style: TextStyle(
                         fontSize: 14,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,

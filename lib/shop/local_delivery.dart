@@ -570,7 +570,10 @@ class _AttemptDialogState extends State<_AttemptDialog> {
 
 /// Asks what is wrong with an order. Returns the words.
 class ProblemDialog extends StatefulWidget {
-  const ProblemDialog({super.key});
+  const ProblemDialog({super.key, this.answering = false});
+
+  /// Whether the other person reported it, and this is their side.
+  final bool answering;
 
   @override
   State<ProblemDialog> createState() => _ProblemDialogState();
@@ -587,25 +590,27 @@ class _ProblemDialogState extends State<ProblemDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Report a problem'),
+        title: Text(widget.answering ? 'Give your side' : 'Report a problem'),
         scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'The money for this order stays on hold until MarzNet settles it. Try messaging the '
-              'other person first.',
+            Text(
+              widget.answering
+                  ? 'You can answer once. MarzNet reads both sides before deciding.'
+                  : 'The money for this order stays on hold until MarzNet settles it. Try messaging '
+                      'the other person first.',
             ),
             const SizedBox(height: 16),
-            WordsField(label: 'What is wrong?', controller: _words, limit: 1000, lines: 4),
+            WordsField(label: widget.answering ? 'What happened?' : 'What is wrong?', controller: _words, limit: 1000, lines: 4),
           ],
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Go back')),
           TextButton(
             onPressed: () => Navigator.pop(context, _words.text.trim()),
-            child: const Text('Report'),
+            child: Text(widget.answering ? 'Send' : 'Report'),
           ),
         ],
       );

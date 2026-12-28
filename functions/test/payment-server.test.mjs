@@ -51,7 +51,10 @@ const stand = createServer(async (request, response) => {
   }
   if (path === '/transfers') {
     if (request.method === 'GET') return answer({ data: transfers.filter((one) => request.url.includes(one.transfer_group)) });
-    transfers.push({ id: `tr_${transfers.length + 1}`, amount: Number(said.amount), destination: said.destination, transfer_group: said.transfer_group, source: said.source_transaction, metadata: { orderId: said['metadata[orderId]'] }, reversals: [] });
+    // The same key is the same request.
+    const again = transfers.find((one) => one.once === request.headers['idempotency-key']);
+    if (again) return answer(again);
+    transfers.push({ once: request.headers['idempotency-key'], id: `tr_${transfers.length + 1}`, amount: Number(said.amount), destination: said.destination, transfer_group: said.transfer_group, source: said.source_transaction, metadata: { orderId: said['metadata[orderId]'] }, reversals: [] });
     return answer(transfers.at(-1));
   }
   if (path.endsWith('/reversals')) {

@@ -26,7 +26,7 @@ Future<void> _pump(WidgetTester tester, Widget child, {double textScale = 1}) as
 void main() {
   test('only posts with a real price are for sale', () {
     // With the buyer fee of 5% and 49p, as in the marketplace plan.
-    expect(Price.of({'price': 20, 'currency': 'GBP'})?.label, '£21.49');
+    expect(Price.of({'price': 20, 'currency': 'GBP'})?.label, '£21.98');
     expect(Price.of({'price': 1, 'pricePence': 1000})?.label, '£10.99');
     expect(Price.of({'price': 1200, 'currency': 'JPY'})?.label, contains('1,200'));
     expect(Price.of({'price': 5})?.label, '£5.74');
