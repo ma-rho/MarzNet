@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/services/phone_alerts.dart';
 import 'package:myapp/shop/address_page.dart';
 import 'package:myapp/shop/delivery_settings_page.dart';
 import 'package:myapp/shop/orders_page.dart';
@@ -13,44 +14,44 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Settings')),
         body: ListView(
-          children: const [
-            _Entry(
+          children: [
+            const _Entry(
               icon: Icon(Icons.receipt_long_outlined),
               title: 'Orders',
               note: 'What you buy and sell',
               page: OrdersPage(),
             ),
-            _Entry(
+            const _Entry(
               icon: Icon(Icons.local_shipping_outlined),
               title: 'Live tracking',
               note: 'Deliveries on their way',
               page: OrdersPage.onTheWay(),
             ),
-            _Entry(
+            const _Entry(
               icon: Icon(Icons.place_outlined),
               title: 'Addresses',
               note: 'Where you want things sent',
               page: AddressesPage(),
             ),
-            _Entry(
+            const _Entry(
               icon: Icon(Icons.storefront_outlined),
               title: 'Selling',
               note: 'Sign up to sell, and get paid',
               page: SellingPage(),
             ),
-            _Entry(
+            const _Entry(
               icon: Icon(Icons.inventory_2_outlined),
               title: 'Delivery options',
               note: 'How you deliver what you sell',
               page: DeliverySettingsPage(),
             ),
             _Entry(
-              icon: Icon(Icons.notifications_none),
+              icon: const Icon(Icons.notifications_none),
               title: 'Notifications',
               note: 'What MarzNet tells you about',
               page: NotificationsPage(),
             ),
-            _Entry(
+            const _Entry(
               icon: Icon(Icons.help_outline),
               title: 'Help',
               page: _NothingYet(title: 'Help', message: 'Help will be here soon.'),
@@ -96,7 +97,9 @@ class _NothingYet extends StatelessWidget {
 
 /// What MarzNet always sends. Choices join it with the first optional message.
 class NotificationsPage extends StatelessWidget {
-  const NotificationsPage({super.key});
+  NotificationsPage({super.key, PhoneAlerts? alerts}) : alerts = alerts ?? PhoneAlerts.instance;
+
+  final PhoneAlerts alerts;
 
   @override
   Widget build(BuildContext context) {
@@ -127,6 +130,7 @@ class NotificationsPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
+          _PhoneAlertsChoice(alerts: alerts),
           part(
             'Your account',
             'MarzNet emails you, and shows a message under Activity, when your account is opened '
@@ -142,4 +146,71 @@ class NotificationsPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Alerts on this phone, which people turn on themselves.
+class _PhoneAlertsChoice extends StatefulWidget {
+  const _PhoneAlertsChoice({required this.alerts});
+
+  final PhoneAlerts alerts;
+
+  @override
+  State<_PhoneAlertsChoice> createState() => _PhoneAlertsChoiceState();
+}
+
+class _PhoneAlertsChoiceState extends State<_PhoneAlertsChoice> {
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // They may have changed the phone's settings since.
+    widget.alerts.check();
+  }
+
+  Future<void> _change(bool on) async {
+    setState(() => _busy = true);
+    await (on ? widget.alerts.turnOn() : widget.alerts.turnOff());
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: widget.alerts,
+        builder: (context, _) {
+          final state = widget.alerts.state;
+          final can = state == AlertState.on || state == AlertState.off;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Alerts on this phone',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  widget.alerts.problem ??
+                      switch (state) {
+                        AlertState.refused =>
+                          'Your phone blocks alerts from MarzNet. Allow them in the phone\u2019s settings.',
+                        AlertState.unavailable =>
+                          'Alerts do not work on this device yet. You still get emails, and '
+                              'messages under Activity.',
+                        _ => 'When something you buy or sell moves on, even while MarzNet is closed.',
+                      },
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.45,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              value: state == AlertState.on,
+              onChanged: can && !_busy ? _change : null,
+            ),
+          );
+        },
+      );
 }

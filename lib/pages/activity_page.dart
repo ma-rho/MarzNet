@@ -7,6 +7,7 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/services/reads_service.dart';
+import 'package:myapp/shop/open_order.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/marz_icon.dart';
@@ -141,7 +142,8 @@ class MessageRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
+    final order = message.orderId;
+    final row = Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,9 +178,16 @@ class MessageRow extends StatelessWidget {
               ),
             ),
           ),
+          if (order != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 8, top: 2),
+              child: Icon(Icons.chevron_right, size: 20, color: scheme.onSurfaceVariant),
+            ),
         ],
       ),
     );
+    if (order == null) return row;
+    return InkWell(onTap: () => openOrder(context, order), child: row);
   }
 }
 

@@ -8,6 +8,8 @@ export interface Message {
   /** What happened, such as "order1042-delivered". Each person is told once. */
   event: string;
   kind: 'account' | 'order';
+  /** Opened from Activity, or from an alert on the phone. */
+  orderId?: string;
   /** Shown under Activity in the app. */
   inApp?: { title: string; body: string };
   email?: { template: EmailName; params?: Record<string, string | number> };
@@ -15,15 +17,16 @@ export interface Message {
 
 /**
  * Tells someone about something, in the same step as the change itself, so
- * there is never one without the other. Push notifications will join here.
+ * there is never one without the other. Anything in the app also goes to the
+ * phones where that person turned alerts on: see push.ts.
  *
  * Check first that it has not happened before: writing a message twice fails.
  */
-export function tell(transaction: Transaction, { uid, event, kind, inApp, email }: Message) {
+export function tell(transaction: Transaction, { uid, event, kind, orderId, inApp, email }: Message) {
   const db = getFirestore();
   if (inApp) {
     transaction.create(db.doc(`users/${uid}/notifications/${event}`), {
-      kind, ...inApp, createdAt: FieldValue.serverTimestamp(),
+      kind, ...inApp, ...(orderId && { orderId }), createdAt: FieldValue.serverTimestamp(),
     });
   }
   if (email) {

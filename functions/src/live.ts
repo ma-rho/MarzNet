@@ -128,7 +128,7 @@ export async function share(ref: DocumentReference, input: Input, by: 'seller' |
     if (close) {
       note(transaction, ref, 'near', by);
       tell(transaction, {
-        uid: order.buyerId, event: `${ref.id}-near-${checks!.data()?.made ?? 0}`, kind: 'order',
+        uid: order.buyerId, event: `${ref.id}-near-${checks!.data()?.made ?? 0}`, kind: 'order', orderId: ref.id,
         inApp: { title: 'Almost there', body: `${whatOf(order).name} is close by. Have your PIN or QR code ready.` },
       });
     }

@@ -99,6 +99,14 @@ const roads = createServer(async (request, response) => {
   routes.push({ said: JSON.parse(body), key: request.headers['x-goog-api-key'] });
   response.writeHead(noRoutes ? 429 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(noRoutes ? {} : { routes: [{ duration: '600s', distanceMeters: 4000 }] }));
 });
+// Alerts that would go to phones.
+const alerts = [];
+const pusher = createServer(async (request, response) => {
+  let body = '';
+  for await (const part of request) body += part;
+  alerts.push(JSON.parse(body));
+  response.end(JSON.stringify({ gone: alerts.at(-1).tokens.filter((token) => token.startsWith('gone')) }));
+});
 const pay = (payment) => Object.assign(payment, { status: 'succeeded', amount_received: payment.amount });
 const paymentOf = (checkoutId) => [...payments.values()].find((one) => one.metadata.checkoutId === checkoutId);
 const webhook = (event, name = 'stripeWebhook') => fetch(`http://127.0.0.1:5001/demo-marznet/europe-west2/${name}`, {
@@ -129,6 +137,7 @@ const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: 
 
 before(async () => {
   await new Promise((resolve) => stand.listen(5058, '127.0.0.1', resolve));
+  await new Promise((resolve) => pusher.listen(5060, '127.0.0.1', resolve));
   await new Promise((resolve) => roads.listen(5059, '127.0.0.1', resolve));
   await new Promise((resolve) => parcels.listen(5057, '127.0.0.1', resolve));
   await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
@@ -141,7 +150,7 @@ before(async () => {
   await sue.call('saveDeliveryMethod', { method: 'courier', name: 'Speedy', prices: { small: 300 }, minDays: 2, maxDays: 4 });
 });
 after(async () => {
-  for (const server of [stand, postcodes, parcels, roads]) {
+  for (const server of [stand, postcodes, parcels, roads, pusher]) {
     server.closeAllConnections();
     server.close();
   }
@@ -610,4 +619,46 @@ test('live location is shared by choice, only on the way, and forgotten at the e
   assert.ok(await where());
   await clearOldPositions(Date.now() + 3 * 60 * 60_000);
   assert.equal(await where(), undefined);
+});
+
+test('alerts go to the phones where someone turned them on, and nowhere else', async () => {
+  const phone = (name) => `${name}-${'x'.repeat(30)}`;
+  const save = (who, name) => who.call('savePhone', { token: phone(name), platform: 'android' });
+  await fails(bob.call('savePhone', { token: 'short', platform: 'android' }), 'invalid-argument');
+  await fails(bob.call('savePhone', { token: phone('a'), platform: 'web' }), 'invalid-argument');
+  await save(bob, 'first');
+  await save(bob, 'gone');
+  await save(cat, 'cats');
+
+  await item('clock');
+  const { checkoutId } = await bob.call('startCheckout', order('clock', { delivery: { [sue.uid]: 'local' } }));
+  pay(paymentOf(checkoutId));
+  await bob.call('checkPayment', { checkoutId });
+  const orderId = `${checkoutId}-1`;
+  const about = (word) => alerts.filter((one) => one.data?.orderId === orderId && one.android.notification.tag.includes(word));
+  const until = async (what) => {
+    for (let i = 0; i < 50 && !what(); i++) await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.ok(what());
+  };
+  await until(() => about('confirmed').length === 1);
+  assert.deepEqual(about('confirmed')[0].tokens.sort(), [phone('first'), phone('gone')]);
+  await until(() => true);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  // It moves with whoever is signed in, and the lost phone is forgotten.
+  await save(cat, 'first');
+  await bob.call('forgetPhone', { token: phone('first') });
+  assert.equal((await db.collection('phones').where('uid', '==', cat.uid).get()).size, 2, 'bob cannot turn off what is now cat\u2019s');
+  assert.equal((await db.collection('phones').where('uid', '==', bob.uid).get()).size, 0);
+  await save(bob, 'second');
+  await sue.call('startDelivery', { orderId });
+  await until(() => about('out').length === 1);
+  const [sent] = about('out');
+  assert.deepEqual(sent.tokens, [phone('second')]);
+  const { pin } = (await db.doc(`orders/${orderId}/private/buyer`).get()).data();
+  assert.ok(!JSON.stringify(sent).includes(pin) && !/Elsewhere|8AB/.test(JSON.stringify(sent)), 'no PIN or address on a locked phone');
+  await bob.call('forgetPhone', { token: phone('second') });
+  await cat.call('forgetPhone', { token: phone('first') });
+  await cat.call('forgetPhone', { token: phone('cats') });
+  assert.equal((await db.collection('phones').get()).size, 0);
 });

@@ -101,7 +101,7 @@ async function accept(link: DocumentReference, ref: DocumentReference, input: In
     transaction.update(link, { phone: scramble(phone), name });
     transaction.update(ref, { driver: { state: 'connected', name, expiresAt: now!.data()!.expiresAt } });
     tell(transaction, {
-      uid: order!.data()!.sellerId, event: `${link.id.slice(0, 20)}-accepted`, kind: 'order',
+      uid: order!.data()!.sellerId, event: `${link.id.slice(0, 20)}-accepted`, kind: 'order', orderId: ref.id,
       inApp: { title: 'Your driver accepted', body: `${name} will deliver ${whatOf(order!.data()!).name}.` },
     });
   });
@@ -118,7 +118,7 @@ async function write(link: DocumentReference, ref: DocumentReference, input: Inp
     if (sent >= 10) throw new HttpsError('resource-exhausted', 'You have sent 10 messages. Ask the seller to write to the buyer.');
     transaction.update(link, { messages: sent + 1 });
     tell(transaction, {
-      uid: order!.data()!.buyerId, event: `${link.id.slice(0, 20)}-message-${sent + 1}`, kind: 'order',
+      uid: order!.data()!.buyerId, event: `${link.id.slice(0, 20)}-message-${sent + 1}`, kind: 'order', orderId: ref.id,
       inApp: { title: `${now!.data()!.name}, your driver`, body: words },
     });
   });

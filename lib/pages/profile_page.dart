@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:myapp/pages/saved_page.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:myapp/services/location_share.dart';
+import 'package:myapp/services/phone_alerts.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/pages/edit_profile_page.dart'; // Import the new edit profile page
 import 'package:myapp/pages/cart_page.dart';
@@ -53,6 +54,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   Navigator.of(context).popUntil((route) => route.isFirst);
                   // While they can still say so.
                   await LocationShare.instance.stop();
+                  await PhoneAlerts.instance.signingOut();
                   await AuthService().signOut();
                 },
                 child: const Text('Sign Out'),

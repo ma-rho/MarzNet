@@ -136,3 +136,13 @@ test('Google is asked a few times at most, and less often on a long drive', () =
   assert.equal(worthAsking(1, 0, 3600, 20 * minute), true);
   assert.equal(worthAsking(mostRoutes, 0, 60, 900 * minute), false);
 });
+
+const { messageFor, readToken } = await import('../lib/push.js');
+
+test('an alert carries the order, and shows once', () => {
+  const message = messageFor({ id: 'o1-ready', title: 'Ready', body: 'Lamp', orderId: 'o1' });
+  assert.deepEqual([message.data, message.android.notification.tag, message.apns.headers['apns-collapse-id']], [{ orderId: 'o1' }, 'o1-ready', 'o1-ready']);
+  assert.equal('data' in messageFor({ id: 'welcome', title: 'Hi', body: 'There' }), false);
+  assert.ok(messageFor({ id: 'x'.repeat(90), title: '', body: '' }).apns.headers['apns-collapse-id'].length <= 64, 'Apple refuses longer ones');
+  for (const wrong of [undefined, 5, 'short', `${'a'.repeat(30)} b`]) assert.throws(() => readToken({ token: wrong }), /alerts/);
+});

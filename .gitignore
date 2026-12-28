@@ -47,6 +47,7 @@ app.*.map.json
 # Local secrets: API keys and signing details. Never commit these.
 /android/secrets.properties
 /ios/Flutter/Maps.xcconfig
+/ios/Flutter/Member.xcconfig
 /android/key.properties
 .env
 .env.*
