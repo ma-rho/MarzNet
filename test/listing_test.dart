@@ -186,6 +186,13 @@ void main() {
       'name': 'Wool coat', 'description': '', 'pricePence': 4500, 'category': 'clothing',
       'condition': 'very_good', 'parcel': 'small', 'size': 'M', 'brand': '', 'colour': '', 'stock': 2,
     });
+    // Carriers charge for bigger parcels by weight.
+    await _tap(tester, 'Medium parcel');
+    expect(form.read(), isNull);
+    await _tap(tester, 'Up to 10 kg');
+    expect(form.read()?.toMap()['weightKg'], 10);
+    await _tap(tester, 'Small parcel');
+    expect(form.read()?.weightKg, isNull);
     // Sizes belong to a category.
     await _tap(tester, 'Shoes');
     expect(form.size, isEmpty);

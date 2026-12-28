@@ -70,6 +70,11 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Where couriers collect what this person sells. The server checks it.
+      match /private/pickup {
+        allow get: if isUser(userId);
+      }
+
       // Which chats and activity this person has seen, for unread badges.
       match /private/reads {
         allow read, delete: if isUser(userId);
@@ -276,6 +281,12 @@ service cloud.firestore {
       match /deliveryMethods/{method} {
         allow read: if isUser(sellerId);
       }
+    }
+    // An order holds a copy of where it goes. Nobody can change it from the
+    // app, so a seller sees the buyer's address but can never edit it.
+    match /orders/{orderId} {
+      allow get: if request.auth != null &&
+        request.auth.uid in [resource.data.buyerId, resource.data.sellerId];
     }
     // The buyer fee, which is part of every price shown.
     match /settings/fees {

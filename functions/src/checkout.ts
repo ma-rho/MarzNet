@@ -2,14 +2,16 @@ import { FieldValue, getFirestore, type DocumentSnapshot } from 'firebase-admin/
 import { HttpsError } from 'firebase-functions/https';
 import { projectID } from 'firebase-functions/params';
 import {
-  biggestParcel, methods, optionFor, posted, publicSummary, readCollection, readLocal, readMethod, readPosted,
-  type Method, type Option, type Refusal,
+  biggestParcel, live, methods, optionFor, packed, postedOption, publicSummary, readCollection, readCourier,
+  readLocal, readMethod, type Method, type Option, type Order, type Packed, type Refusal,
 } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import { buyerFee, currentFees } from './fees.js';
 import { InputError, id } from './input.js';
 import type { Listing } from './listing.js';
+import { pickupOf, type Pickup } from './pickup.js';
 import { findPostcode, type Place } from './postcodes.js';
+import { livePrice, shippingKey, type Area, type LiveMethod } from './shipping.js';
 
 const mostItems = 30;
 
@@ -22,6 +24,9 @@ async function mayDeliver(uid: string) {
   if (projectID.value() !== 'marznet-live') return true;
   return (await getFirestore().doc(`users/${uid}/private/seller`).get()).data()?.ownDelivery === true;
 }
+
+const isLive = (method: Method): method is LiveMethod => (live as readonly string[]).includes(method);
+const carrier = { royal_mail: 'Royal Mail', evri: 'Evri' };
 
 /** Turns one way of delivering on, changes it, or turns it off. */
 export const saveDeliveryMethod = endpoint(async (uid, input) => {
@@ -39,11 +44,13 @@ export const saveDeliveryMethod = endpoint(async (uid, input) => {
   if (method === 'local' && !(await mayDeliver(uid))) {
     throw new HttpsError('failed-precondition', 'MarzNet checks sellers before they deliver themselves. This is not open to you yet.');
   }
-  const saved = (posted as readonly string[]).includes(method)
-    ? readPosted(method as (typeof posted)[number], input)
-    : method === 'local'
-      ? readLocal(input, await findPostcode(input.postcode))
-      : readCollection(input, await findPostcode(input.postcode));
+  if (isLive(method) && !(await pickupOf(uid).get()).exists) {
+    throw new HttpsError('failed-precondition', 'Add your pickup address first.');
+  }
+  const saved = isLive(method) ? {}
+    : method === 'courier' ? readCourier(input)
+      : method === 'local' ? readLocal(input, await findPostcode(input.postcode))
+        : readCollection(input, await findPostcode(input.postcode));
   const batch = db.batch();
   batch.set(ref, { ...saved, updatedAt: FieldValue.serverTimestamp() });
   // Merging field by field would leave old parcel prices behind.
@@ -61,6 +68,24 @@ interface SellerPart {
   feePence: number;
   options: Option[];
   refusals: Refusal[];
+}
+
+/** Asks a carrier what one seller's part of an order costs to send. */
+async function liveOption(
+  method: LiveMethod, from: Pickup | undefined, to: Area | null, parcel: Packed | null, order: Order,
+): Promise<Option | Refusal> {
+  const name = carrier[method];
+  if (!to) return { method, reason: `Add an address to see what ${name} costs.` };
+  if (!from) return { method, reason: `The seller has not finished setting up ${name}.` };
+  if (!parcel) return { method, reason: `The seller has to say what this weighs before ${name} can take it.` };
+  try {
+    const price = await livePrice(method, from, to, parcel, order.itemsPence);
+    return price ? postedOption(method, price, order.now)
+      : { method, reason: `${name} does not take a parcel this size to that address.` };
+  } catch (error) {
+    console.error(`No ${name} price:`, error instanceof Error ? error.message : 'unknown');
+    return { method, reason: `${name} prices are not available right now. Please try again soon.` };
+  }
 }
 
 /** Why an item cannot be bought right now, or null if it can. */
@@ -87,10 +112,12 @@ export const getDeliveryOptions = endpoint(async (uid, input) => {
   const db = getFirestore();
 
   let to: Place | null = null;
+  let area: Area | null = null;
   if (input.addressId !== undefined && input.addressId !== null) {
     const address = (await db.doc(`users/${uid}/addresses/${id(input.addressId)}`).get()).data();
     if (!address) throw new HttpsError('not-found', 'That address could not be found.');
     to = await findPostcode(address.postcode);
+    area = { town: String(address.town), postcode: to.postcode };
   }
 
   const posts = await db.getAll(...ids.map((one) => db.doc(`posts/${one}`)));
@@ -115,16 +142,22 @@ export const getDeliveryOptions = endpoint(async (uid, input) => {
   const now = new Date();
   const sellers = await Promise.all([...bySeller].map(async ([sellerId, items]): Promise<SellerPart> => {
     const itemsPence = items.reduce((sum, item) => sum + item.pricePence, 0);
-    const order = { itemsPence, parcel: biggestParcel(items.map((item) => item.parcel)), to, now };
+    const order: Order = { itemsPence, parcel: biggestParcel(items.map((item) => item.parcel)), to, now };
     const [saved, delivers] = await Promise.all([
       db.collection(`sellers/${sellerId}/deliveryMethods`).get(), mayDeliver(sellerId),
     ]);
     const options: Option[] = [];
     const refusals: Refusal[] = [];
-    for (const one of saved.docs) {
+    const on = saved.docs.filter(({ id: method }) =>
+      methods.includes(method as Method) && (method !== 'local' || delivers));
+    const parcel = packed(items);
+    const pickup = on.some((one) => isLive(one.id as Method))
+      ? (await pickupOf(sellerId).get()).data() as Pickup | undefined : undefined;
+    const answers = await Promise.all(on.map((one) => {
       const method = one.id as Method;
-      if (!methods.includes(method) || (method === 'local' && !delivers)) continue;
-      const answer = optionFor(method, one.data(), order);
+      return isLive(method) ? liveOption(method, pickup, area, parcel, order) : optionFor(method, one.data(), order);
+    }));
+    for (const answer of answers) {
       if ('reason' in answer) refusals.push(answer);
       else options.push(answer);
     }
@@ -140,4 +173,4 @@ export const getDeliveryOptions = endpoint(async (uid, input) => {
     };
   }));
   return { sellers, unavailable };
-});
+}, { secrets: [shippingKey], timeoutSeconds: 60 });

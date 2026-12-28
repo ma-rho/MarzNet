@@ -86,50 +86,30 @@ class AddressForm extends StatefulWidget {
 }
 
 class _AddressFormState extends State<AddressForm> {
-  late final Address? _old = widget.saved?.address;
-  late final _name = TextEditingController(text: _old?.name);
-  late final _line1 = TextEditingController(text: _old?.line1);
-  late final _line2 = TextEditingController(text: _old?.line2);
-  late final _town = TextEditingController(text: _old?.town);
-  late final _postcode = TextEditingController(text: _old?.postcode);
-  late final _note = TextEditingController(text: _old?.note);
+  late final _draft = AddressDraft(widget.saved?.address);
+  late final _note = TextEditingController(text: widget.saved?.address.note);
 
-  bool _tried = false;
   bool _saving = false;
   String? _error;
 
   @override
   void dispose() {
-    for (final field in [_name, _line1, _line2, _town, _postcode, _note]) {
-      field.dispose();
-    }
+    _draft.dispose();
+    _note.dispose();
     super.dispose();
   }
 
-  String? _missing(TextEditingController field, String problem) =>
-      _tried && field.text.trim().isEmpty ? problem : null;
-
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
-    final postcode = tidyPostcode(_postcode.text);
     setState(() {
-      _tried = true;
+      _draft.tried = true;
       _error = null;
     });
-    if (postcode == null || [_name, _line1, _town].any((field) => field.text.trim().isEmpty)) return;
+    final address = _draft.read(note: _note.text.trim());
+    if (address == null) return;
     setState(() => _saving = true);
     try {
-      final id = await widget.book.save(
-        Address(
-          name: _name.text.trim(),
-          line1: _line1.text.trim(),
-          line2: _line2.text.trim(),
-          town: _town.text.trim(),
-          postcode: postcode,
-          note: _note.text.trim(),
-        ),
-        id: widget.saved?.id,
-      );
+      final id = await widget.book.save(address, id: widget.saved?.id);
       if (mounted) Navigator.pop(context, id);
     } catch (e) {
       debugPrint('Could not save an address: $e');
@@ -173,33 +153,7 @@ class _AddressFormState extends State<AddressForm> {
             button: 'Save address',
             onDone: _save,
             children: [
-              WordsField(
-                label: 'Full name',
-                controller: _name,
-                limit: 80,
-                error: _missing(_name, 'Say who it is for.'),
-              ),
-              WordsField(
-                label: 'House number and street',
-                controller: _line1,
-                limit: 100,
-                error: _missing(_line1, 'Add the house number and street.'),
-              ),
-              WordsField(label: 'Flat or building, if any', controller: _line2, limit: 100),
-              WordsField(
-                label: 'Town or city',
-                controller: _town,
-                limit: 60,
-                error: _missing(_town, 'Add the town or city.'),
-              ),
-              WordsField(
-                label: 'Postcode',
-                controller: _postcode,
-                limit: 10,
-                error: _tried && tidyPostcode(_postcode.text) == null
-                    ? 'Enter a full UK postcode, like SE15 4QN.'
-                    : null,
-              ),
+              ..._draft.fields(),
               WordsField(
                 label: 'Help finding it, if needed',
                 controller: _note,
@@ -210,4 +164,78 @@ class _AddressFormState extends State<AddressForm> {
           ),
         ),
       );
+}
+
+/// An address being typed.
+class AddressDraft {
+  AddressDraft([Address? old])
+      : _name = TextEditingController(text: old?.name),
+        _line1 = TextEditingController(text: old?.line1),
+        _line2 = TextEditingController(text: old?.line2),
+        _town = TextEditingController(text: old?.town),
+        _postcode = TextEditingController(text: old?.postcode);
+
+  final TextEditingController _name;
+  final TextEditingController _line1;
+  final TextEditingController _line2;
+  final TextEditingController _town;
+  final TextEditingController _postcode;
+
+  /// Whether to point out what is missing.
+  bool tried = false;
+
+  void dispose() {
+    for (final field in [_name, _line1, _line2, _town, _postcode]) {
+      field.dispose();
+    }
+  }
+
+  /// The address, or null while something is missing.
+  Address? read({String note = ''}) {
+    final postcode = tidyPostcode(_postcode.text);
+    if (postcode == null || [_name, _line1, _town].any((field) => field.text.trim().isEmpty)) {
+      return null;
+    }
+    return Address(
+      name: _name.text.trim(),
+      line1: _line1.text.trim(),
+      line2: _line2.text.trim(),
+      town: _town.text.trim(),
+      postcode: postcode,
+      note: note,
+    );
+  }
+
+  String? _missing(TextEditingController field, String problem) =>
+      tried && field.text.trim().isEmpty ? problem : null;
+
+  List<Widget> fields({String nameLabel = 'Full name'}) => [
+        WordsField(
+          label: nameLabel,
+          controller: _name,
+          limit: 80,
+          error: _missing(_name, 'Say who it is for.'),
+        ),
+        WordsField(
+          label: 'House number and street',
+          controller: _line1,
+          limit: 100,
+          error: _missing(_line1, 'Add the house number and street.'),
+        ),
+        WordsField(label: 'Flat or building, if any', controller: _line2, limit: 100),
+        WordsField(
+          label: 'Town or city',
+          controller: _town,
+          limit: 60,
+          error: _missing(_town, 'Add the town or city.'),
+        ),
+        WordsField(
+          label: 'Postcode',
+          controller: _postcode,
+          limit: 10,
+          error: tried && tidyPostcode(_postcode.text) == null
+              ? 'Enter a full UK postcode, like SE15 4QN.'
+              : null,
+        ),
+      ];
 }

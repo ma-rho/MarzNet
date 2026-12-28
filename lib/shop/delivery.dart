@@ -21,8 +21,8 @@ enum DeliveryMethod {
   final String label;
   final IconData icon;
 
-  /// Sent through a carrier, priced by parcel size.
-  bool get isPosted => this == royalMail || this == evri || this == courier;
+  /// Collected from the seller's pickup address, at the carrier's own price.
+  bool get isLive => this == royalMail || this == evri;
 
   static DeliveryMethod? of(Object? id) => values.where((method) => method.id == id).firstOrNull;
 }
@@ -175,7 +175,17 @@ class DeliverySummary {
     for (final MapEntry(:key, :value) in _said.entries) {
       final method = DeliveryMethod.of(key);
       if (method == null || value is! Map) continue;
-      if (method == DeliveryMethod.collection) {
+      if (method.isLive) {
+        // Too big for either. The server has the same limits.
+        if (parcel == null || parcel == ParcelSize.large) continue;
+        // After those with a price, as it depends on where the buyer is.
+        found.add((
+          method: method,
+          label: method.label,
+          price: 'Priced at checkout',
+          pence: 1 << 30,
+        ));
+      } else if (method == DeliveryMethod.collection) {
         found.add((
           method: method,
           label: 'Collect from ${value['district']}',

@@ -6,6 +6,7 @@ import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/listing.dart';
+import 'package:myapp/shop/pickup.dart';
 import 'package:myapp/shop/shop_filters.dart' show ChoiceChips;
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -14,9 +15,10 @@ typedef SavedMethods = Map<DeliveryMethod, Map<String, dynamic>>;
 
 /// How the signed-in person delivers what they sell.
 class DeliverySettingsPage extends StatefulWidget {
-  const DeliverySettingsPage({super.key, this.watch = _mine});
+  const DeliverySettingsPage({super.key, this.watch = _mine, this.pickup = watchPickup});
 
   final Stream<SavedMethods> Function() watch;
+  final Stream<Pickup?> Function() pickup;
 
   static Stream<SavedMethods> _mine() => FirebaseFirestore.instance
       .collection('sellers')
@@ -34,10 +36,12 @@ class DeliverySettingsPage extends StatefulWidget {
 
 class _DeliverySettingsPageState extends State<DeliverySettingsPage> {
   late final _saved = widget.watch();
+  late final _pickup = widget.pickup().asBroadcastStream();
 
   static String _summary(DeliveryMethod method, Map<String, dynamic>? saved) {
     if (saved == null) return 'Off';
     if (method == DeliveryMethod.collection) return 'On';
+    if (method.isLive) return 'On, priced at checkout';
     if (method == DeliveryMethod.local) {
       final fee = saved['feePence'];
       return fee == 0 ? 'On, free' : 'On, ${fee is int ? pounds(fee) : ''}';
@@ -75,6 +79,14 @@ class _DeliverySettingsPageState extends State<DeliverySettingsPage> {
                     ),
                   ),
                 ),
+                StreamBuilder(
+                  stream: _pickup,
+                  builder: (context, pickup) => PickupTile(
+                    pickup: pickup.data,
+                    onTap: () => PickupPage.open(context, pickup.data),
+                  ),
+                ),
+                const Divider(),
                 for (final method in DeliveryMethod.values)
                   ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -84,7 +96,11 @@ class _DeliverySettingsPageState extends State<DeliverySettingsPage> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => DeliveryMethodPage(method: method, saved: saved[method]),
+                        builder: (_) => DeliveryMethodPage(
+                          method: method,
+                          saved: saved[method],
+                          pickup: widget.pickup,
+                        ),
                       ),
                     ),
                   ),
@@ -102,6 +118,7 @@ class DeliveryMethodPage extends StatefulWidget {
     required this.method,
     this.saved,
     this.save = Server.saveDeliveryMethod,
+    this.pickup = watchPickup,
   });
 
   final DeliveryMethod method;
@@ -109,6 +126,7 @@ class DeliveryMethodPage extends StatefulWidget {
   /// What is stored now. Null while the method is off.
   final Map<String, dynamic>? saved;
   final Future<void> Function(Map<String, dynamic> change) save;
+  final Stream<Pickup?> Function() pickup;
 
   @override
   State<DeliveryMethodPage> createState() => _DeliveryMethodPageState();
@@ -117,6 +135,7 @@ class DeliveryMethodPage extends StatefulWidget {
 class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
   static const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+  late final _pickup = widget.method.isLive ? widget.pickup().asBroadcastStream() : null;
   late final Map<String, dynamic> _old = widget.saved ?? const {};
 
   TextEditingController _amount(Object? pence) => TextEditingController(
@@ -175,9 +194,10 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
 
   Map<String, dynamic> _read() {
     final method = widget.method;
-    if (method.isPosted) {
+    if (method.isLive) return const {};
+    if (method == DeliveryMethod.courier) {
       return {
-        if (method == DeliveryMethod.courier) 'name': _name.text.trim(),
+        'name': _name.text.trim(),
         'prices': {
           for (final MapEntry(:key, :value) in _prices.entries)
             if (_pence(value, 'the ${key.label.toLowerCase()} price') case final pence?) key.name: pence,
@@ -275,9 +295,41 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
         ],
       );
 
-  List<Widget> get _postedFields => [
-        if (widget.method == DeliveryMethod.courier)
-          WordsField(label: 'Which courier?', controller: _name, limit: 40),
+  /// Turns it on, after asking for a pickup address if there is none.
+  Future<void> _turnOnLive(Pickup? pickup) async {
+    if (pickup == null && !await PickupPage.open(context, null)) return;
+    if (mounted) await _send(_read);
+  }
+
+  Widget _liveBody() => StreamBuilder(
+        stream: _pickup,
+        builder: (context, snapshot) => FormBody(
+          busy: _saving,
+          error: _error,
+          button: widget.saved == null ? 'Turn on' : 'Done',
+          onDone: widget.saved == null
+              ? () => _turnOnLive(snapshot.data)
+              : () => Navigator.pop(context),
+          children: [
+            _note(
+              'Buyers see ${widget.method.label}\u2019s own price for your parcel at checkout, and pay '
+              'it on top. When something sells, you choose to have it collected or to drop it off.',
+            ),
+            PickupTile(
+              inset: 0,
+              pickup: snapshot.data,
+              onTap: () => PickupPage.open(context, snapshot.data),
+            ),
+            _note(
+              'MarzNet gives the buyer\u2019s address to ${widget.method.label} for you. You can see it '
+              'on the order, but it cannot be changed.',
+            ),
+          ],
+        ),
+      );
+
+  List<Widget> get _courierFields => [
+        WordsField(label: 'Which courier?', controller: _name, limit: 40),
         _note(
           'Set what the buyer pays for each parcel size. You buy the postage yourself for now. '
           'Leave a size empty if you do not offer it.',
@@ -350,15 +402,15 @@ class _DeliveryMethodPageState extends State<DeliveryMethodPage> {
                 ),
             ],
           ),
-          body: FormBody(
+          body: widget.method.isLive ? _liveBody() : FormBody(
             busy: _saving,
             error: _error,
             button: widget.saved == null ? 'Turn on' : 'Save changes',
             onDone: () => _send(_read),
             children: [
-              if (widget.method.isPosted) ..._postedFields,
+              if (widget.method == DeliveryMethod.courier) ..._courierFields,
               if (widget.method == DeliveryMethod.local) ..._localFields,
-              if (!widget.method.isPosted) ..._placeFields,
+              if (widget.method != DeliveryMethod.courier) ..._placeFields,
             ],
           ),
         ),

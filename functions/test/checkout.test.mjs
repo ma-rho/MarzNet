@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buyerFee, launchFees, readFees } from '../lib/fees.js';
 import {
-  biggestParcel, optionFor, plusWorkingDays, publicSummary, readCollection, readLocal, readPosted, ukDay,
+  biggestParcel, optionFor, packed, plusWorkingDays, postedOption, publicSummary, readCollection, readCourier, readLocal, ukDay,
 } from '../lib/delivery.js';
+import { readPickup, tidyPhone } from '../lib/pickup.js';
+import { readQuotes } from '../lib/shipping.js';
 import { milesBetween, readDistricts, tidyPostcode } from '../lib/postcodes.js';
 
 const peckham = { postcode: 'SE15 4QN', district: 'SE15', latitude: 51.4699, longitude: -0.0693 };
@@ -38,18 +40,18 @@ test('postcodes and districts are tidied, and nonsense is refused', () => {
   assert.ok(Math.abs(milesBetween(peckham, camden) - 5.9) < 0.2);
 });
 
-test('posted: priced by the biggest parcel, in working days', () => {
-  const mail = readPosted('royal_mail', { prices: { letter: 162, small: 329 }, minDays: 2, maxDays: 3 });
-  assert.deepEqual(optionFor('royal_mail', mail, order()), {
-    method: 'royal_mail', name: '', pence: 329, earliest: '2026-12-28', latest: '2026-12-29', from: null, to: null, district: null,
+test('a courier is priced by the biggest parcel, in working days', () => {
+  const mail = readCourier({ name: 'Speedy', prices: { letter: 162, small: 329 }, minDays: 2, maxDays: 3 });
+  assert.deepEqual(optionFor('courier', mail, order()), {
+    method: 'courier', name: 'Speedy', pence: 329, earliest: '2026-12-28', latest: '2026-12-29', from: null, to: null, district: null,
   });
-  assert.match(optionFor('royal_mail', mail, order({ parcel: 'large' })).reason, /size/);
+  assert.match(optionFor('courier', mail, order({ parcel: 'large' })).reason, /size/);
   assert.equal(biggestParcel(['letter', 'medium', 'small']), 'medium');
   assert.equal(plusWorkingDays(ukDay(now), 1).toISOString().slice(0, 10), '2026-12-25');
-  assert.throws(() => readPosted('evri', { prices: {}, minDays: 1, maxDays: 2 }), /price/);
-  assert.throws(() => readPosted('evri', { prices: { small: -1 }, minDays: 1, maxDays: 2 }), /£/);
-  assert.throws(() => readPosted('evri', { prices: { small: 300 }, minDays: 4, maxDays: 2 }), /shorter/);
-  assert.throws(() => readPosted('courier', { prices: { small: 300 }, minDays: 1, maxDays: 2 }), /courier/);
+  assert.throws(() => readCourier({ name: 'S', prices: {}, minDays: 1, maxDays: 2 }), /price/);
+  assert.throws(() => readCourier({ name: 'S', prices: { small: -1 }, minDays: 1, maxDays: 2 }), /£/);
+  assert.throws(() => readCourier({ name: 'S', prices: { small: 300 }, minDays: 4, maxDays: 2 }), /shorter/);
+  assert.throws(() => readCourier({ prices: { small: 300 }, minDays: 1, maxDays: 2 }), /courier/);
 });
 
 test('local: area, minimum, free amount and the next open day', () => {
@@ -81,4 +83,53 @@ test('nothing public says where a seller is, beyond a district they collect from
   const collection = readCollection({ days: [1], from: '09:00', to: '12:00' }, peckham);
   assert.deepEqual(publicSummary('collection', { ...collection }), { district: 'SE15' });
   assert.equal(optionFor('collection', { ...collection }, order({ to: null })).district, 'SE15');
+});
+
+test('items share one parcel, which goes up a size when they are too heavy', () => {
+  const small = { parcel: 'small' }, letter = { parcel: 'letter' };
+  assert.deepEqual(packed([small]), { size: 'small', grams: 2000 });
+  assert.deepEqual(packed([letter, letter]), { size: 'small', grams: 1500 });
+  assert.deepEqual(packed([small, letter]), { size: 'medium', grams: 2750 });
+  assert.deepEqual(packed([{ parcel: 'medium', weightKg: 5 }, small]), { size: 'medium', grams: 7000 });
+  assert.deepEqual(packed([{ parcel: 'medium', weightKg: 20 }, small]), { size: 'large', grams: 22000 });
+  assert.equal(packed([{ parcel: 'medium' }]), null);
+});
+
+test('a carrier\u2019s price is its cheapest from door to door, in pounds only', () => {
+  const quote = (CourierName, TotalPrice, service, more) => ({
+    Service: { CourierName, CollectionType: 'Door', DeliveryType: 'Door', MaxWeight: 20, ...service },
+    TotalPrice, CurrencyCode: 'GBP', Collection: '2026-12-29T00:00:00', EstimatedDeliveryDate: '2026-12-31T00:00:00', ...more,
+  });
+  const found = [
+    quote('Royal Mail', 2.5, { CollectionType: 'Shop' }), quote('Royal Mail', 4.25), quote('Royal Mail', 3.29),
+    quote('Royal Mail', 1, { DeliveryType: 'Shop' }), quote('Royal Mail', 1, {}, { CurrencyCode: 'EUR' }),
+    quote('Royal Mail', -1), quote('Royal Mail', '1'), quote('Evri', 2.741, { MaxWeight: 15 }), quote('Evri', 6),
+    quote('DPD', 1), {},
+  ];
+  assert.deepEqual(readQuotes('royal_mail', found, 2000), { pence: 329, days: 2 });
+  assert.deepEqual(readQuotes('evri', found, 2000), { pence: 275, days: 2 });
+  assert.equal(readQuotes('evri', found, 20_000).pence, 600);
+  assert.equal(readQuotes('evri', found, 25_000), null);
+  // Over a weekend, and with no dates.
+  const dated = (Collection, EstimatedDeliveryDate) =>
+    readQuotes('evri', [quote('Evri', 3, {}, { Collection, EstimatedDeliveryDate })], 100).days;
+  assert.equal(dated('2027-01-08T00:00:00', '2027-01-11T00:00:00'), 1);
+  assert.equal(dated(undefined, '2027-01-11T00:00:00'), null);
+  assert.equal(dated('2027-01-11T00:00:00', '2027-01-08T00:00:00'), null);
+});
+
+test('posting leaves the seller time to hand it over', () => {
+  const { earliest, latest, pence } = postedOption('evri', { pence: 299, days: 2 }, now);
+  assert.deepEqual([earliest, latest, pence], ['2026-12-29', '2026-12-31', 299]);
+});
+
+test('a pickup address needs what a courier needs', () => {
+  assert.equal(tidyPhone('+44 (0)7700 900123'), '07700900123');
+  assert.equal(tidyPhone('020 7946 0000'), '02079460000');
+  for (const wrong of ['12345', '+1 555 0100', '', null]) assert.equal(tidyPhone(wrong), null);
+  const good = { name: 'Sam Maker', line1: '4 Mill Yard', town: 'London', phone: '07700 900123' };
+  assert.deepEqual(readPickup(good), { ...good, line2: '', phone: '07700900123' });
+  assert.throws(() => readPickup({ ...good, name: 'Sam' }), /last name/);
+  assert.throws(() => readPickup({ ...good, line1: ' ' }), /street/);
+  assert.throws(() => readPickup({ ...good, phone: 'x' }), /phone/);
 });

@@ -27,6 +27,10 @@ test('prices must be whole pence and sensible', () => {
 });
 
 test('everything else is checked too', () => {
+  refuse({ parcel: 'medium' }, /weighs/);
+  refuse({ parcel: 'medium', weightKg: 30 }, /weighs/);
+  assert.equal(readListing({ ...jacket, parcel: 'large', weightKg: 30 }).weightKg, 30);
+  assert.equal(readListing({ ...jacket, weightKg: 30 }).weightKg, null);
   refuse({ name: '  ' }, /Say what/);
   refuse({ name: 'x'.repeat(121) }, /120/);
   refuse({ category: 'weapons' }, /category/);

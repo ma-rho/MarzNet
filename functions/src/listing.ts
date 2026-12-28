@@ -6,6 +6,8 @@ export const categories = [
 ] as const;
 export const conditions = ['new_tags', 'new', 'very_good', 'good', 'worn'] as const;
 export const parcels = ['letter', 'small', 'medium', 'large'] as const;
+/** The most a packed item may weigh. Smaller parcels have a limit of their own. */
+export const weights = { medium: [5, 10, 15, 20], large: [5, 10, 15, 20, 30] } as const;
 export const statuses = ['active', 'paused', 'sold'] as const;
 export const sized: readonly string[] = ['clothing', 'shoes'];
 
@@ -37,6 +39,8 @@ export interface Listing {
   colour: string;
   stock: number;
   parcel: (typeof parcels)[number];
+  /** Only for medium and large parcels, as carriers charge by it. */
+  weightKg: number | null;
 }
 
 /** Checks everything about an item except its photos. */
@@ -53,6 +57,11 @@ export function readListing(input: Input): Listing {
   const category = oneOf(input.category, categories, 'Choose a category.');
   const size = text(input.size, 20, 'size');
   if (sized.includes(category) && size === '') throw new InputError('Choose a size.');
+  const parcel = oneOf(input.parcel, parcels, 'Choose a parcel size.');
+  const heaviest: readonly number[] | null = parcel === 'medium' || parcel === 'large' ? weights[parcel] : null;
+  if (heaviest && !heaviest.includes(input.weightKg as number)) {
+    throw new InputError('Say how much it weighs once it is packed.');
+  }
   return {
     productName,
     description,
@@ -64,7 +73,8 @@ export function readListing(input: Input): Listing {
     brand,
     colour: text(input.colour, 30, 'colour'),
     stock: whole(input.stock, 1, 99, 'Say how many you have, from 1 to 99.'),
-    parcel: oneOf(input.parcel, parcels, 'Choose a parcel size.'),
+    parcel,
+    weightKg: heaviest ? input.weightKg as number : null,
   };
 }
 

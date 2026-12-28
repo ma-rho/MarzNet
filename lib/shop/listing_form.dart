@@ -14,6 +14,7 @@ class ListingForm extends ChangeNotifier {
       : category = post.category,
         condition = post.condition,
         parcel = post.parcel,
+        weightKg = post.weightKg,
         size = post.itemSize,
         stock = post.stock {
     name.text = post.data['productName'] is String ? post.data['productName'] as String : '';
@@ -35,6 +36,7 @@ class ListingForm extends ChangeNotifier {
   ItemCategory? category;
   ItemCondition? condition;
   ParcelSize? parcel;
+  int? weightKg;
   String size = '';
   int stock = 1;
 
@@ -44,6 +46,7 @@ class ListingForm extends ChangeNotifier {
   String? sizeError;
   String? conditionError;
   String? parcelError;
+  String? weightError;
 
   List<TextEditingController> get _fields => [name, price, description, brand, colour];
 
@@ -71,9 +74,14 @@ class ListingForm extends ChangeNotifier {
     sizeError = (category?.sizes.isNotEmpty ?? false) && size.isEmpty ? 'Choose a size.' : null;
     conditionError = condition == null ? 'Say what condition it is in.' : null;
     parcelError = parcel == null ? 'Choose a parcel size.' : null;
+    final weights = parcel?.weights ?? const <int>[];
+    weightError = weights.isNotEmpty && !weights.contains(weightKg)
+        ? 'Say how much it weighs once it is packed.'
+        : null;
     notifyListeners();
-    if ([nameError, priceError, categoryError, sizeError, conditionError, parcelError]
-        .any((error) => error != null)) {
+    if ([
+      nameError, priceError, categoryError, sizeError, conditionError, parcelError, weightError, //
+    ].any((error) => error != null)) {
       return null;
     }
     return ItemDetails(
@@ -83,6 +91,7 @@ class ListingForm extends ChangeNotifier {
       category: category!,
       condition: condition!,
       parcel: parcel!,
+      weightKg: weights.isEmpty ? null : weightKg,
       size: size,
       brand: brand.text.trim(),
       colour: colour.text.trim(),
@@ -97,9 +106,11 @@ class ListingForm extends ChangeNotifier {
     category = null;
     condition = null;
     parcel = null;
+    weightKg = null;
     size = '';
     stock = 1;
-    nameError = priceError = categoryError = sizeError = conditionError = parcelError = null;
+    nameError = priceError = categoryError = sizeError = conditionError = null;
+    parcelError = weightError = null;
     notifyListeners();
   }
 
@@ -243,7 +254,8 @@ class ListingFields extends StatelessWidget {
                   onTap: (parcel) => form.choose(() {
                     form
                       ..parcel = parcel
-                      ..parcelError = null;
+                      ..parcelError = null
+                      ..weightError = null;
                   }),
                 ),
               ),
@@ -255,6 +267,23 @@ class ListingFields extends StatelessWidget {
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
+              if (form.parcel case ParcelSize(:final weights) when weights.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _Picker(
+                  'Weight, once it is packed',
+                  error: form.weightError,
+                  child: ChoiceChips<int>(
+                    options: weights,
+                    label: (kg) => 'Up to $kg kg',
+                    selected: {if (form.weightKg case final kg?) kg},
+                    onTap: (kg) => form.choose(() {
+                      form
+                        ..weightKg = kg
+                        ..weightError = null;
+                    }),
+                  ),
+                ),
+              ],
             ],
           );
         },
