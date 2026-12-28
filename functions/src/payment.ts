@@ -212,12 +212,12 @@ export const startCheckout = endpoint(async (uid, input) => {
     const posts = await transaction.getAll(...itemIds.map((one) => db.doc(`posts/${one}`)));
     for (const post of posts) {
       const now = post.data();
-      // Items from before quantities were added are one of a kind.
+      // Items from before statuses and quantities were added are for sale, and one of a kind.
       const stock = now?.stock ?? 1;
-      if (now?.status !== 'active' || stock < 1 || now.pricePence !== items.get(post.id)?.pricePence) {
+      if (!now || (now.status ?? 'active') !== 'active' || stock < 1 || now.pricePence !== items.get(post.id)?.pricePence) {
         throw new HttpsError('failed-precondition', `\u201c${items.get(post.id)?.productName}\u201d has just gone or changed. Please check your order.`);
       }
-      transaction.update(post.ref, { stock: stock - 1 });
+      transaction.update(post.ref, { status: 'active', stock: stock - 1 });
     }
     transaction.create(checkout, {
       buyerId: uid, status: 'paying' satisfies Status, itemIds, parts, totalPence, address, paymentId: null,

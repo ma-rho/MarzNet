@@ -133,8 +133,8 @@ class _SendParcelState extends State<SendParcel> {
           )
         else
           Text(
-            'Drop it at any InPost locker near you. InPost takes it to the buyer\u2019s locker. It '
-            'does not collect single parcels.',
+            'Drop it at any InPost locker near you. InPost takes it to the buyer\u2019s '
+            'locker. InPost does not pick up from your home.',
             style: quiet,
           ),
         const SizedBox(height: 12),

@@ -67,7 +67,7 @@ export const makeLabel = endpoint(async (uid, input) => {
   if (!(live as readonly string[]).includes(method)) throw new HttpsError('failed-precondition', 'You arrange the delivery of this one yourself.');
   if (order.status !== 'paid') throw new HttpsError('failed-precondition', 'This order cannot be sent now.');
   if (handover === 'pickup' && method !== 'royal_mail') {
-    throw new HttpsError('failed-precondition', 'InPost does not collect single parcels. Drop it at any InPost locker.');
+    throw new HttpsError('failed-precondition', 'InPost does not pick up from your home. Drop it at any InPost locker.');
   }
   const test = projectID.value() !== 'marznet-live';
   try {

@@ -196,6 +196,17 @@ test('giving up puts things back, and nothing is held twice', async () => {
   assert.equal((await post('mug')).stock, 3);
 });
 
+test('an item from before statuses and quantities can be bought once', async () => {
+  await db.doc('posts/heirloom').set({
+    type: 'product', authorId: sue.uid, productName: 'heirloom', pricePence: 2000, currency: 'GBP', parcel: 'small',
+  });
+  const { checkoutId } = await bob.call('startCheckout', order('heirloom'));
+  await fails(cat.call('startCheckout', order('heirloom')), 'failed-precondition', /Someone is buying/);
+  pay(paymentOf(checkoutId));
+  assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paid' });
+  assert.equal((await post('heirloom')).status, 'sold');
+});
+
 test('two people cannot buy the last one', async () => {
   await item('rug');
   const tries = await Promise.allSettled([bob, cat].map((one) => one.call('startCheckout', order('rug'))));
