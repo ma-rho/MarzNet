@@ -4,6 +4,7 @@ import { HttpsError } from 'firebase-functions/https';
 import { ukDay } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import { InputError, oneOf, text, type Input } from './input.js';
+import { hide, newTrip, routesKey, share, stopSharing } from './live.js';
 import { tell } from './notifications.js';
 import { note, theirs, whatOf } from './orders.js';
 
@@ -62,6 +63,7 @@ function newSecret(transaction: Transaction, order: DocumentReference, made: num
 
 /** Nothing opens this order any more. */
 export function forget(transaction: Transaction, order: DocumentReference) {
+  stopSharing(transaction, order);
   transaction.delete(secretOf(order));
 }
 
@@ -108,6 +110,7 @@ export async function setOff(ref: DocumentReference, by: Courier) {
   await change(ref, ['paid', 'ready', 'attempted'], async (transaction, order) => {
     const made = (await transaction.get(checksOf(ref))).data()?.made ?? 0;
     newSecret(transaction, ref, made + 1);
+    newTrip(transaction, ref);
     transaction.update(ref, { status: 'on_the_way', sentAt: FieldValue.serverTimestamp(), nextTry: FieldValue.delete() });
     note(transaction, ref, 'on_the_way', by);
     tell(transaction, {
@@ -122,6 +125,7 @@ export async function arrive(ref: DocumentReference, by: Courier) {
   await change(ref, ['on_the_way'], async (transaction, order) => {
     const made = (await transaction.get(checksOf(ref))).data()?.made ?? 0;
     transaction.update(ref, { status: 'arrived' });
+    stopSharing(transaction, ref);
     note(transaction, ref, 'arrived', by);
     tell(transaction, {
       uid: order.buyerId, event: `${ref.id}-arrived-${made}`, kind: 'order',
@@ -241,6 +245,9 @@ export async function attempt(ref: DocumentReference, input: Input, by: Courier)
 
 // The same steps, taken by the seller in the app. Drivers use their link.
 export const startDelivery = endpoint(async (uid, input) => (await setOff(await mine(uid, input), 'seller'), {}));
+/** The seller's own phone, once they choose to share where it is. */
+export const shareLocation = endpoint(async (uid, input) => share(await mine(uid, input), input, 'seller'), { secrets: [routesKey] });
+export const stopLocation = endpoint(async (uid, input) => hide(await mine(uid, input)));
 export const markArrived = endpoint(async (uid, input) => (await arrive(await mine(uid, input), 'seller'), {}));
 export const confirmDelivery = endpoint(async (uid, input) => {
   const said = readProof(input);

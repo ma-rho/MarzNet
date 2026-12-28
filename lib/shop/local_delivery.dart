@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/server.dart';
+import 'package:myapp/shop/live_delivery.dart';
 import 'package:myapp/shop/orders_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -383,6 +384,7 @@ class _DeliverOrderState extends State<DeliverOrder> {
             'their QR code.',
             style: quiet,
           ),
+          if (order.step == OrderStep.onTheWay) ShareMyLocation(orderId: order.id),
           const SizedBox(height: 12),
           LabelledField(
             label: 'The buyer\u2019s PIN',

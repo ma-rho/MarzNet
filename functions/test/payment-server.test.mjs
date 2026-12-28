@@ -90,6 +90,15 @@ const parcels = createServer(async (request, response) => {
   if (path.endsWith('/documents/label')) return response.writeHead(200, { 'content-type': 'application/pdf' }).end('%PDF label');
   return answer({}, 404);
 });
+// Google's arrival times.
+const routes = [];
+let noRoutes = false;
+const roads = createServer(async (request, response) => {
+  let body = '';
+  for await (const part of request) body += part;
+  routes.push({ said: JSON.parse(body), key: request.headers['x-goog-api-key'] });
+  response.writeHead(noRoutes ? 429 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(noRoutes ? {} : { routes: [{ duration: '600s', distanceMeters: 4000 }] }));
+});
 const pay = (payment) => Object.assign(payment, { status: 'succeeded', amount_received: payment.amount });
 const paymentOf = (checkoutId) => [...payments.values()].find((one) => one.metadata.checkoutId === checkoutId);
 const webhook = (event, name = 'stripeWebhook') => fetch(`http://127.0.0.1:5001/demo-marznet/europe-west2/${name}`, {
@@ -120,6 +129,7 @@ const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: 
 
 before(async () => {
   await new Promise((resolve) => stand.listen(5058, '127.0.0.1', resolve));
+  await new Promise((resolve) => roads.listen(5059, '127.0.0.1', resolve));
   await new Promise((resolve) => parcels.listen(5057, '127.0.0.1', resolve));
   await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
   [sue, bob, cat] = await Promise.all(['sue', 'bob', 'kit'].map(person));
@@ -131,7 +141,7 @@ before(async () => {
   await sue.call('saveDeliveryMethod', { method: 'courier', name: 'Speedy', prices: { small: 300 }, minDays: 2, maxDays: 4 });
 });
 after(async () => {
-  for (const server of [stand, postcodes, parcels]) {
+  for (const server of [stand, postcodes, parcels, roads]) {
     server.closeAllConnections();
     server.close();
   }
@@ -511,4 +521,93 @@ test('a driver delivers with a private link, and sees no more than they need', a
   await ref.update({ 'problem.open': false });
   await clearOldPhotos(later);
   await fails(open(), 'not-found');
+});
+
+test('live location is shared by choice, only on the way, and forgotten at the end', async () => {
+  await item('lamp');
+  const { checkoutId } = await bob.call('startCheckout', order('lamp', { delivery: { [sue.uid]: 'local' } }));
+  pay(paymentOf(checkoutId));
+  await bob.call('checkPayment', { checkoutId });
+  const it = { orderId: `${checkoutId}-1` };
+  const ref = db.doc(`orders/${it.orderId}`);
+  const live = db.doc(`liveLocations/${it.orderId}`);
+  const where = async () => (await live.get()).data();
+  const waited = () => live.update({ at: new Date(Date.now() - 20_000) });
+  const far = { latitude: 51.55, longitude: -0.09, accuracy: 10 };
+  const tell = (more = far, who = sue) => who.call('shareLocation', { ...it, ...more });
+
+  assert.deepEqual(await tell(), { on: false }, 'not before it sets off');
+  assert.equal(await where(), undefined);
+  await sue.call('startDelivery', it);
+  assert.equal(await where(), undefined, 'setting off shares nothing by itself');
+  await fails(tell(far, bob), 'not-found');
+  await fails(tell(far, cat), 'not-found');
+  await fails(tell({ latitude: 0, longitude: 0 }), 'invalid-argument');
+
+  const before = routes.length;
+  assert.deepEqual(await tell(), { on: true });
+  const first = await where();
+  assert.deepEqual([first.latitude, first.metres, routes.length - before, routes.at(-1).key], [51.55, 4000, 1, 'not-a-real-routes-key']);
+  assert.ok(Math.abs(first.arrivesAt.toMillis() - Date.now() - 600_000) < 15_000);
+  assert.ok(!/Elsewhere|Bob|8AB/.test(JSON.stringify(first)), 'no name or address with it');
+
+  // Too soon, then again later, without asking Google again.
+  await tell({ ...far, latitude: 51.54 });
+  assert.equal((await where()).latitude, 51.55);
+  await waited();
+  await tell({ ...far, latitude: 51.54 });
+  assert.equal((await where()).latitude, 51.54);
+  assert.equal(routes.length - before, 1);
+  // Google can fail, and the delivery goes on.
+  noRoutes = true;
+  await ref.collection('private').doc('trip').update({ askedAt: new Date(0) });
+  await waited();
+  assert.deepEqual(await tell(), { on: true });
+  noRoutes = false;
+  assert.equal(routes.length - before, 2);
+
+  // Close by: the buyer hears once, and nothing is marked as delivered.
+  const door = (await where()).to;
+  for (let i = 0; i < 2; i++) {
+    await waited();
+    await tell({ ...door, accuracy: 5 });
+  }
+  const told = (await db.collection(`users/${bob.uid}/notifications`).get()).docs.filter((one) => one.id.startsWith(`${it.orderId}-near`));
+  assert.equal(told.length, 1);
+  assert.equal((await ref.get()).data().status, 'on_the_way');
+
+  await sue.call('stopLocation', it);
+  assert.equal(await where(), undefined);
+
+  // A driver's page can share instead, and then the seller's app cannot.
+  const { url } = await sue.call('makeDriverLink', it);
+  const token = url.split('#')[1];
+  const ask = (what, more = {}) => fetch('http://127.0.0.1:5001/demo-marznet/europe-west2/driver', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, ask: what, ...more }),
+  }).then((answer) => answer.json());
+  assert.ok((await ask('here', far)).problem, 'not before accepting');
+  const { phone } = await ask('accept', { name: 'Dan' });
+  assert.deepEqual(await ask('here', { phone, ...far }), { on: true });
+  assert.deepEqual(await tell(), { on: false });
+  assert.deepEqual(await ask('hide', { phone }), { on: false });
+  assert.equal(await where(), undefined);
+  await ask('here', { phone, ...far });
+  // Taking the link back takes the position with it.
+  await sue.call('revokeDriverLink', it);
+  assert.equal(await where(), undefined);
+  assert.ok((await ask('here', { phone, ...far })).problem);
+
+  await tell();
+  await sue.call('markArrived', it);
+  assert.equal(await where(), undefined, 'it stops on arrival');
+  assert.deepEqual(await tell(), { on: false });
+  assert.equal(await where(), undefined);
+
+  // A position left behind goes too.
+  const { clearOldPositions } = await import('../lib/live.js');
+  await live.set({ at: new Date() });
+  await clearOldPositions();
+  assert.ok(await where());
+  await clearOldPositions(Date.now() + 3 * 60 * 60_000);
+  assert.equal(await where(), undefined);
 });

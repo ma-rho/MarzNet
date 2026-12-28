@@ -146,6 +146,7 @@ Widget _order(
       send: (id, {trackingUrl}) async => said?.add('send $id $trackingUrl'),
       cancel: (id, reason) async => said?.add('cancel $id $reason'),
       track: (id) async => said?.add('track $id'),
+      watchLive: (_) => const Stream.empty(),
     );
 
 Order _sold(String method, {String status = 'paid', Map<String, dynamic> more = const {}}) =>
@@ -486,6 +487,7 @@ void main() {
           watch: (_) => const Stream.empty(),
           track: (_) async {},
           step: (endpoint, id, [more = const {}]) async => said.add('$endpoint $id'),
+          watchLive: (_) => const Stream.empty(),
           watchSecret: (_) => Stream.value(
             DeliverySecret(
               pin: '004217',

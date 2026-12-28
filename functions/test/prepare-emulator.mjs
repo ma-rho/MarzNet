@@ -8,8 +8,9 @@ writeFileSync(here('.env.demo-marznet'), [
   'BREVO_URL=http://127.0.0.1:5055',
   'POSTCODES_URL=http://127.0.0.1:5056',
   'SENDCLOUD_URL=http://127.0.0.1:5057',
+  'ROUTES_URL=http://127.0.0.1:5059',
   'STRIPE_URL=http://127.0.0.1:5058',
   'STRIPE_PUBLISHABLE_KEY=pk_test_marznet',
   '',
 ].join('\n'));
-writeFileSync(here('.secret.local'), 'BREVO_API_KEY=not-a-real-key\nSENDCLOUD_KEY=marznet not-a-real-secret\nSTRIPE_SECRET_KEY=sk_test_marznet\n');
+writeFileSync(here('.secret.local'), 'BREVO_API_KEY=not-a-real-key\nSENDCLOUD_KEY=marznet not-a-real-secret\nSTRIPE_SECRET_KEY=sk_test_marznet\nGOOGLE_ROUTES_KEY=not-a-real-routes-key\n');

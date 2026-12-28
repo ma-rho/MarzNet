@@ -49,6 +49,7 @@ const view = document.getElementById('view');
 const problem = document.getElementById('problem');
 const store = 'delivery-' + token.slice(0, 12);
 let phone = null, job = null, camera = null, busy = false;
+let watch = null, beat = 0, lock = null, spot = null, sent = null, sending = false;
 try { phone = localStorage.getItem(store); } catch { /* Private browsing. It works until the page closes. */ }
 
 function say(words, good) {
@@ -111,6 +112,7 @@ async function go(what, more) {
 
 function over(title, text) {
   stopCamera();
+  stopSharing();
   say('');
   view.replaceChildren(card(make('h1', {}, title), words(text)));
 }
@@ -120,6 +122,8 @@ function show(offered) {
   if (job.step === 'delivered') return over('Delivered. Thank you', 'The seller and buyer have been told. You can close this page.');
   if (job.step === 'attempted') return over('Saved', 'The buyer and seller have been told. Take the order back to the seller. They will send a new link for the next try.');
   if (job.step === 'cancelled') return over('This order was cancelled', 'Do not deliver it. Take it back to the seller.');
+  if (job.step !== 'on_the_way') stopSharing();
+  else if (!watch && remembered()) startSharing();
   if (job.step === 'on_the_way' || job.step === 'arrived') return showOut();
   showReady();
 }
@@ -171,6 +175,7 @@ function showOut() {
     button('I have arrived', () => go('arrive'), 'main')) : null;
   view.replaceChildren(...[
     arrived,
+    arrived && placeCard(),
     address(),
     card(make('h2', {}, 'Hand it over'),
       words('Give ' + job.buyer + ' the order first. Then ask for the PIN on their order page in MarzNet, or scan their QR code.'),
@@ -179,6 +184,100 @@ function showOut() {
       scan, video),
     messageCard(), photoCard(), failedCard(),
   ].filter(Boolean));
+}
+
+/** Live location is always their choice. The delivery works without it. */
+function placeCard() {
+  const on = watch !== null;
+  return make('section', { className: 'card', id: 'place' }, make('h2', {}, on ? 'Sharing your location' : 'Let ' + job.buyer + ' follow you'),
+    ...(on ? [
+      words('Keep this page open and your screen on. If you open a maps app, ' + job.buyer + ' sees your last position until you come back.'),
+      make('p', { className: 'quiet', id: 'sent' }, 'Finding where you are...'),
+      button('Stop sharing', () => { stopSharing(true); redrawPlace(); }),
+    ] : [
+      words(job.buyer + ' and ' + job.seller + ' can see where you are on a map until you arrive. It is up to you, and you can stop at any time.'),
+      button('Share my location', () => { say(''); startSharing(); redrawPlace(); }),
+    ]));
+}
+function redrawPlace() {
+  const old = document.getElementById('place');
+  if (old) old.replaceWith(placeCard());
+}
+
+const remembered = () => { try { return localStorage.getItem(store + '-share') === 'yes'; } catch { return false; } };
+function remember(on) {
+  try { on ? localStorage.setItem(store + '-share', 'yes') : localStorage.removeItem(store + '-share'); } catch { /* As above. */ }
+}
+
+function startSharing() {
+  if (watch !== null) return;
+  if (!navigator.geolocation) { say('This browser cannot share your location. You can deliver without it.'); return; }
+  remember(true);
+  sent = null;
+  watch = navigator.geolocation.watchPosition(seen, unseen, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+  // Someone who is standing still is told of no new position.
+  beat = setInterval(() => {
+    if (spot && Date.now() - spot.timestamp > 45000) navigator.geolocation.getCurrentPosition(seen, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    else sendSpot();
+  }, 10000);
+  stayAwake();
+}
+
+function stopSharing(chosen) {
+  if (watch === null) return;
+  navigator.geolocation.clearWatch(watch);
+  clearInterval(beat);
+  watch = null;
+  spot = null;
+  remember(false);
+  if (lock) { lock.release().catch(() => {}); lock = null; }
+  if (chosen) ask('hide').catch(() => say('That could not be saved. Your position goes from the map within 2 hours.'));
+}
+
+function seen(position) { spot = position; sendSpot(); }
+function unseen(error) {
+  if (error.code !== 1) return tellSent('Looking for a GPS signal...');
+  stopSharing(true);
+  redrawPlace();
+  say('Location is off for this page. Allow it in your browser settings, then try again. You can also deliver without it.');
+}
+function tellSent(text) {
+  const line = document.getElementById('sent');
+  if (line) line.textContent = text;
+}
+
+/** In metres, near enough for small moves. */
+function moved(a, b) {
+  const up = (a.latitude - b.latitude) * 111320;
+  const along = (a.longitude - b.longitude) * 111320 * Math.cos(a.latitude * Math.PI / 180);
+  return Math.hypot(up, along);
+}
+
+/** About every 10 seconds on the move, and once a minute when still. */
+async function sendSpot() {
+  if (!spot || sending || watch === null) return;
+  const now = Date.now();
+  const { latitude, longitude, accuracy } = spot.coords;
+  if (sent && now - sent.at < (moved(sent, { latitude, longitude }) > 15 ? 9000 : 55000)) return;
+  sending = true;
+  try {
+    const answer = await ask('here', { latitude, longitude, accuracy });
+    // Stopped while that was on its way.
+    if (watch === null) return void ask('hide').catch(() => {});
+    sent = { latitude, longitude, at: now };
+    tellSent('Last sent at ' + new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '.');
+    if (answer.on === false || answer.job) { stopSharing(); go('look'); }
+  } catch (error) {
+    if (error.status === 404 || error.status === 403) over('This delivery is not open', error.message);
+    else tellSent(error.status ? error.message : 'No signal. It carries on when you are back online.');
+  } finally { sending = false; }
+}
+
+async function stayAwake() {
+  try { if (watch !== null && !lock && navigator.wakeLock) {
+    lock = await navigator.wakeLock.request('screen');
+    lock.addEventListener('release', () => { lock = null; });
+  } } catch { /* The page already says to keep the screen on. */ }
 }
 
 function messageCard() {
@@ -290,6 +389,7 @@ if (/^[\\w-]{43}$/.test(token)) go('look');
 else over('This link is not complete', 'Open the whole link the seller sent you.');
 // Something may have changed while the page was away.
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') stayAwake();
   const typing = [...view.querySelectorAll('input:not([type=file]), textarea')].some((one) => one.value);
   if (document.visibilityState === 'visible' && job && !camera && !typing && view.querySelector('button')) go('look');
 });

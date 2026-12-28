@@ -45,10 +45,11 @@ fi
 device=$(phones | head -1)
 [ -n "$device" ] || stop "The phone did not connect. Unplug it, plug it in again, then run this again."
 
+. tool/app_settings.sh
 flutter pub get || stop "Could not download the app's packages."
 echo
 echo "Building. The first time takes several minutes."
-if ! flutter run --debug -d "$device"; then
+if ! flutter run --debug -d "$device" ${settings[@]+"${settings[@]}"}; then
   stop "That did not work. Send Claude a picture of this window."
 fi
 read -r -p "Press Return to close."

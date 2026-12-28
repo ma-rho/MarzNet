@@ -473,3 +473,25 @@ test('driver links: nobody can read, find or make one from the app', async () =>
     await assertFails(setDoc(doc(db, 'driverLinks/new'), { orderId: 'o3' }));
   }
 });
+
+test('live location: only the buyer and seller of that order, and nobody writes it', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'orders/live1'), { buyerId: 'ben', sellerId: 'ann', status: 'on_the_way' });
+    await setDoc(doc(db, 'orders/live2'), { buyerId: 'ben', sellerId: 'ann', status: 'on_the_way' });
+    await setDoc(doc(db, 'liveLocations/live1'), { latitude: 51.5, longitude: -0.1 });
+    await setDoc(doc(db, 'orders/live1/private/trip'), { asked: 1 });
+  });
+  for (const db of [ann, ben]) {
+    await assertSucceeds(getDoc(doc(db, 'liveLocations/live1')));
+    // Not shared yet. They can still wait for it.
+    await assertSucceeds(getDoc(doc(db, 'liveLocations/live2')));
+    await assertFails(getDoc(doc(db, 'orders/live1/private/trip')));
+  }
+  for (const db of [eve, guest]) await assertFails(getDoc(doc(db, 'liveLocations/live1')));
+  for (const db of [ann, ben, eve, guest]) {
+    await assertFails(getDocs(collection(db, 'liveLocations')));
+    await assertFails(setDoc(doc(db, 'liveLocations/live1'), { latitude: 51.5, longitude: -0.1 }));
+    await assertFails(deleteDoc(doc(db, 'liveLocations/live1')));
+  }
+});

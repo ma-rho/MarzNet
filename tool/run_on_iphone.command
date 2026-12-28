@@ -127,6 +127,7 @@ fi
 flutter --version || stop "Flutter did not start."
 
 say "3 of 4: Getting the app's packages"
+. "$project/tool/app_settings.sh"
 cd "$project" && flutter pub get || stop "Could not download the app's packages."
 
 say "4 of 4: Choose where to run MarzNet"
@@ -158,11 +159,11 @@ for d in json.loads(text[text.index("["):]):
   allow_signing
   # A build that stopped while signing leaves a half-signed app behind.
   rm -rf "$project/build/ios/Release-iphoneos/Runner.app"
-  if ! flutter build ios --release; then
+  if ! flutter build ios --release ${settings[@]+"${settings[@]}"}; then
     log="$project/../iphone-build-log.txt"
     echo
     echo "That did not work. Building once more to record the exact reason..."
-    flutter build ios --release --verbose >"$log" 2>&1
+    flutter build ios --release ${settings[@]+"${settings[@]}"} --verbose >"$log" 2>&1
     grep -E 'errSec|error:|not allowed|no identity|unable to' "$log" | sort -u | head -15
     stop "The full details are in iphone-build-log.txt in your MarzNet folder. Tell Claude it is there."
   fi
@@ -177,6 +178,6 @@ else
   xcrun simctl boot "$udid" 2>/dev/null
   open -a Simulator
   xcrun simctl bootstatus "$udid" >/dev/null
-  flutter run -d "$udid"
+  flutter run -d "$udid" ${settings[@]+"${settings[@]}"}
 fi
 read -r -p "Press Return to close."

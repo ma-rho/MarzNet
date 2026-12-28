@@ -110,3 +110,29 @@ test('another try is within two weeks', () => {
   assert.deepEqual([at('2026-12-28'), at('2027-01-11'), at(null)], ['2026-12-28', '2027-01-11', null]);
   for (const wrong of ['2026-12-27', '2027-01-12', '28/12/2026', 5]) assert.throws(() => at(wrong), /two weeks/);
 });
+
+const { guess, mostRoutes, readPosition, worthAsking } = await import('../lib/live.js');
+
+test('a position has to be a real one, in or near the United Kingdom', () => {
+  assert.deepEqual(readPosition({ latitude: 51.4733219, longitude: -0.0912345, accuracy: 12.4 }), { latitude: 51.47332, longitude: -0.09123, accuracy: 12 });
+  for (const wrong of [{}, { latitude: '51', longitude: 0 }, { latitude: NaN, longitude: 0 }, { latitude: 40.7, longitude: -74 }, { latitude: 51.5 }]) {
+    assert.throws(() => readPosition(wrong), /not in the United Kingdom/);
+  }
+});
+
+test('the time left comes from the last answer, and from distance without one', () => {
+  assert.deepEqual(guess(1000, { straight: 2000, metres: 3000, seconds: 600 }), { metres: 1500, seconds: 300 });
+  assert.deepEqual(guess(800), { metres: 1080, seconds: 135 });
+  assert.ok(guess(40_000).seconds < 40_000 * 1.35 / 8, 'long drives are faster');
+  assert.equal(guess(0).seconds, 0);
+});
+
+test('Google is asked a few times at most, and less often on a long drive', () => {
+  const minute = 60_000;
+  assert.equal(worthAsking(0, 0, 60, 0), true);
+  assert.equal(worthAsking(1, 0, 60, 3 * minute), false);
+  assert.equal(worthAsking(1, 0, 60, 4 * minute), true);
+  assert.equal(worthAsking(1, 0, 3600, 15 * minute), false);
+  assert.equal(worthAsking(1, 0, 3600, 20 * minute), true);
+  assert.equal(worthAsking(mostRoutes, 0, 60, 900 * minute), false);
+});

@@ -12,6 +12,7 @@ import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/label.dart';
+import 'package:myapp/shop/live_delivery.dart';
 import 'package:myapp/shop/local_delivery.dart';
 import 'package:myapp/shop/locker.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -202,7 +203,12 @@ class Order {
 
 /// What someone bought and sold.
 class OrdersPage extends StatefulWidget {
-  const OrdersPage({super.key, this.watch = _mine});
+  const OrdersPage({super.key, this.watch = _mine}) : onTheWay = false;
+
+  /// Only what is on its way now.
+  const OrdersPage.onTheWay({super.key, this.watch = _mine}) : onTheWay = true;
+
+  final bool onTheWay;
 
   final Stream<List<Order>> Function({required bool selling}) watch;
 
@@ -228,13 +234,18 @@ class _OrdersPageState extends State<OrdersPage> {
         length: 2,
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('Orders'),
-            bottom: const TabBar(tabs: [Tab(text: 'Bought'), Tab(text: 'Sold')]),
+            title: Text(widget.onTheWay ? 'Live tracking' : 'Orders'),
+            bottom: TabBar(
+              tabs: [
+                Tab(text: widget.onTheWay ? 'Coming to you' : 'Bought'),
+                Tab(text: widget.onTheWay ? 'Going out' : 'Sold'),
+              ],
+            ),
           ),
           body: TabBarView(
             children: [
-              _OrderList(watch: widget.watch, selling: false),
-              _OrderList(watch: widget.watch, selling: true),
+              _OrderList(watch: widget.watch, selling: false, onTheWay: widget.onTheWay),
+              _OrderList(watch: widget.watch, selling: true, onTheWay: widget.onTheWay),
             ],
           ),
         ),
@@ -242,10 +253,11 @@ class _OrdersPageState extends State<OrdersPage> {
 }
 
 class _OrderList extends StatefulWidget {
-  const _OrderList({required this.watch, required this.selling});
+  const _OrderList({required this.watch, required this.selling, required this.onTheWay});
 
   final Stream<List<Order>> Function({required bool selling}) watch;
   final bool selling;
+  final bool onTheWay;
 
   @override
   State<_OrderList> createState() => _OrderListState();
@@ -265,14 +277,25 @@ class _OrderListState extends State<_OrderList> {
               message: 'Check your connection, then open this again.',
             );
           }
-          final orders = snapshot.data;
-          if (orders == null) return const Center(child: OrbitLoader(size: 48));
+          final all = snapshot.data;
+          if (all == null) return const Center(child: OrbitLoader(size: 48));
+          final orders = !widget.onTheWay
+              ? all
+              : [
+                  for (final order in all)
+                    if (const {OrderStep.onTheWay, OrderStep.atLocker, OrderStep.arrived}
+                        .contains(order.step))
+                      order,
+                ];
           if (orders.isEmpty) {
             return EmptyState(
               title: 'Nothing here yet',
-              message: widget.selling
-                  ? 'What people buy from you will be here.'
-                  : 'What you buy will be here.',
+              message: switch ((widget.onTheWay, widget.selling)) {
+                (true, true) => 'What you send will be here until it arrives.',
+                (true, false) => 'Deliveries on their way to you will be here.',
+                (false, true) => 'What people buy from you will be here.',
+                (false, false) => 'What you buy will be here.',
+              },
             );
           }
           return ListView.separated(
@@ -338,6 +361,7 @@ class OrderPage extends StatefulWidget {
     this.track = Server.trackOrder,
     this.step = Server.localStep,
     this.watchSecret = DeliverySecret.watch,
+    this.watchLive = LivePosition.watch,
   });
 
   final Order order;
@@ -348,6 +372,7 @@ class OrderPage extends StatefulWidget {
   final Future<void> Function(String id) track;
   final LocalStep step;
   final Stream<DeliverySecret?> Function(String orderId) watchSecret;
+  final Stream<LivePosition?> Function(String orderId) watchLive;
 
   static Stream<Order> _live(String id) => FirebaseFirestore.instance
       .collection('orders')
@@ -527,6 +552,13 @@ class _OrderPageState extends State<OrderPage> {
           ),
           const SizedBox(height: 6),
           Text(_explained, style: quiet),
+          // Sellers follow their driver, and see their own position in the app they drive with.
+          if (order.isLocal && step == OrderStep.onTheWay && (!selling || order.driver != null))
+            LiveDelivery(
+              orderId: order.id,
+              who: order.driver?.name ?? 'The seller',
+              watch: widget.watchLive,
+            ),
           if (order.isLocal && !selling && step.rank >= OrderStep.onTheWay.rank && step != OrderStep.delivered)
             DeliveryProof(orderId: order.id, watch: widget.watchSecret, step: widget.step),
           if (step != OrderStep.cancelled) _Progress(order: order),
