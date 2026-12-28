@@ -205,7 +205,7 @@ export function readNextTry(value: unknown, now: Date): string | null {
   if (value === undefined || value === null) return null;
   const problem = 'Choose a day in the next two weeks.';
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new InputError(problem);
-  const ahead = (Date.parse(`${value}T00:00:00Z`) - ukDay(now).getTime()) / 86_400_000;
+  const ahead = (Date.parse(value) - Date.parse(ukDay(now).toISOString().slice(0, 10))) / 86_400_000;
   if (!(ahead >= 0 && ahead <= 14)) throw new InputError(problem);
   return value;
 }
