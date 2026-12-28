@@ -12,6 +12,7 @@ import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/label.dart';
+import 'package:myapp/shop/local_delivery.dart';
 import 'package:myapp/shop/locker.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -19,15 +20,23 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// How far an order is. The server has the same in functions/src/orders.ts.
 enum OrderStep {
-  paid('paid'),
-  onTheWay('on_the_way'),
-  atLocker('at_locker'),
-  delivered('delivered'),
-  cancelled('cancelled');
+  paid('paid', 0),
+  ready('ready', 1),
 
-  const OrderStep(this.id);
+  /// It could not be handed over, so it is back with the seller.
+  attempted('attempted', 1),
+  onTheWay('on_the_way', 2),
+  atLocker('at_locker', 3),
+  arrived('arrived', 3),
+  delivered('delivered', 4),
+  cancelled('cancelled', -1);
+
+  const OrderStep(this.id, this.rank);
 
   final String id;
+
+  /// How far along it is.
+  final int rank;
 
   static OrderStep of(Object? id) =>
       values.where((step) => step.id == id).firstOrNull ?? OrderStep.paid;
@@ -58,6 +67,8 @@ class Order {
     this.cancelledBySeller = false,
     this.cancelReason = '',
     this.refunded = false,
+    this.nextTry,
+    this.hasProblem = false,
     this.at,
   });
 
@@ -101,6 +112,8 @@ class Order {
       cancelReason: cancelled is Map && cancelled['reason'] is String
           ? cancelled['reason'] as String
           : '',
+      nextTry: DateTime.tryParse('${data['nextTry']}'),
+      hasProblem: data['problem'] is Map && (data['problem'] as Map)['open'] == true,
       refunded: refund is Map && refund['status'] == 'done',
       trackingUrl: link != null && link.isScheme('https') ? link : null,
       at: at is Timestamp ? at.toDate() : null,
@@ -137,6 +150,12 @@ class Order {
 
   /// Whether the money for a cancelled order is on its way back.
   final bool refunded;
+
+  /// When the seller tries again, after an attempt.
+  final DateTime? nextTry;
+
+  /// Whether someone reported a problem that is not settled yet.
+  final bool hasProblem;
   final DateTime? at;
 
   int get totalPence => itemsPence + feePence + deliveryPence;
@@ -149,12 +168,17 @@ class Order {
 
   bool get isCollected => delivery?.method == DeliveryMethod.collection;
 
+  /// Whether the seller brings it.
+  bool get isLocal => delivery?.method == DeliveryMethod.local;
   bool get isToLocker => delivery?.method == DeliveryMethod.inpost;
 
   String status({required bool selling}) => switch (step) {
         OrderStep.paid when isCollected =>
           selling ? 'Agree a time with the buyer' : 'Agree a time with the seller',
         OrderStep.paid => selling ? 'Ready for you to send' : 'Waiting for the seller to send it',
+        OrderStep.ready => selling ? 'Ready for you to deliver' : 'Ready to be delivered',
+        OrderStep.attempted => 'Delivery attempted',
+        OrderStep.arrived => selling ? 'You have arrived' : 'Your delivery is here',
         OrderStep.onTheWay => 'On the way',
         OrderStep.atLocker => selling ? 'In the buyer\u2019s locker' : 'Ready in your locker',
         OrderStep.delivered => isToLocker ? 'Collected' : 'Delivered',
@@ -298,6 +322,8 @@ class OrderPage extends StatefulWidget {
     this.send = Server.markSent,
     this.cancel = Server.cancelOrder,
     this.track = Server.trackOrder,
+    this.step = Server.localStep,
+    this.watchSecret = DeliverySecret.watch,
   });
 
   final Order order;
@@ -306,6 +332,8 @@ class OrderPage extends StatefulWidget {
   final Future<void> Function(String id, {String? trackingUrl}) send;
   final Future<void> Function(String id, String reason) cancel;
   final Future<void> Function(String id) track;
+  final LocalStep step;
+  final Stream<DeliverySecret?> Function(String orderId) watchSecret;
 
   static Stream<Order> _live(String id) => FirebaseFirestore.instance
       .collection('orders')
@@ -330,8 +358,12 @@ class _OrderPageState extends State<OrderPage> {
   bool get selling => widget.selling;
 
   bool get _canCancel => switch (order.step) {
-        OrderStep.paid => true,
-        OrderStep.onTheWay || OrderStep.atLocker => selling,
+        OrderStep.paid || OrderStep.ready => true,
+        OrderStep.onTheWay ||
+        OrderStep.atLocker ||
+        OrderStep.arrived ||
+        OrderStep.attempted =>
+          selling,
         OrderStep.delivered || OrderStep.cancelled => false,
       };
 
@@ -352,6 +384,18 @@ class _OrderPageState extends State<OrderPage> {
               ? '$money has gone back to the way you paid. It can take up to 10 days to show.'
               : '$money is going back to the way you paid.',
       ].join(' ');
+    }
+    if (order.hasProblem) {
+      return 'A problem was reported. The money for this order is on hold until it is settled.';
+    }
+    if (step == OrderStep.attempted) {
+      final again = order.nextTry;
+      final when = again == null ? null : DateFormat('EEEE d MMMM').format(again);
+      return selling
+          ? (when == null ? 'Agree another day with the buyer.' : 'You said you would try on $when.')
+          : (when == null
+              ? 'It could not be handed over. Message the seller to agree another day.'
+              : 'It could not be handed over. The seller will try again on $when.');
     }
     if (!selling && step == OrderStep.atLocker) {
       return 'InPost has sent you the code by text and email. You have 3 days to collect it.';
@@ -420,6 +464,13 @@ class _OrderPageState extends State<OrderPage> {
     if (reason != null && mounted) await _do(() => widget.cancel(order.id, reason));
   }
 
+  Future<void> _report() async {
+    final words = await showDialog<String>(context: context, builder: (_) => const ProblemDialog());
+    if (words != null && mounted) {
+      await _do(() => widget.step('reportProblem', order.id, {'words': words}));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -462,6 +513,8 @@ class _OrderPageState extends State<OrderPage> {
           ),
           const SizedBox(height: 6),
           Text(_explained, style: quiet),
+          if (order.isLocal && !selling && step.rank >= OrderStep.onTheWay.rank && step != OrderStep.delivered)
+            DeliveryProof(orderId: order.id, watch: widget.watchSecret, step: widget.step),
           if (step != OrderStep.cancelled) _Progress(order: order),
           if (order.at case final at?)
             Text('Ordered ${DateFormat('EEEE d MMMM').format(at)}', style: quiet),
@@ -495,7 +548,7 @@ class _OrderPageState extends State<OrderPage> {
             Text(locker.name, style: const TextStyle(fontSize: 16)),
             Text(locker.place, style: const TextStyle(fontSize: 16, height: 1.4)),
           ],
-          if (step != OrderStep.paid && step != OrderStep.cancelled) ...[
+          if (step.rank >= OrderStep.onTheWay.rank) ...[
             if (order.trackingNumber case final number?)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -511,7 +564,13 @@ class _OrderPageState extends State<OrderPage> {
                 ),
               ),
           ],
-          if (selling && step == OrderStep.paid && delivery != null && !order.isCollected) ...[
+          if (order.isLocal && selling && step.rank >= 0 && step != OrderStep.delivered)
+            DeliverOrder(order: order, step: widget.step),
+          if (selling &&
+              step == OrderStep.paid &&
+              delivery != null &&
+              !order.isLocal &&
+              !order.isCollected) ...[
             heading('Send it'),
             if (delivery.method.isLive)
               SendParcel(
@@ -530,9 +589,7 @@ class _OrderPageState extends State<OrderPage> {
             const SizedBox(height: 12),
             if (!delivery.method.isLive || order.handover != null) ...[
               Text(
-                delivery.method == DeliveryMethod.local
-                    ? 'Press this when you set off. The buyer is told straight away.'
-                    : 'Press this once you have handed it over. The buyer is told straight away.',
+                'Press this once you have handed it over. The buyer is told straight away.',
                 style: quiet,
               ),
               const SizedBox(height: 8),
@@ -575,6 +632,11 @@ class _OrderPageState extends State<OrderPage> {
             ),
             child: Text(selling ? 'Message the buyer' : 'Message the seller'),
           ),
+          if (!order.hasProblem && (step.rank >= OrderStep.onTheWay.rank || step == OrderStep.attempted))
+            TextButton(
+              onPressed: _busy ? null : _report,
+              child: const Text('Report a problem'),
+            ),
           if (_canCancel)
             TextButton(
               onPressed: _busy ? null : _cancel,
@@ -620,7 +682,7 @@ class _CancelDialogState extends State<_CancelDialog> {
           Text(
             !widget.selling
                 ? 'You get $money back, to the way you paid.'
-                : widget.order.step == OrderStep.paid
+                : widget.order.step.rank < OrderStep.onTheWay.rank
                     ? 'The buyer gets $money back, and you are not paid. The item stays off sale '
                         'until you put it back.'
                     : 'You have already sent this. The buyer gets $money back and you are not paid, '
@@ -658,7 +720,9 @@ class _Progress extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final steps = [
       (OrderStep.paid, 'Paid'),
+      if (order.isLocal) (OrderStep.ready, 'Ready'),
       if (!order.isCollected) (OrderStep.onTheWay, 'On the way'),
+      if (order.isLocal) (OrderStep.arrived, 'Arrived'),
       if (order.isToLocker) (OrderStep.atLocker, 'In the locker'),
       (OrderStep.delivered, order.isToLocker || order.isCollected ? 'Collected' : 'Delivered'),
     ];
@@ -669,18 +733,18 @@ class _Progress extends StatelessWidget {
         children: [
           for (final (step, label) in steps)
             Semantics(
-              label: '$label, ${step.index <= order.step.index ? 'done' : 'not yet'}',
+              label: '$label, ${step.rank <= order.step.rank ? 'done' : 'not yet'}',
               excludeSemantics: true,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
                     Icon(
-                      step.index <= order.step.index
+                      step.rank <= order.step.rank
                           ? Icons.check_circle
                           : Icons.radio_button_unchecked,
                       size: 20,
-                      color: step.index <= order.step.index ? scheme.primary : scheme.outline,
+                      color: step.rank <= order.step.rank ? scheme.primary : scheme.outline,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -689,7 +753,7 @@ class _Progress extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: step == order.step ? FontWeight.w700 : null,
-                          color: step.index <= order.step.index ? null : scheme.onSurfaceVariant,
+                          color: step.rank <= order.step.rank ? null : scheme.onSurfaceVariant,
                         ),
                       ),
                     ),

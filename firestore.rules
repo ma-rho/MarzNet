@@ -291,6 +291,19 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow read: if request.auth != null &&
         (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid);
+
+      function order() {
+        return get(/databases/$(database)/documents/orders/$(orderId)).data;
+      }
+      // What happened to it, and when.
+      match /events/{eventId} {
+        allow read: if request.auth != null && request.auth.uid in [order().buyerId, order().sellerId];
+      }
+      // The delivery PIN and QR code. The seller must never be able to look
+      // them up, as they prove that the buyer has the order.
+      match /private/buyer {
+        allow get: if request.auth != null && request.auth.uid == order().buyerId;
+      }
     }
     // What someone is paying for. Only the server moves it on.
     match /checkouts/{checkoutId} {
