@@ -153,7 +153,7 @@ class PhoneAlerts extends ChangeNotifier {
   }
 
   Future<void> _leave() async {
-    await _changes?.cancel();
+    unawaited(_changes?.cancel());
     _changes = null;
     final address = _address;
     _address = null;

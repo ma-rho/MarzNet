@@ -137,7 +137,7 @@ const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: 
 
 before(async () => {
   await new Promise((resolve) => stand.listen(5058, '127.0.0.1', resolve));
-  await new Promise((resolve) => pusher.listen(5060, '127.0.0.1', resolve));
+  await new Promise((resolve) => pusher.listen(5062, '127.0.0.1', resolve));
   await new Promise((resolve) => roads.listen(5059, '127.0.0.1', resolve));
   await new Promise((resolve) => parcels.listen(5057, '127.0.0.1', resolve));
   await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
@@ -652,8 +652,8 @@ test('alerts go to the phones where someone turned them on, and nowhere else', a
   assert.equal((await db.collection('phones').where('uid', '==', bob.uid).get()).size, 0);
   await save(bob, 'second');
   await sue.call('startDelivery', { orderId });
-  await until(() => about('out').length === 1);
-  const [sent] = about('out');
+  await until(() => about('-out-').length === 1);
+  const [sent] = about('-out-');
   assert.deepEqual(sent.tokens, [phone('second')]);
   const { pin } = (await db.doc(`orders/${orderId}/private/buyer`).get()).data();
   assert.ok(!JSON.stringify(sent).includes(pin) && !/Elsewhere|8AB/.test(JSON.stringify(sent)), 'no PIN or address on a locked phone');

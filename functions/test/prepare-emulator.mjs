@@ -8,7 +8,7 @@ writeFileSync(here('.env.demo-marznet'), [
   'BREVO_URL=http://127.0.0.1:5055',
   'POSTCODES_URL=http://127.0.0.1:5056',
   'SENDCLOUD_URL=http://127.0.0.1:5057',
-  'PUSH_URL=http://127.0.0.1:5060',
+  'PUSH_URL=http://127.0.0.1:5062',
   'ROUTES_URL=http://127.0.0.1:5059',
   'STRIPE_URL=http://127.0.0.1:5058',
   'STRIPE_PUBLISHABLE_KEY=pk_test_marznet',
