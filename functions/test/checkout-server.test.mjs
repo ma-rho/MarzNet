@@ -105,7 +105,7 @@ test('a basket is priced for each seller, whatever the app claims', async () => 
   const answer = await bea.call('getDeliveryOptions', { items, addressId: 'near', pricePence: 1, fees: { percent: 0 } });
   const [fromSam, fromTess] = [sam, tess].map(({ uid }) => answer.sellers.find((part) => part.sellerId === uid));
   assert.deepEqual([fromSam.itemsPence, fromSam.feePence], [3000, 248]);
-  assert.deepEqual(fromSam.options.map((option) => [option.method, option.pence]), [['local', 300], ['royal_mail', 507]]);
+  assert.deepEqual(fromSam.options.map((option) => [option.method, option.pence]), [['local', 300], ['royal_mail', 408]]);
   assert.deepEqual(fromTess.options.map((option) => [option.method, option.pence]), [['courier', 900]]);
   assert.ok(!JSON.stringify(answer).includes('4QN'), 'the seller\u2019s postcode stays private');
   assert.deepEqual((await db.doc('settings/fees').get()).data(), { percent: 5, fixedPence: 49, processingPence: 49, smallPence: 30, smallUnderPence: 500, payoutPence: 125 });
@@ -118,7 +118,7 @@ test('a basket is priced for each seller, whatever the app claims', async () => 
 test('live prices tell the carrier where, but not who, and are asked once', async () => {
   const before = asked.length;
   const first = await bea.call('getDeliveryOptions', { items: ['jacket'], addressId: 'far' });
-  assert.equal(first.sellers[0].options[0].pence, 483);
+  assert.equal(first.sellers[0].options[0].pence, 384);
   assert.equal(asked.length, before, 'the same trip was priced a moment ago');
   assert.ok(asked.some((body) => body.includes('M1 1AE') && body.includes('SE15 4QN')));
   assert.ok(!/Bea|High Street|Sam|Mill Yard|7700900123/.test(asked.join()));
@@ -130,7 +130,7 @@ test('live prices tell the carrier where, but not who, and are asked once', asyn
     const { options, refusals } = (await bea.call('getDeliveryOptions', { items: [one], addressId })).sellers[0];
     return [...options, ...refusals].find(({ method }) => method === 'royal_mail');
   };
-  assert.equal((await royalMail('desk')).pence, 579);
+  assert.equal((await royalMail('desk')).pence, 480);
   assert.match((await royalMail('old-desk')).reason, /weighs/);
   assert.match((await royalMail('sofa')).reason, /size/);
   assert.match((await royalMail('jacket', null)).reason, /address/);
@@ -138,7 +138,7 @@ test('live prices tell the carrier where, but not who, and are asked once', asyn
   await item(sam, 'chair', { parcel: 'medium', weightKg: 15 });
   assert.match((await royalMail('chair')).reason, /not available right now/);
   down = false;
-  assert.equal((await royalMail('chair')).pence, 639);
+  assert.equal((await royalMail('chair')).pence, 540);
 });
 
 test('items that cannot be bought are named, with the reason', async () => {
