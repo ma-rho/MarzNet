@@ -24,10 +24,7 @@ class SettingsPage extends StatelessWidget {
               icon: Icon(Icons.local_shipping_outlined),
               title: 'Live tracking',
               note: 'Deliveries on their way',
-              page: _NothingYet(
-                title: 'Live tracking',
-                message: 'Deliveries on their way to you will be here.',
-              ),
+              page: OrdersPage.onTheWay(),
             ),
             _Entry(
               icon: Icon(Icons.place_outlined),

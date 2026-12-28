@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
+import 'package:myapp/services/location_share.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/label.dart';
 import 'package:myapp/shop/locker.dart';
@@ -155,6 +156,19 @@ class Server {
   /// A private link for someone else to make one delivery. The last one stops.
   static Future<String> makeDriverLink(String orderId) async =>
       (await _call('makeDriverLink', {'orderId': orderId}))['url'] as String;
+
+  /// Puts a seller on the buyer's map. False when there is no need any more.
+  static Future<bool> shareLocation(String orderId, Spot spot) async {
+    final answer = await _call('shareLocation', {
+      'orderId': orderId,
+      'latitude': spot.latitude,
+      'longitude': spot.longitude,
+      'accuracy': spot.accuracy,
+    });
+    return answer['on'] == true;
+  }
+
+  static Future<void> stopLocation(String orderId) => _call('stopLocation', {'orderId': orderId});
 
   /// One photo from a delivery, for its buyer or seller.
   static Future<Uint8List> deliveryPhoto(String orderId, String photo) async => base64Decode(

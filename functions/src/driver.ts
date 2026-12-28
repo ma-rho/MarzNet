@@ -8,6 +8,7 @@ import { onSchedule } from 'firebase-functions/scheduler';
 import { driverPage } from './driver-page.js';
 import { endpoint } from './endpoint.js';
 import { InputError, text, type Input } from './input.js';
+import { hide, liveOf, routesKey, share } from './live.js';
 import { arrive, attempt, confirm, mine, readProof, setOff } from './local.js';
 import { tell } from './notifications.js';
 import { theirs, whatOf } from './orders.js';
@@ -27,6 +28,8 @@ const links = () => getFirestore().collection('driverLinks');
 async function stopLinks(orderId: string) {
   const old = await links().where('orderId', '==', orderId).where('stopped', '==', false).get();
   const batch = getFirestore().batch();
+  // Whoever had it no longer shows where they are.
+  batch.delete(liveOf(getFirestore().doc(`orders/${orderId}`)));
   for (const link of old.docs) batch.update(link.ref, { stopped: true });
   await batch.commit();
 }
@@ -190,6 +193,9 @@ export async function answer(input: Input): Promise<Record<string, unknown>> {
   if (typeof input.phone !== 'string' || scramble(input.phone) !== kept.phone) {
     throw new HttpsError('permission-denied', 'Another phone has already accepted this delivery. Ask the seller for a new link.');
   }
+  // Sent often, so it answers with no more than it has to.
+  if (!ended && input.ask === 'here') return share(ref, input, 'driver');
+  if (!ended && input.ask === 'hide') return hide(ref);
   switch (ended ? 'look' : input.ask) {
     case 'look': break;
     case 'start': await setOff(ref, 'driver'); break;
@@ -216,7 +222,7 @@ const status: Partial<Record<string, number>> = {
 let scanner: string | undefined;
 
 /** The driver's page, and what it asks. */
-export const driver = onRequest({ maxInstances: 5, invoker: 'public' }, async (request, response) => {
+export const driver = onRequest({ maxInstances: 5, invoker: 'public', secrets: [routesKey] }, async (request, response) => {
   response.set({
     'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex',
   });

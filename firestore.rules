@@ -305,6 +305,13 @@ service cloud.firestore {
         allow get: if request.auth != null && request.auth.uid == order().buyerId;
       }
     }
+    // Where a local delivery is, while it is shared. Only the server writes it.
+    match /liveLocations/{orderId} {
+      function parcel() {
+        return get(/databases/$(database)/documents/orders/$(orderId)).data;
+      }
+      allow get: if request.auth != null && request.auth.uid in [parcel().buyerId, parcel().sellerId];
+    }
     // What someone is paying for. Only the server moves it on.
     match /checkouts/{checkoutId} {
       allow get: if request.auth != null && resource.data.buyerId == request.auth.uid;

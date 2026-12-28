@@ -13,7 +13,7 @@ export { brevoWebhook } from './email/reports.js';
 export { sendEmail } from './email/send.js';
 export { cancelCheckout, checkPayment, releaseCheckouts, startCheckout, stripeWebhook } from './payment.js';
 export {
-  confirmDelivery, markArrived, markReady, newDeliveryPin, reportAttempt, reportProblem, startDelivery,
+  confirmDelivery, markArrived, markReady, newDeliveryPin, reportAttempt, reportProblem, shareLocation, startDelivery, stopLocation,
 } from './local.js';
 export { addDeliveryPhoto, clearDeliveryPhotos, deliveryPhoto, driver, makeDriverLink, revokeDriverLink } from './driver.js';
 export { makeLabel } from './label.js';

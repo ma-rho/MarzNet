@@ -4,6 +4,7 @@ import { live, ukDay } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import type { EmailName } from './email/templates.js';
 import { InputError, id, text, type Input } from './input.js';
+import { stopSharing } from './live.js';
 import { tell } from './notifications.js';
 import { sendcloud, shippingKey } from './shipping.js';
 import { stripe, stripeKey } from './stripe.js';
@@ -210,6 +211,7 @@ export const cancelOrder = endpoint(async (uid, input) => {
     });
     // A PIN for a cancelled order opens nothing.
     transaction.delete(ref.collection('private').doc('buyer'));
+    stopSharing(transaction, ref);
     note(transaction, ref, 'cancelled', by, reason || null);
     const { name, photo } = whatOf(now);
     const total = `\u00a3${(now.totalPence / 100).toFixed(2)}`;

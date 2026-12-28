@@ -65,6 +65,11 @@ dependencies:
   # The buyer's delivery QR code, and the seller's scanner for it.
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.4.2
+  # The seller's own position while they share it, and the buyer's map. The
+  # last one is the iPhone part that works without CocoaPods.
+  geolocator: ^14.0.2
+  google_maps_flutter: ^2.19.0
+  google_maps_flutter_ios_sdk9: ^2.19.0
   # Opens Stripe's page where sellers sign up.
   url_launcher: ^6.3.0
 
