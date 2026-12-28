@@ -96,15 +96,22 @@ class Till {
     return (paid: false, message: _unsure);
   }
 
+  /// From Apple, for members of its paid developer programme. Empty until then,
+  /// and the form then leaves Apple Pay out.
+  static const _appleMerchant = String.fromEnvironment('APPLE_MERCHANT_ID');
+
   static Future<bool> _showForm(StartedPayment payment, {required bool dark}) async {
     Stripe.publishableKey = payment.publicKey;
+    if (_appleMerchant.isNotEmpty) Stripe.merchantIdentifier = _appleMerchant;
     await Stripe.instance.applySettings();
     await Stripe.instance.initPaymentSheet(
       paymentSheetParameters: SetupPaymentSheetParameters(
         paymentIntentClientSecret: payment.clientSecret,
         merchantDisplayName: 'MarzNet',
         style: dark ? ThemeMode.dark : ThemeMode.light,
-        // Apple Pay joins once MarzNet has a merchant ID from Apple.
+        applePay: _appleMerchant.isEmpty
+            ? null
+            : const PaymentSheetApplePay(merchantCountryCode: 'GB'),
         googlePay: PaymentSheetGooglePay(
           merchantCountryCode: 'GB',
           currencyCode: 'GBP',

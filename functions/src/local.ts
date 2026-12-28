@@ -98,7 +98,7 @@ export const markReady = endpoint(async (uid, input) => {
     transaction.update(ref, { status: 'ready' });
     note(transaction, ref, 'ready', 'seller');
     tell(transaction, {
-      uid: order.buyerId, event: `${ref.id}-ready`, kind: 'order',
+      uid: order.buyerId, event: `${ref.id}-ready`, kind: 'order', orderId: ref.id,
       inApp: { title: 'Your order is ready', body: `${whatOf(order).name} is ready to be delivered.` },
     });
   });
@@ -114,7 +114,7 @@ export async function setOff(ref: DocumentReference, by: Courier) {
     transaction.update(ref, { status: 'on_the_way', sentAt: FieldValue.serverTimestamp(), nextTry: FieldValue.delete() });
     note(transaction, ref, 'on_the_way', by);
     tell(transaction, {
-      uid: order.buyerId, event: `${ref.id}-out-${made + 1}`, kind: 'order',
+      uid: order.buyerId, event: `${ref.id}-out-${made + 1}`, kind: 'order', orderId: ref.id,
       inApp: { title: 'Your order is on the way', body: `Open the order for your PIN. Give it only once you have ${whatOf(order).name}.` },
       email: { template: 'outForDelivery', params: { ...shown(order), usesPin: 'yes' } },
     });
@@ -128,7 +128,7 @@ export async function arrive(ref: DocumentReference, by: Courier) {
     stopSharing(transaction, ref);
     note(transaction, ref, 'arrived', by);
     tell(transaction, {
-      uid: order.buyerId, event: `${ref.id}-arrived-${made}`, kind: 'order',
+      uid: order.buyerId, event: `${ref.id}-arrived-${made}`, kind: 'order', orderId: ref.id,
       inApp: { title: 'Your delivery is here', body: 'Have your PIN or QR code ready. Give it only once you have your order.' },
     });
   });
@@ -148,7 +148,7 @@ export async function confirm(ref: DocumentReference, said: { pin?: string; code
       if (wrong + 1 >= mostWrong) {
         note(transaction, ref, 'locked', courier);
         tell(transaction, {
-          uid: order.buyerId, event: `${ref.id}-locked-${checks!.data()?.made ?? 0}`, kind: 'order',
+          uid: order.buyerId, event: `${ref.id}-locked-${checks!.data()?.made ?? 0}`, kind: 'order', orderId: ref.id,
           inApp: { title: 'Your delivery PIN is locked', body: 'It was entered wrongly too many times. Open the order to make a new one.' },
         });
       }
@@ -164,12 +164,12 @@ export async function confirm(ref: DocumentReference, said: { pin?: string; code
     note(transaction, ref, 'delivered', courier, by);
     const { name } = whatOf(order);
     tell(transaction, {
-      uid: order.buyerId, event: `${ref.id}-delivered`, kind: 'order',
+      uid: order.buyerId, event: `${ref.id}-delivered`, kind: 'order', orderId: ref.id,
       inApp: { title: 'Your order was delivered', body: `${name} has arrived. If something is wrong, report it within 48 hours.` },
       email: { template: 'delivered', params: { ...shown(order), when: day(), reportBy: day(new Date(reportBy)) } },
     });
     tell(transaction, {
-      uid: order.sellerId, event: `${ref.id}-delivered`, kind: 'order',
+      uid: order.sellerId, event: `${ref.id}-delivered`, kind: 'order', orderId: ref.id,
       inApp: { title: 'Delivery confirmed', body: `${name} was delivered. Your money is held for 48 hours in case the buyer reports a problem.` },
     });
   });
@@ -227,7 +227,7 @@ export async function attempt(ref: DocumentReference, input: Input, by: Courier)
     forget(transaction, ref);
     note(transaction, ref, 'attempted', by, why);
     tell(transaction, {
-      uid: order.buyerId, event: `${ref.id}-attempted-${made}`, kind: 'order',
+      uid: order.buyerId, event: `${ref.id}-attempted-${made}`, kind: 'order', orderId: ref.id,
       inApp: {
         title: 'Your delivery was attempted',
         body: `${reasons[why]}. ${nextTry ? `The seller will try again on ${day(new Date(`${nextTry}T12:00:00Z`))}.` : 'Message the seller to agree another day.'}`,
@@ -236,7 +236,7 @@ export async function attempt(ref: DocumentReference, input: Input, by: Courier)
     });
     if (by === 'driver') {
       tell(transaction, {
-        uid: order.sellerId, event: `${ref.id}-attempted-${made}`, kind: 'order',
+        uid: order.sellerId, event: `${ref.id}-attempted-${made}`, kind: 'order', orderId: ref.id,
         inApp: { title: 'Your driver could not deliver', body: `${whatOf(order).name}: ${reasons[why].toLowerCase()}. Agree another day with the buyer.` },
       });
     }
@@ -269,7 +269,7 @@ export const reportProblem = endpoint(async (uid, input) => {
     transaction.update(ref, { problem: { open: true, by, words, at: FieldValue.serverTimestamp() } });
     note(transaction, ref, 'problem', by);
     tell(transaction, {
-      uid: by === 'buyer' ? order.sellerId : order.buyerId, event: `${ref.id}-problem`, kind: 'order',
+      uid: by === 'buyer' ? order.sellerId : order.buyerId, event: `${ref.id}-problem`, kind: 'order', orderId: ref.id,
       inApp: { title: 'A problem was reported', body: `The ${by} reported a problem with ${whatOf(order).name}. The money for it is on hold until it is settled.` },
     });
   });

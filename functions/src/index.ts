@@ -19,6 +19,7 @@ export { addDeliveryPhoto, clearDeliveryPhotos, deliveryPhoto, driver, makeDrive
 export { makeLabel } from './label.js';
 export { cancelOrder, markSent, sendcloudWebhook, trackOrder } from './orders.js';
 export { savePickup } from './pickup.js';
+export { forgetPhone, savePhone, sendAlert } from './push.js';
 export { checkSelling, sellerReturn, startSelling } from './selling.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
 

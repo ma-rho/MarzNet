@@ -131,7 +131,7 @@ function placeOrder(transaction: Transaction, checkoutId: string, index: number,
   const today = ukDay(new Date());
   const shown = { orderNumber: number, itemName: what, ...(first.photo && { itemPhoto: first.photo }) };
   tell(transaction, {
-    uid: checkout.buyerId, event: `${orderId}-confirmed`, kind: 'order',
+    uid: checkout.buyerId, event: `${orderId}-confirmed`, kind: 'order', orderId,
     inApp: { title: 'Order confirmed', body: `${what}. The seller is paid only after you have it.` },
     email: { template: 'orderConfirmed', params: {
       ...shown, itemTotal: pounds(part.itemsPence + part.feePence),
@@ -140,7 +140,7 @@ function placeOrder(transaction: Transaction, checkoutId: string, index: number,
     } },
   });
   tell(transaction, {
-    uid: part.sellerId, event: `${orderId}-sold`, kind: 'order',
+    uid: part.sellerId, event: `${orderId}-sold`, kind: 'order', orderId,
     inApp: { title: 'You made a sale', body: `${what}, for ${pounds(sellerGets(part))}. Your money is released after the buyer has it.` },
     email: { template: 'itemSold', params: {
       ...shown, sellerTotal: pounds(sellerGets(part)), deliveryMethod: deliveryName[part.delivery.method],

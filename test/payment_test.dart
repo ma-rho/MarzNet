@@ -550,4 +550,17 @@ void main() {
     expect(find.text('Sam is delivering this'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('an order stays readable on a computer, and fills a phone', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    for (final (window, column) in const [(1440.0, 560.0), (390.0, 358.0)]) {
+      tester.view.physicalSize = Size(window, 2400);
+      await tester.pumpWidget(MaterialApp(home: _order(_sold('local', status: 'ready'), selling: false)));
+      await _settle(tester);
+      final list = tester.widget<ListView>(find.byType(ListView).first);
+      expect(window - list.padding!.horizontal, column);
+      expect(tester.takeException(), isNull);
+    }
+  });
 }

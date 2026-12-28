@@ -35,6 +35,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
 	<key>GIDClientID</key>
 	<string>598672506542-di7usvn8bfgcge2ovh8qfhvr5lv0hijk.apps.googleusercontent.com</string>
 	<key>LSRequiresIPhoneOS</key>

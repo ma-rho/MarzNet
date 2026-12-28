@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What Apple allows only for its paid members. A free account cannot sign an
+     app that asks for these, so ios/Flutter/Member.xcconfig turns them on, on
+     a Mac that has the membership. -->
+<plist version="1.0">
+<dict>
+	<key>aps-environment</key>
+	<string>development</string>
+	<key>com.apple.developer.in-app-payments</key>
+	<array>
+		<string>$(APPLE_MERCHANT_ID)</string>
+	</array>
+</dict>
+</plist>

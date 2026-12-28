@@ -6,7 +6,12 @@ import 'package:myapp/services/reads_service.dart';
 
 /// Something MarzNet's server told this person, such as a new sign-in.
 class AccountMessage {
-  const AccountMessage({required this.title, required this.body, required this.sentAt});
+  const AccountMessage({
+    required this.title,
+    required this.body,
+    required this.sentAt,
+    this.orderId,
+  });
 
   factory AccountMessage.read(Map<String, dynamic> data) => AccountMessage(
         title: data['title'] is String ? data['title'] as String : 'MarzNet',
@@ -15,11 +20,15 @@ class AccountMessage {
           final Timestamp time => time.toDate(),
           _ => DateTime.now(),
         },
+        orderId: data['orderId'] is String ? data['orderId'] as String : null,
       );
 
   final String title;
   final String body;
   final DateTime sentAt;
+
+  /// What it is about, if that is an order.
+  final String? orderId;
 }
 
 typedef ActivityComment = ({FeedPost post, String authorId, String text, DateTime postedAt});
@@ -28,7 +37,6 @@ typedef ActivityComment = ({FeedPost post, String authorId, String text, DateTim
 ///
 /// Likes and follows carry no date, so only comments and MarzNet's own messages
 /// can be marked as new.
-/// Phone notifications need server code and come later.
 class ActivityService extends ChangeNotifier {
   ActivityService._() {
     ReadsService.instance.addListener(_checkForNew);

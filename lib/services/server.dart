@@ -168,6 +168,12 @@ class Server {
     return answer['on'] == true;
   }
 
+  /// Sends alerts to this phone, for whoever is signed in.
+  static Future<void> savePhone(String token, String platform) =>
+      _call('savePhone', {'token': token, 'platform': platform});
+
+  static Future<void> forgetPhone(String token) => _call('forgetPhone', {'token': token});
+
   static Future<void> stopLocation(String orderId) => _call('stopLocation', {'orderId': orderId});
 
   /// One photo from a delivery, for its buyer or seller.

@@ -76,7 +76,7 @@ async function moveOn(
   note(transaction, ref, to, by);
   const number = (change['tracking.number'] ?? order.tracking?.number) as string | undefined;
   tell(transaction, {
-    uid: order.buyerId, event: `${ref.id}-${to}`, kind: 'order',
+    uid: order.buyerId, event: `${ref.id}-${to}`, kind: 'order', orderId: ref.id,
     inApp: { title: news[to].title, body: news[to].body(name) },
     email: { template: news[to].template, params: {
       orderNumber: order.number, itemName: name, ...(photo && { itemPhoto: photo }),
@@ -217,13 +217,13 @@ export const cancelOrder = endpoint(async (uid, input) => {
     const total = `\u00a3${(now.totalPence / 100).toFixed(2)}`;
     const shown = { orderNumber: now.number, itemName: name, ...(photo && { itemPhoto: photo }), ...(reason && { reason }) };
     tell(transaction, {
-      uid: now.buyerId, event: `${ref.id}-cancelled`, kind: 'order',
+      uid: now.buyerId, event: `${ref.id}-cancelled`, kind: 'order', orderId: ref.id,
       inApp: { title: 'Order cancelled', body: `${by === 'seller' ? 'The seller cancelled' : 'You cancelled'} ${name}. ${total} is going back to the way you paid.` },
       email: { template: 'cancelled', params: { ...shown, total } },
     });
     if (by === 'buyer') {
       tell(transaction, {
-        uid: now.sellerId, event: `${ref.id}-cancelled`, kind: 'order',
+        uid: now.sellerId, event: `${ref.id}-cancelled`, kind: 'order', orderId: ref.id,
         inApp: { title: 'Order cancelled', body: `The buyer cancelled ${name}. Do not send it. It is back on sale.` },
         email: { template: 'saleCancelled', params: shown },
       });

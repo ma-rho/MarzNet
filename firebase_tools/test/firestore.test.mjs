@@ -495,3 +495,12 @@ test('live location: only the buyer and seller of that order, and nobody writes 
     await assertFails(deleteDoc(doc(db, 'liveLocations/live1')));
   }
 });
+
+test('phones: alert addresses are for the server only', async () => {
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'phones/p1'), { uid: 'ann', token: 't' }));
+  for (const db of [ann, eve, guest]) {
+    await assertFails(getDoc(doc(db, 'phones/p1')));
+    await assertFails(setDoc(doc(db, 'phones/p2'), { uid: 'ann', token: 't' }));
+    await assertFails(deleteDoc(doc(db, 'phones/p1')));
+  }
+});
