@@ -446,3 +446,21 @@ test('checkouts: only the buyer sees one, and nobody marks it paid', async () =>
   await assertFails(updateDoc(doc(ben, 'checkouts/c1'), { status: 'paid' }));
   await assertFails(setDoc(doc(ben, 'checkouts/c2'), { buyerId: 'ben', status: 'paid' }));
 });
+
+test('delivery PINs: only the buyer reads theirs, and nobody writes one', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'orders/o3'), { buyerId: 'ben', sellerId: 'ann' });
+    for (const path of ['private/buyer', 'private/checks', 'events/e1']) await setDoc(doc(db, `orders/o3/${path}`), { pin: '123456', what: 'ready' });
+  });
+  await assertSucceeds(getDoc(doc(ben, 'orders/o3/private/buyer')));
+  for (const db of [ann, eve, guest]) await assertFails(getDoc(doc(db, 'orders/o3/private/buyer')));
+  for (const db of [ann, ben, eve, guest]) {
+    await assertFails(getDoc(doc(db, 'orders/o3/private/checks')));
+    await assertFails(getDocs(collection(db, 'orders/o3/private')));
+    await assertFails(setDoc(doc(db, 'orders/o3/private/buyer'), { pin: '000000' }));
+    await assertFails(setDoc(doc(db, 'orders/o3/events/e2'), { what: 'delivered' }));
+  }
+  for (const db of [ann, ben]) await assertSucceeds(getDocs(collection(db, 'orders/o3/events')));
+  for (const db of [eve, guest]) await assertFails(getDocs(collection(db, 'orders/o3/events')));
+});

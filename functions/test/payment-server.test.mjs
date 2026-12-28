@@ -331,3 +331,79 @@ test('a seller sends it with a link, and can still cancel until it arrives', asy
   // The seller may not have it any more.
   assert.deepEqual([(await post('chair')).stock, (await post('chair')).status], [0, 'sold']);
 });
+
+test('a local delivery ends only with the buyer\u2019s PIN or QR code', async () => {
+  await sue.call('saveDeliveryMethod', { method: 'local', postcode: 'SE15 4QN', feePence: 300, miles: 5, days: [1, 2, 3, 4, 5, 6, 7], from: '10:00', to: '18:00' });
+  const local = async (id) => {
+    await item(id);
+    const { checkoutId } = await bob.call('startCheckout', order(id, { delivery: { [sue.uid]: 'local' } }));
+    pay(paymentOf(checkoutId));
+    await bob.call('checkPayment', { checkoutId });
+    return db.doc(`orders/${checkoutId}-1`);
+  };
+  const ref = await local('table');
+  const it = { orderId: ref.id };
+  const now = async () => (await ref.get()).data();
+  const secret = async () => (await ref.collection('private').doc('buyer').get()).data();
+  const confirm = (proof, who = sue) => who.call('confirmDelivery', { ...it, ...proof });
+
+  await fails(sue.call('markSent', it), 'failed-precondition', /Start delivery/);
+  await fails(confirm({ pin: '000000' }), 'failed-precondition', /moved on/);
+  await sue.call('markReady', it);
+  await fails(bob.call('startDelivery', it), 'not-found');
+  await sue.call('startDelivery', it);
+  const first = await secret();
+  assert.match(first.pin, /^\d{6}$/);
+  assert.ok(!JSON.stringify(await now()).includes(first.pin) && !JSON.stringify(await now()).includes(first.code), 'the seller cannot see it');
+  const mail = (await db.doc(`outbox/${ref.id}-out-1-${bob.uid}`).get()).data();
+  assert.equal(mail.template, 'outForDelivery');
+  assert.ok(!JSON.stringify(mail).includes(first.pin), 'it is not in the email');
+
+  // Neither a button, a photo nor the buyer's own account finishes it.
+  await fails(confirm({}), 'invalid-argument', /6 numbers/);
+  await fails(confirm({ photo: 'door.jpg' }), 'invalid-argument', /6 numbers/);
+  await fails(confirm({ pin: first.pin }, bob), 'not-found');
+  await fails(confirm({ pin: first.pin }, cat), 'not-found');
+  await sue.call('markArrived', it);
+
+  // Many guesses at once still count one by one.
+  const bad = first.pin === '111111' ? '222222' : '111111';
+  await Promise.allSettled(Array.from({ length: 8 }, () => confirm({ pin: bad })));
+  for (let i = 0; i < 5; i++) await confirm({ pin: bad }).catch(() => {});
+  await fails(confirm({ pin: first.pin }), 'failed-precondition', /locked/);
+  await fails(sue.call('newDeliveryPin', it), 'not-found');
+  await bob.call('newDeliveryPin', it);
+  const second = await secret();
+  await fails(confirm({ code: `marznet:${first.code}` }), 'failed-precondition', /not right/);
+
+  // Nobody in: the PIN goes, and the next try has a new one.
+  await sue.call('reportAttempt', { ...it, reason: 'out', nextTry: null });
+  assert.equal((await now()).status, 'attempted');
+  assert.equal(await secret(), undefined);
+  await fails(confirm({ pin: second.pin }), 'failed-precondition');
+  await sue.call('startDelivery', it);
+  const third = await secret();
+  await ref.collection('private').doc('buyer').update({ expiresAt: new Date(0) });
+  await fails(confirm({ pin: third.pin }), 'failed-precondition', /run out/);
+  await bob.call('newDeliveryPin', it);
+  const fourth = await secret();
+  await confirm({ code: `marznet:${fourth.code}` });
+  assert.deepEqual([(await now()).status, (await now()).proof], ['delivered', 'qr']);
+  assert.equal(await secret(), undefined);
+  await fails(confirm({ pin: fourth.pin }), 'failed-precondition', /moved on/);
+  const events = (await ref.collection('events').get()).docs.map((one) => one.data().what);
+  for (const what of ['ready', 'on_the_way', 'arrived', 'locked', 'new_pin', 'attempted', 'delivered']) assert.ok(events.includes(what), what);
+
+  await fails(bob.call('reportProblem', { ...it, words: 'Bad' }), 'invalid-argument');
+  await bob.call('reportProblem', { ...it, words: 'One of the legs is broken.' });
+  assert.deepEqual([(await now()).problem.open, (await now()).problem.by], [true, 'buyer']);
+  await fails(sue.call('reportProblem', { ...it, words: 'It was fine when I left.' }), 'failed-precondition', /already/);
+
+  // Cancelling takes the PIN away too.
+  const other = await local('stool');
+  await sue.call('startDelivery', { orderId: other.id });
+  await fails(bob.call('cancelOrder', { orderId: other.id }), 'failed-precondition', /on its way/);
+  await sue.call('cancelOrder', { orderId: other.id });
+  assert.equal((await other.collection('private').doc('buyer').get()).exists, false);
+  await fails(bob.call('newDeliveryPin', { orderId: other.id }), 'failed-precondition', /cancelled/);
+});

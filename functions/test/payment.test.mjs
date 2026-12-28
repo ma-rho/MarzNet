@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { chosenParts } from '../lib/payment.js';
 import { readAccount, readBirth } from '../lib/selling.js';
 import { shipmentFor } from '../lib/label.js';
+import { judge, readNextTry, readProof } from '../lib/local.js';
 import { readStep, readTrackingLink } from '../lib/orders.js';
 import { form } from '../lib/stripe.js';
 
@@ -83,4 +84,29 @@ test('a tracking link is a real https address', () => {
   for (const wrong of ['http://speedy.test', 'javascript:alert(1)', 'speedy.test/1', 'https://bank.test@evil.test/', 'https://localhost/']) {
     assert.throws(() => readTrackingLink(wrong), /https/, wrong);
   }
+});
+
+test('only the buyer\u2019s own PIN or QR code is right, while it lasts', () => {
+  const now = Date.now();
+  const secret = { pin: '004217', code: 'abcdefghijklmnopqrstuv', expiresAt: { toMillis: () => now + 1000 } };
+  const of = (said, wrong = 0, at = now) => judge(secret, wrong, said, at);
+  assert.equal(of({ pin: '004217' }), 'right');
+  assert.equal(of({ code: secret.code }), 'right');
+  assert.equal(of({ pin: '004218' }), 'wrong');
+  assert.equal(of({ pin: '4217' }), 'wrong');
+  // A code is never tried as a PIN, nor the other way round.
+  assert.equal(of({ code: '004217' }), 'wrong');
+  assert.equal(of({ pin: '004217' }, 5), 'locked');
+  assert.equal(of({ pin: '004217' }, 0, now + 1000), 'expired');
+  assert.equal(judge(undefined, 0, { pin: '004217' }, now), 'none');
+  assert.deepEqual(readProof({ pin: ' 004 217' }), { pin: '004217' });
+  assert.deepEqual(readProof({ code: `marznet:${secret.code}` }), { code: secret.code });
+  for (const wrong of [{}, { pin: '12345' }, { pin: 123456 }, { photo: 'x.jpg' }, { delivered: true }]) assert.throws(() => readProof(wrong), /6 numbers/);
+  assert.throws(() => readProof({ code: 'https://evil.test' }), /not the QR code/);
+});
+
+test('another try is within two weeks', () => {
+  const at = (value) => readNextTry(value, new Date('2026-12-28T12:00:00Z'));
+  assert.deepEqual([at('2026-12-28'), at('2027-01-11'), at(null)], ['2026-12-28', '2027-01-11', null]);
+  for (const wrong of ['2026-12-27', '2027-01-12', '28/12/2026', 5]) assert.throws(() => at(wrong), /two weeks/);
 });

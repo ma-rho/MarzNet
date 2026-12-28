@@ -12,6 +12,9 @@ export { registerDevice } from './devices.js';
 export { brevoWebhook } from './email/reports.js';
 export { sendEmail } from './email/send.js';
 export { cancelCheckout, checkPayment, releaseCheckouts, startCheckout, stripeWebhook } from './payment.js';
+export {
+  confirmDelivery, markArrived, markReady, newDeliveryPin, reportAttempt, reportProblem, startDelivery,
+} from './local.js';
 export { makeLabel } from './label.js';
 export { cancelOrder, markSent, sendcloudWebhook, trackOrder } from './orders.js';
 export { savePickup } from './pickup.js';

@@ -9,8 +9,10 @@ import { sendcloud, shippingKey } from './shipping.js';
 import { stripe, stripeKey } from './stripe.js';
 
 /** How far an order is, in this order. The app has the same list in lib/shop/orders_page.dart. */
-const steps = ['paid', 'on_the_way', 'at_locker', 'delivered'] as const;
+const steps = ['paid', 'ready', 'on_the_way', 'at_locker', 'arrived', 'delivered'] as const;
 type Step = (typeof steps)[number];
+/** The steps a carrier's news can bring. Local deliveries have their own, in local.ts. */
+type Moved = 'on_the_way' | 'at_locker' | 'delivered';
 const far = (status: unknown) => steps.indexOf(status as Step);
 
 const isLive = (order: Input) => (live as readonly unknown[]).includes((order.delivery as Input).method);
@@ -18,7 +20,7 @@ const refOf = (one: unknown) => getFirestore().doc(`orders/${id(one)}`);
 const why = (error: unknown) => (error instanceof Error ? error.message : 'unknown');
 
 /** An order this person bought or sold, and which. */
-async function theirs(uid: string, input: Input) {
+export async function theirs(uid: string, input: Input) {
   const ref = refOf(input.orderId);
   const order = (await ref.get()).data();
   if (!order || (order.buyerId !== uid && order.sellerId !== uid)) throw new HttpsError('not-found', 'That order could not be found.');
@@ -29,7 +31,7 @@ async function theirs(uid: string, input: Input) {
  * Where a parcel is, from Sendcloud's code or words. Null while it has not
  * moved, or for news that does not move it on, such as a delay.
  */
-export function readStep(status: { code?: unknown; message?: unknown } | undefined): Exclude<Step, 'paid'> | null {
+export function readStep(status: { code?: unknown; message?: unknown } | undefined): Moved | null {
   const said = `${status?.code ?? ''} ${status?.message ?? ''}`.toLowerCase().replace(/[_-]+/g, ' ');
   if (/not collected|error collecting|not sorted/.test(said)) return null;
   if (/collected by customer/.test(said)) return 'delivered';
@@ -39,18 +41,25 @@ export function readStep(status: { code?: unknown; message?: unknown } | undefin
   return null;
 }
 
-const news: Record<Exclude<Step, 'paid'>, { title: string; body: (what: string) => string; template: EmailName }> = {
+const news: Record<Moved, { title: string; body: (what: string) => string; template: EmailName }> = {
   on_the_way: { title: 'Your order is on the way', body: (what) => `${what} has been sent.`, template: 'onTheWay' },
   at_locker: { title: 'Ready in your locker', body: (what) => `${what} is in the InPost locker. You have 3 days to collect it.`, template: 'atLocker' },
   delivered: { title: 'Your order was delivered', body: (what) => `${what} has arrived.`, template: 'delivered' },
 };
-const whatOf = (order: Input) => {
+export const whatOf = (order: Input) => {
   const items = order.items as { name: string; photo?: string | null }[];
   return { name: items.length === 1 ? items[0]!.name : `${items[0]!.name} and ${items.length - 1} more`, photo: items[0]!.photo };
 };
 
+/** Keeps what happened to an order, for when people disagree about it. */
+export function note(transaction: Transaction, ref: DocumentReference, what: string, by: 'buyer' | 'seller' | 'carrier', more: string | null = null) {
+  transaction.create(ref.collection('events').doc(), { what, by, more, at: FieldValue.serverTimestamp() });
+}
+
 /** Moves an order on, never back, and tells the buyer. */
-async function moveOn(transaction: Transaction, ref: DocumentReference, to: Exclude<Step, 'paid'>, change: Record<string, unknown> = {}) {
+async function moveOn(
+  transaction: Transaction, ref: DocumentReference, to: Moved, by: 'seller' | 'carrier', change: Record<string, unknown> = {},
+) {
   const order = (await transaction.get(ref)).data()!;
   if (far(order.status) < 0 || far(order.status) >= far(to)) {
     if (Object.keys(change).length > 0) transaction.update(ref, change);
@@ -63,6 +72,7 @@ async function moveOn(transaction: Transaction, ref: DocumentReference, to: Excl
     ...(!order.sentAt && { sentAt: FieldValue.serverTimestamp() }),
     ...(to === 'delivered' && { deliveredAt: FieldValue.serverTimestamp() }),
   });
+  note(transaction, ref, to, by);
   const number = (change['tracking.number'] ?? order.tracking?.number) as string | undefined;
   tell(transaction, {
     uid: order.buyerId, event: `${ref.id}-${to}`, kind: 'order',
@@ -88,7 +98,7 @@ async function follow(ref: DocumentReference, shipmentId: string) {
   if (typeof parcel?.tracking_number === 'string' && parcel.tracking_number) change['tracking.number'] = parcel.tracking_number;
   if (typeof parcel?.tracking_url === 'string' && parcel.tracking_url.startsWith('https://')) change['tracking.url'] = parcel.tracking_url;
   await getFirestore().runTransaction(async (transaction) => {
-    if (step) await moveOn(transaction, ref, step, change);
+    if (step) await moveOn(transaction, ref, step, 'carrier', change);
     else transaction.update(ref, change);
   });
 }
@@ -145,10 +155,11 @@ export const markSent = endpoint(async (uid, input) => {
   if (by !== 'seller') throw new HttpsError('not-found', 'That order could not be found.');
   const link = order.delivery.method === 'courier' ? readTrackingLink(input.trackingUrl) : null;
   if (order.delivery.method === 'collection') throw new HttpsError('failed-precondition', 'The buyer collects this one from you.');
+  if (order.delivery.method === 'local') throw new HttpsError('failed-precondition', 'Update the app, then press Start delivery.');
   if (isLive(order) && !order.label?.parcelId) throw new HttpsError('failed-precondition', 'Get the label first.');
   await getFirestore().runTransaction(async (transaction) => {
     if ((await transaction.get(ref)).data()!.status === 'cancelled') throw new HttpsError('failed-precondition', 'This order was cancelled. Do not send it.');
-    await moveOn(transaction, ref, 'on_the_way', link ? { 'tracking.url': link } : {});
+    await moveOn(transaction, ref, 'on_the_way', 'seller', link ? { 'tracking.url': link } : {});
   });
   return {};
 });
@@ -181,7 +192,7 @@ export const cancelOrder = endpoint(async (uid, input) => {
     // Pressed twice.
     if (now.status === 'cancelled') return;
     if (now.status === 'delivered') throw new HttpsError('failed-precondition', 'This order has already arrived.');
-    if (by === 'buyer' && now.status !== 'paid') {
+    if (by === 'buyer' && !['paid', 'ready'].includes(now.status)) {
       throw new HttpsError('failed-precondition', 'This is already on its way, so it can no longer be cancelled. Message the seller.');
     }
     // Something a buyer no longer wants can be sold again. A seller who
@@ -197,6 +208,9 @@ export const cancelOrder = endpoint(async (uid, input) => {
       cancelled: { by, reason, at: FieldValue.serverTimestamp() },
       refund: { status: 'pending', pence: now.totalPence },
     });
+    // A PIN for a cancelled order opens nothing.
+    transaction.delete(ref.collection('private').doc('buyer'));
+    note(transaction, ref, 'cancelled', by, reason || null);
     const { name, photo } = whatOf(now);
     const total = `\u00a3${(now.totalPence / 100).toFixed(2)}`;
     const shown = { orderNumber: now.number, itemName: name, ...(photo && { itemPhoto: photo }), ...(reason && { reason }) };

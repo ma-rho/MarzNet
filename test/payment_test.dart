@@ -9,6 +9,7 @@ import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/checkout_page.dart';
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/label.dart';
+import 'package:myapp/shop/local_delivery.dart';
 import 'package:myapp/shop/locker.dart';
 import 'package:myapp/shop/orders_page.dart';
 import 'package:myapp/shop/payment.dart';
@@ -426,6 +427,85 @@ void main() {
     await _settle(tester);
     expect(find.textContaining('The seller cancelled this. \u201cIt broke\u201d £24.49 has gone back'), findsOneWidget);
     expect(find.textContaining('track.test'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a seller finishes a delivery only with the buyer\u2019s PIN or QR code', (tester) async {
+    final said = <String>[];
+    String? refuse;
+    Widget page(String status) => Scaffold(
+          body: ListView(
+            children: [
+              DeliverOrder(
+                key: UniqueKey(),
+                order: _sold('local', status: status),
+                step: (endpoint, id, [more = const {}]) async {
+                  said.add('$endpoint $id $more');
+                  if (refuse case final words?) throw ServerException(words);
+                },
+                scan: (_) async => 'marznet:abc',
+              ),
+            ],
+          ),
+        );
+    await _pump(tester, page('paid'), height: 1400);
+    expect(find.text('Confirm delivery'), findsNothing);
+    await tester.tap(find.text('Mark as ready'));
+    await _settle(tester);
+    await tester.tap(find.text('Start delivery'));
+    await _settle(tester);
+    expect(said, ['markReady o1 {}', 'startDelivery o1 {}']);
+
+    await _pump(tester, page('arrived'), height: 1400);
+    expect(find.textContaining('delivered'), findsNothing);
+    refuse = 'That is not right. You have 4 tries left.';
+    await tester.enterText(find.byType(TextField), '123456');
+    await tester.tap(find.text('Confirm delivery'));
+    await _settle(tester);
+    expect(said.last, 'confirmDelivery o1 {pin: 123456}');
+    expect(find.text(refuse), findsOneWidget);
+    refuse = null;
+    await tester.tap(find.text('Scan the QR code'));
+    await _settle(tester);
+    expect(said.last, 'confirmDelivery o1 {code: marznet:abc}');
+    await tester.tap(find.text('I could not deliver it'));
+    await _settle(tester);
+    await tester.tap(find.text('They refused it'));
+    await tester.tap(find.text('Save'));
+    await _settle(tester);
+    expect(said.last, 'reportAttempt o1 {reason: refused, words: }');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a buyer sees their PIN while it is on the way, and the seller never does', (tester) async {
+    final said = <String>[];
+    Widget page({required bool selling, required bool lapsed}) => OrderPage(
+          key: UniqueKey(),
+          order: _sold('local', status: 'on_the_way'),
+          selling: selling,
+          watch: (_) => const Stream.empty(),
+          track: (_) async {},
+          step: (endpoint, id, [more = const {}]) async => said.add('$endpoint $id'),
+          watchSecret: (_) => Stream.value(
+            DeliverySecret(
+              pin: '004217',
+              code: 'abcdefghijklmnopqrstuv',
+              expiresAt: DateTime.now().add(Duration(hours: lapsed ? -1 : 1)),
+            ),
+          ),
+        );
+    await _pump(tester, page(selling: false, lapsed: false), height: 2200);
+    expect(find.text('004 217'), findsOneWidget);
+    expect(find.text('Cancel this order'), findsNothing);
+    await tester.tap(find.text('Make a new PIN'));
+    await _settle(tester);
+    expect(said, ['newDeliveryPin o1']);
+    await _pump(tester, page(selling: false, lapsed: true), height: 2200);
+    expect(find.text('004 217'), findsNothing);
+    expect(find.textContaining('has run out'), findsOneWidget);
+    await _pump(tester, page(selling: true, lapsed: false), height: 2200);
+    expect(find.text('004 217'), findsNothing);
+    expect(find.text('Confirm delivery'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

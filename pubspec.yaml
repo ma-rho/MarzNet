@@ -62,6 +62,9 @@ dependencies:
   # Takes payments, so card details never touch MarzNet.
   flutter_stripe: ^17.0.0
   material_ui: any
+  # The buyer's delivery QR code, and the seller's scanner for it.
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.4.2
   # Opens Stripe's page where sellers sign up.
   url_launcher: ^6.3.0
 

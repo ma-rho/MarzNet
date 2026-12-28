@@ -146,6 +146,10 @@ class Server {
         wait: const Duration(minutes: 1),
       );
 
+  /// One step of a delivery the seller makes: see functions/src/local.ts.
+  static Future<void> localStep(String endpoint, String orderId, [Map<String, dynamic> more = const {}]) =>
+      _call(endpoint, {'orderId': orderId, ...more});
+
   /// Asks the carrier for news of an order. It shows in the order itself.
   static Future<void> trackOrder(String orderId) => _call('trackOrder', {'orderId': orderId});
 
