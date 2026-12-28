@@ -265,7 +265,10 @@ class _MapPageState extends State<_MapPage> {
   void _moved() {
     final now = widget.position.value;
     // They arrived, or stopped sharing.
-    if (now == null) return void Navigator.of(context).maybePop();
+    if (now == null) {
+      Navigator.of(context).maybePop();
+      return;
+    }
     setState(() => _last = now);
   }
 
