@@ -168,7 +168,7 @@ async function share({ uid, input, key, media, sells, target, save }: Shared) {
   }
 }
 
-const heavy = { memory: '1GiB', timeoutSeconds: 180, concurrency: 1, maxInstances: 5, secrets: [auddKey] };
+const heavy = { memory: '1GiB' as const, timeoutSeconds: 180, concurrency: 1, maxInstances: 5, secrets: [auddKey] };
 
 /** Shares photos or a video with a sound. Posts without one go straight to the database. */
 export const sharePost = endpoint(async (uid, input) => {
