@@ -936,6 +936,16 @@ test('a bank dispute holds the money until the bank decides', async () => {
   // Not sent yet: nobody can be refunded twice.
   const lamp = await buy('lamp3');
   await complain(lamp);
+  await fails(sue.call('markSent', lamp.it), 'failed-precondition', /bank/);
+  // Nor can a local delivery start. One that is on its way can be finished.
+  const door = await buy('door', { method: 'local' });
+  const held = await complain(door);
+  for (const start of ['markReady', 'startDelivery', 'makeDriverLink']) await fails(sue.call(start, door.it), 'failed-precondition', /bank/);
+  await held.end('won');
+  await sue.call('startDelivery', door.it);
+  await complain(door);
+  await sue.call('markArrived', door.it);
+  assert.equal((await door.now()).status, 'arrived');
   await fails(sue.call('cancelOrder', { ...lamp.it, reason: 'x' }), 'failed-precondition', /bank/);
   await db.doc(`staff/${cat.uid}`).delete();
 });

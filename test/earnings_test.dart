@@ -180,8 +180,31 @@ void main() {
         watchLive: (_) => const Stream<LivePosition?>.empty(),
       ),
     );
-    expect(find.textContaining('Do not send this yet.'), findsOneWidget);
+    expect(find.text('On hold. Do not send it'), findsOneWidget);
     expect(find.text('Cancel this order'), findsNothing);
+    expect(find.text('Mark as on the way'), findsNothing);
+    // No way to start, however it is delivered. One on its way can be finished.
+    for (final (method, status, start) in [
+      ('local', 'paid', 'Start delivery'),
+      ('local', 'ready', 'Send a driver instead'),
+      ('local', 'on_the_way', 'I have arrived'),
+      ('collection', 'paid', 'The buyer has collected it'),
+    ]) {
+      for (final held in [true, false]) {
+        await _show(
+          tester,
+          OrderPage(
+            order: _order(method, status, {if (held) 'dispute': {'state': 'open'}}),
+            selling: true,
+            watch: (_) => const Stream.empty(),
+            track: (_) async {},
+            watchLive: (_) => const Stream<LivePosition?>.empty(),
+          ),
+        );
+        final open = !held || status == 'on_the_way';
+        expect(find.text(start), open ? findsOneWidget : findsNothing, reason: '$method $status $held');
+      }
+    }
     await _show(
       tester,
       CasePage(

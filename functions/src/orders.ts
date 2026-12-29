@@ -169,11 +169,20 @@ export const markSent = endpoint(async (uid, input) => {
   if (order.delivery.method === 'local') throw new HttpsError('failed-precondition', 'Update the app, then press Start delivery.');
   if (isLive(order) && !order.label?.parcelId) throw new HttpsError('failed-precondition', 'Get the label first.');
   await getFirestore().runTransaction(async (transaction) => {
-    if ((await transaction.get(ref)).data()!.status === 'cancelled') throw new HttpsError('failed-precondition', 'This order was cancelled. Do not send it.');
+    const now = (await transaction.get(ref)).data()!;
+    if (now.status === 'cancelled') throw new HttpsError('failed-precondition', 'This order was cancelled. Do not send it.');
+    mayStart(now);
     await moveOn(transaction, ref, 'on_the_way', 'seller', link ? { 'tracking.url': link } : {});
   });
   return {};
 });
+
+/** Nothing is sent while the buyer's bank may take the money back. What is already on its way carries on. */
+export function mayStart(order: DocumentData) {
+  if (order.dispute?.state === 'open') {
+    throw new HttpsError('failed-precondition', 'The buyer\u2019s bank is checking this payment. Do not send anything until it is settled.');
+  }
+}
 
 /** The seller says that the buyer came for it. The buyer still has to agree. */
 export const markCollected = endpoint(async (uid, input) => {
@@ -182,6 +191,7 @@ export const markCollected = endpoint(async (uid, input) => {
   await getFirestore().runTransaction(async (transaction) => {
     const order = (await transaction.get(ref)).data()!;
     if (order.delivery.method !== 'collection' || order.status !== 'paid') throw new HttpsError('failed-precondition', 'This order is not waiting to be collected.');
+    mayStart(order);
     transaction.update(ref, { status: 'arrived', ...askTheBuyer() });
     note(transaction, ref, 'collected', 'seller');
     tell(transaction, {

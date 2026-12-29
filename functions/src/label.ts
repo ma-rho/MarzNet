@@ -5,7 +5,7 @@ import { projectID } from 'firebase-functions/params';
 import { live, type Packed } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import { id, oneOf } from './input.js';
-import { cancelLabel } from './orders.js';
+import { cancelLabel, mayStart } from './orders.js';
 import { pickupOf, type Pickup } from './pickup.js';
 import { livePrice, measured, sendcloud, shippingKey, type LiveMethod } from './shipping.js';
 
@@ -67,6 +67,7 @@ export const makeLabel = endpoint(async (uid, input) => {
   const method = order.delivery.method as LiveMethod;
   if (!(live as readonly string[]).includes(method)) throw new HttpsError('failed-precondition', 'You arrange the delivery of this one yourself.');
   if (order.status !== 'paid') throw new HttpsError('failed-precondition', 'This order cannot be sent now.');
+  mayStart(order);
   if (handover === 'pickup' && method !== 'royal_mail') {
     throw new HttpsError('failed-precondition', 'InPost does not pick up from your home. Drop it at any InPost locker.');
   }

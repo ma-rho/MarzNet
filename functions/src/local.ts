@@ -7,7 +7,7 @@ import { nowDelivered, reportFor } from './money.js';
 import { InputError, oneOf, text, type Input } from './input.js';
 import { hide, newTrip, routesKey, share, stopSharing } from './live.js';
 import { tell } from './notifications.js';
-import { note, theirs, whatOf } from './orders.js';
+import { mayStart, note, theirs, whatOf } from './orders.js';
 
 /** Deliveries by the seller's own hands. Only the buyer's PIN or QR code finishes one. */
 
@@ -94,6 +94,7 @@ const shown = (order: Record<string, any>) => {
 export const markReady = endpoint(async (uid, input) => {
   const ref = await mine(uid, input);
   await change(ref, ['paid'], (transaction, order) => {
+    mayStart(order);
     transaction.update(ref, { status: 'ready' });
     note(transaction, ref, 'ready', 'seller');
     tell(transaction, {
@@ -107,6 +108,7 @@ export const markReady = endpoint(async (uid, input) => {
 /** The seller sets off. The buyer gets a PIN and a QR code to give them at the door. */
 export async function setOff(ref: DocumentReference, by: Courier) {
   await change(ref, ['paid', 'ready', 'attempted'], async (transaction, order) => {
+    mayStart(order);
     const made = (await transaction.get(checksOf(ref))).data()?.made ?? 0;
     newSecret(transaction, ref, made + 1);
     newTrip(transaction, ref);
