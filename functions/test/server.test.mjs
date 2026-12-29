@@ -257,3 +257,24 @@ test('a library sound goes on a post, and comes off when it is taken down', asyn
   assert.ok(await stored(`user_uploads/${ben.uid}/v.mp4`));
   await db.doc(`staff/${ben.uid}`).delete();
 });
+
+test('tags that should not be there come off, and the rest are told', async () => {
+  const { id: listing } = await ann.call('saveListing', item(ann.uid));
+  const [eve, dan] = ['eve', 'dan'].map((name) => `${name}-${Date.now()}`);
+  for (const uid of [eve, dan]) await db.doc(`users/${uid}`).set({ uid, username: uid });
+  await db.doc(`users/${eve}/blocked/${ben.uid}`).set({});
+  const shared = { type: 'main_post', authorId: ben.uid, caption: '', media: [], likes: [], commentCount: 0 };
+  await db.doc('posts/with-tags').set({ ...shared, taggedPeople: [dan, eve, 'nobody'], taggedItems: [listing, 'gone', 'with-tags'] });
+  await until('checking tags', async () => (await post('with-tags')).taggedPeople?.length === 1);
+  const now = await post('with-tags');
+  assert.deepEqual([now.taggedPeople, now.taggedItems], [[dan], [listing]]);
+  const told = (uid) => db.doc(`users/${uid}/notifications/tagged-with-tags`).get();
+  assert.equal((await told(dan)).data().postId, 'with-tags');
+  assert.match((await told(dan)).data().title, /^ben tagged you/);
+  assert.equal((await told(eve)).exists, false);
+
+  // Nobody real left means no list at all.
+  await db.doc('posts/bad-tags').set({ ...shared, taggedPeople: ['nobody'], taggedItems: ['gone'] });
+  await until('clearing tags', async () => (await post('bad-tags')).taggedPeople === undefined);
+  assert.equal((await post('bad-tags')).taggedItems, undefined);
+});

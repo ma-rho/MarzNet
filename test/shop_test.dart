@@ -3,9 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/cart_page.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/people.dart';
+import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/shop_bar.dart';
+import 'package:myapp/widgets/tag_pages.dart';
 
 Future<void> _pump(WidgetTester tester, Widget child, {double textScale = 1}) async {
   tester.view.physicalSize = const Size(320, 700);
@@ -142,12 +145,127 @@ void main() {
     expect(find.byType(ItemCard), findsNothing);
   });
 
-  testWidgets('choosing an item explains when there are none', (tester) async {
-    await _pump(tester, ItemPicker(items: Future.value(const [])));
-    await tester.pump();
-    expect(find.textContaining('nothing for sale yet'), findsOneWidget);
-    await _pump(tester, ItemPicker(key: UniqueKey(), items: Future.value(const [listing])));
-    await tester.pump();
-    expect(find.text('Green work jacket'), findsOneWidget);
+  testWidgets('items are tagged from your own shop or a search', (tester) async {
+    final asked = <String>[];
+    List<FeedPost>? chosen;
+    Future<void> open(List<FeedPost> already) async {
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => chosen = await Navigator.push<List<FeedPost>>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => TagItemsPage(
+                  chosen: already,
+                  find: (query) async {
+                    asked.add(query);
+                    return query == 'jacket' ? const [listing] : const [];
+                  },
+                ),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+        textScale: 1.3,
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    await open(const []);
+    expect(find.text('Nothing of yours is for sale'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'jacket');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(asked, ['', 'jacket']);
+    await tester.tap(find.byIcon(Icons.add_circle_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tag 1'));
+    await tester.pumpAndSettle();
+    expect([for (final item in chosen!) item.id], [listing.id]);
+
+    // No more than five, and a chosen one can be taken off.
+    await open([
+      for (var i = 0; i < 5; i++) FeedPost(id: 'item$i', data: listing.data),
+    ]);
+    await tester.enterText(find.byType(TextField), 'jacket');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byIcon(Icons.add_circle_outline),
+      80,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.byIcon(Icons.add_circle_outline));
+    await tester.pumpAndSettle();
+    expect(find.text('You can tag up to 5 items.'), findsOneWidget);
+    expect(find.text('Tag 5'), findsOneWidget);
+    tester.takeException();
+  });
+
+  testWidgets('people are tagged, up to ten', (tester) async {
+    Map<String, Person>? chosen;
+    await _pump(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => chosen = await Navigator.push<Map<String, Person>>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => TagPeoplePage(
+                chosen: {for (var i = 0; i < 9; i++) 'p$i': (name: 'person$i', imageUrl: null)},
+                me: 'me',
+                find: (_) async => {
+                  for (final uid in ['ann', 'ben']) uid: (name: 'name-$uid', imageUrl: null),
+                },
+              ),
+            ),
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'name');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('name-ann'));
+    await tester.tap(find.text('name-ben'));
+    await tester.pumpAndSettle();
+    expect(find.text('You can tag up to 10 people.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tag 10'));
+    await tester.pumpAndSettle();
+    expect(chosen!.keys, contains('ann'));
+    expect(chosen!.keys, isNot(contains('ben')));
+  });
+
+  test('tags are written once each, with your own item as the main one', () {
+    FeedPost item(String id, String seller) =>
+        FeedPost(id: id, data: {'type': 'product', 'authorId': seller});
+    final tags = PostTags(
+      people: const {'ann': (name: 'Ann', imageUrl: null)},
+      items: [item('a', 'ann'), item('b', 'me'), item('c', 'me')],
+      commentsOff: true,
+    );
+    expect(tags.toMap('me'), {
+      'productId': 'b',
+      'taggedItems': ['a', 'c'],
+      'taggedPeople': ['ann'],
+      'commentsOff': true,
+    });
+    expect(const PostTags().toMap('me'), isEmpty);
+    expect(taggedItems({'productId': 'b', 'taggedItems': ['a', 'b', 3]}), ['b', 'a']);
+    expect(taggedPeople(const {'taggedPeople': 'ann'}), isEmpty);
+    // Items for sale always take comments.
+    expect(commentsAreOff(const {'type': 'video', 'commentsOff': true}), isTrue);
+    expect(commentsAreOff(const {'type': 'product', 'commentsOff': true}), isFalse);
+    expect(TaggedPeopleLine.words(['a', 'b'], 0), 'With a and b');
+    expect(TaggedPeopleLine.words(['a', 'b'], 1), 'With a, b and 1 other');
+    expect(TaggedPeopleLine.words(['a'], 0), 'With a');
   });
 }

@@ -12,6 +12,7 @@ import { asInput, id, InputError, oneOf, text, whole, type Input } from './input
 import { countToday } from './limits.js';
 import { ownUpload, readPhotos } from './listing.js';
 import { tell } from './notifications.js';
+import { readTags } from './post-tags.js';
 import { bucket, db, publicUrl } from './sound-endpoints.js';
 
 /**
@@ -175,14 +176,16 @@ export const sharePost = endpoint(async (uid, input) => {
     const item = (await db().doc(`posts/${productId}`).get()).data();
     if (item?.type !== 'product' || item.authorId !== uid) throw new InputError('You can only link an item that you sell.');
   }
+  const tags = readTags(input, uid);
   const target = db().doc(`posts/${postId}`);
   await share({
-    uid, input, key: postId, media, target, sells: productId !== null,
+    uid, input, key: postId, media, target, sells: productId !== null || tags.taggedItems !== undefined,
     save: (transaction, { media: finished, sound }) => transaction.create(target, {
       type, caption, media: finished, sound,
       // Lists and older versions of the app show this picture.
       mediaUrl: type === 'video' ? finished[0]!.poster : finished[0]!.url,
       ...(productId && { productId }),
+      ...tags,
       authorId: uid, timestamp: FieldValue.serverTimestamp(), likes: [], commentCount: 0,
     }),
   });

@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/shop/item_page.dart';
@@ -11,6 +12,22 @@ Future<void> openPost(BuildContext context, FeedPost post) => Navigator.of(conte
             post.type == 'product' ? ItemPage(post: post) : PostDetailPage(post: post),
       ),
     );
+
+/// Opens a post from its ID, or says that it is gone.
+Future<void> openPostById(BuildContext context, String id) async {
+  FeedPost? post;
+  try {
+    final doc = await FirebaseFirestore.instance.collection('posts').doc(id).get();
+    if (doc.exists) post = FeedPost.of(doc);
+  } catch (e) {
+    debugPrint('Could not open a post: $e');
+  }
+  if (!context.mounted) return;
+  if (post != null) return openPost(context, post);
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(content: Text('That post is no longer here.')));
+}
 
 /// The post that was tapped, followed by the rest from the same person.
 class PostDetailPage extends StatefulWidget {

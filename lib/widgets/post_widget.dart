@@ -6,17 +6,18 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
-import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/music_player.dart';
 import 'package:myapp/widgets/photo_carousel.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/shop_bar.dart';
+import 'package:myapp/widgets/tag_pages.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
 /// One post in a feed.
@@ -119,13 +120,15 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                   onBuy: buy,
                 ),
               ),
-            if (price == null && postText('productId').isNotEmpty)
+            if (taggedItems(post) case final items when price == null && items.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: LinkedItem(
-                  key: ValueKey('item ${postText('productId')}'),
-                  itemId: postText('productId'),
-                ),
+                child: TaggedItems(ids: items),
+              ),
+            if (taggedPeople(post) case final people when people.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TaggedPeopleLine(key: ValueKey(people.join()), uids: people),
               ),
             _actions(comments),
             if (words.isNotEmpty)
@@ -133,7 +136,7 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                 child: Caption(author: author?.name ?? '', text: words),
               ),
-            if (comments > 0)
+            if (comments > 0 && !commentsAreOff(post))
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: openComments,
@@ -222,13 +225,15 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
             onPressed: toggleLike,
           ),
           if (likeCount > 0) Text('$likeCount', style: count),
-          IconButton(
-            tooltip: 'Comments',
-            color: scheme.onSurface,
-            icon: const MarzIcon(MarzIcons.comment, size: 25),
-            onPressed: openComments,
-          ),
-          if (comments > 0) Text('$comments', style: count),
+          if (!commentsAreOff(post)) ...[
+            IconButton(
+              tooltip: 'Comments',
+              color: scheme.onSurface,
+              icon: const MarzIcon(MarzIcons.comment, size: 25),
+              onPressed: openComments,
+            ),
+            if (comments > 0) Text('$comments', style: count),
+          ],
           Builder(
             builder: (button) => IconButton(
               tooltip: 'Share',

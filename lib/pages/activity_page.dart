@@ -236,7 +236,7 @@ class MessageRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final order = message.orderId;
+    final order = message.orderId, post = message.postId;
     final row = Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
       child: Row(
@@ -272,7 +272,7 @@ class MessageRow extends StatelessWidget {
               ),
             ),
           ),
-          if (order != null)
+          if (order != null || post != null)
             Padding(
               padding: const EdgeInsets.only(left: 8, top: 2),
               child: Icon(Icons.chevron_right, size: 20, color: scheme.onSurfaceVariant),
@@ -280,8 +280,11 @@ class MessageRow extends StatelessWidget {
         ],
       ),
     );
-    if (order == null) return row;
-    return InkWell(onTap: () => openOrder(context, order), child: row);
+    if (order == null && post == null) return row;
+    return InkWell(
+      onTap: () => order != null ? openOrder(context, order) : openPostById(context, post!),
+      child: row,
+    );
   }
 }
 

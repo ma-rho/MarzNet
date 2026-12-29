@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/shop/listing.dart';
@@ -15,14 +16,14 @@ typedef ChosenFile = ({String name, Uint8List bytes});
 
 /// What someone wants to share.
 sealed class PostDraft {
-  const PostDraft({this.itemId});
+  const PostDraft({this.tags = const PostTags()});
 
-  /// One of the author's own listings that this post points to.
-  final String? itemId;
+  /// Who and what it is about.
+  final PostTags tags;
 }
 
 class PhotoDraft extends PostDraft {
-  const PhotoDraft({required this.photos, required this.caption, this.sound, super.itemId});
+  const PhotoDraft({required this.photos, required this.caption, this.sound, super.tags});
 
   final List<ChosenFile> photos;
   final String caption;
@@ -35,7 +36,7 @@ class VideoDraft extends PostDraft {
     required this.caption,
     this.cover,
     this.sound,
-    super.itemId,
+    super.tags,
   });
 
   final XFile video;
@@ -52,7 +53,7 @@ class MusicDraft extends PostDraft {
     required this.title,
     required this.artist,
     required this.caption,
-    super.itemId,
+    super.tags,
   });
 
   final ChosenFile file;
@@ -142,7 +143,7 @@ class PostService {
           };
       }
       final post = FirebaseFirestore.instance.collection('posts').doc();
-      if (draft.itemId != null) fields['productId'] = draft.itemId;
+      fields.addAll(draft.tags.toMap(uid));
       if (sound != null) {
         onProgress('Adding the sound', null);
         await shareWithSound('sharePost', post, {...fields, 'sound': sound.toMap()});

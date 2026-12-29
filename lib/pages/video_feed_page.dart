@@ -9,17 +9,18 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
-import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
+import 'package:myapp/widgets/tag_pages.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 import 'package:myapp/widgets/when_watched.dart';
 
@@ -373,10 +374,10 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (postText('productId').isNotEmpty)
+              if (taggedItems(post) case final items when items.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: LinkedItem(itemId: postText('productId'), overVideo: true),
+                  child: TaggedItems(ids: items, overVideo: true),
                 ),
               Row(
                 children: [
@@ -409,6 +410,8 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
                   FollowButton(uid: authorId, compact: true),
                 ],
               ),
+              if (taggedPeople(post) case final people when people.isNotEmpty)
+                TaggedPeopleLine(uids: people, overVideo: true),
               if (PostSound.of(post) case final sound?)
                 PostSoundLine(sound: sound, overPicture: true),
               if (caption.isNotEmpty) ...[
@@ -440,12 +443,13 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             count: likeCount,
             onPressed: toggleLike,
           ),
-          _Action(
-            icon: _icon(MarzIcons.comment),
-            tooltip: 'Comments',
-            count: comments,
-            onPressed: openComments,
-          ),
+          if (!commentsAreOff(post))
+            _Action(
+              icon: _icon(MarzIcons.comment),
+              tooltip: 'Comments',
+              count: comments,
+              onPressed: openComments,
+            ),
           ListenableBuilder(
             listenable: PostList.saved,
             builder: (context, _) {

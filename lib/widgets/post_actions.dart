@@ -9,6 +9,7 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/services/share_service.dart';
 import 'package:myapp/shop/checkout_page.dart';
 import 'package:myapp/shop/delivery.dart';
@@ -103,6 +104,7 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
   Future<void> openComments() async {
     final reader = me;
     if (reader == null) return say('Sign in to read and add comments.');
+    if (commentsAreOff(post)) return say('Comments are turned off for this post.');
     await showComments(
       context,
       CommentSection(postId: postId, postAuthorId: authorId, currentUserId: reader),
@@ -183,6 +185,24 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (isOwn && post['type'] != 'product')
+              ListTile(
+                leading: const Icon(Icons.chat_bubble_outline),
+                title: Text(commentsAreOff(post) ? 'Turn on comments' : 'Turn off comments'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _switchComments();
+                },
+              ),
+            if (me != null && taggedPeople(post).contains(me))
+              ListTile(
+                leading: const Icon(Icons.person_remove_outlined),
+                title: const Text('Remove me from this post'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _untagMe();
+                },
+              ),
             if (isOwn)
               ListTile(
                 leading: const Icon(Icons.delete_outline),
@@ -224,6 +244,32 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     );
     if (delete == true && mounted) await deletePost();
   }
+
+  Future<void> _change(Map<String, dynamic> change, String done) async {
+    try {
+      await postRef.update(change);
+      final latest = (await postRef.get()).data();
+      if (!mounted) return;
+      if (latest != null) setState(() => post = latest);
+      say(done);
+    } catch (e) {
+      debugPrint('Could not change the post: $e');
+      if (mounted) say('That did not work. Please try again.');
+    }
+  }
+
+  Future<void> _switchComments() {
+    final off = !commentsAreOff(post);
+    return _change(
+      {'commentsOff': off},
+      off ? 'Comments are off. Nobody can see or add them.' : 'Comments are on again.',
+    );
+  }
+
+  Future<void> _untagMe() => _change(
+        {'taggedPeople': FieldValue.arrayRemove([me])},
+        'You are no longer on this post.',
+      );
 
   Future<void> deletePost() async {
     final sure = await showDialog<bool>(
