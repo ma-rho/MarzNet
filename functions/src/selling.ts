@@ -84,8 +84,8 @@ function explain(error: unknown): never {
 /** Starts or carries on signing up to sell. Answers with Stripe's page for this person. */
 export const startSelling = endpoint(async (uid, input) => {
   const known = (await recordOf(uid).get()).data()?.accountId as string | undefined;
-  if (!known && input.agreed !== true) throw new InputError('Agree to the rules for sellers first.');
   const born = known ? null : readBirth(input.born, new Date());
+  if (!known && input.agreed !== true) throw new InputError('Agree to the rules for sellers first.');
   try {
     await connectWebhooks();
     let accountId = known;

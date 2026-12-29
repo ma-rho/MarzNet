@@ -84,10 +84,11 @@ class Server {
   static Future<SellerState> checkSelling() async =>
       SellerState.read(await _call('checkSelling', const {}));
 
-  /// Stripe's page to sign up to sell, or to carry on. [born] is only needed
-  /// the first time, as "1990-05-17".
+  /// Agrees to the rules for sellers, for people who sold before there were any.
   static Future<void> agreeToSell() => _call('agreeToSell', const {});
 
+  /// Stripe's page to sign up to sell, or to carry on. [born] is only needed
+  /// the first time, as "1990-05-17".
   static Future<Uri> startSelling({String? born, bool agreed = false}) async => Uri.parse(
         (await _call(
           'startSelling',
