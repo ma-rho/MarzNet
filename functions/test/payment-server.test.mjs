@@ -74,6 +74,7 @@ const stand = createServer(async (request, response) => {
     return answer(bank.payouts.at(-1));
   }
   if (path.startsWith('/payouts/')) return answer(bank.payouts.find((one) => path.endsWith(`/${one.id}`) && one.account === inside) ?? {});
+  if (path === '/disputes') return answer({ data: [...disputes.values()] });
   if (path.startsWith('/disputes/')) {
     const one = disputes.get(path.split('/')[2]);
     return one ? answer(one) : answer({ error: { code: 'resource_missing' } }, 404);
@@ -908,6 +909,24 @@ test('a bank dispute holds the money until the bank decides', async () => {
   const now = await stool.now();
   assert.deepEqual([now.status, now.cancelled.by, now.money.state, now.refund], ['cancelled', 'bank', 'returned', undefined]);
   assert.equal(refunds.length, before, 'the bank already paid the buyer back');
+
+  // The bank is quicker than the order: the report is asked for again.
+  await item('clock2');
+  const { checkoutId } = await bob.call('startCheckout', order('clock2', { delivery: { [sue.uid]: 'courier' } }));
+  const { paymentId } = (await db.doc(`checkouts/${checkoutId}`).get()).data();
+  pay(paymentOf(checkoutId));
+  disputes.set('du_quick', { id: 'du_quick', status: 'needs_response', reason: 'fraudulent', payment_intent: paymentId });
+  assert.equal(await webhook({ type: 'charge.dispute.created', data: { object: { id: 'du_quick' } } }), 500);
+  await bob.call('checkPayment', { checkoutId });
+  const clock = async () => (await db.doc(`orders/${checkoutId}-1`).get()).data();
+  assert.equal((await clock()).dispute, undefined);
+  // And if no report ever comes, the timer finds it, and how it ended.
+  const { catchUpDisputes } = await import('../lib/disputes.js');
+  await catchUpDisputes();
+  assert.deepEqual([(await clock()).dispute.id, (await clock()).dispute.state], ['du_quick', 'open']);
+  disputes.get('du_quick').status = 'won';
+  await catchUpDisputes();
+  assert.deepEqual([(await clock()).dispute.state, (await clock()).status], ['won', 'paid']);
 
   // Not sent yet: nobody can be refunded twice.
   const lamp = await buy('lamp3');

@@ -9,7 +9,7 @@ import { InputError, id, type Input } from './input.js';
 import { tell } from './notifications.js';
 import { syncAccount } from './selling.js';
 import { clearOldPositions } from './live.js';
-import { syncDispute } from './disputes.js';
+import { catchUpDisputes, syncDispute } from './disputes.js';
 import { syncPayout } from './money.js';
 import { payBackRest } from './orders.js';
 import { tidyPhone } from './pickup.js';
@@ -273,6 +273,7 @@ export const cancelCheckout = endpoint(
 export const releaseCheckouts = onSchedule({ schedule: 'every 10 minutes', secrets: [stripeKey], maxInstances: 1, timeoutSeconds: 120 }, releaseOld);
 
 export async function releaseOld() {
+  await catchUpDisputes().catch((error) => console.error('Disputes were not checked:', error instanceof Error ? error.message : 'unknown'));
   await clearOldPositions().catch((error) => console.error('Old positions were not cleared:', error instanceof Error ? error.message : 'unknown'));
   const old = await getFirestore().collection('checkouts')
     .where('status', '==', 'paying').where('holdUntil', '<', Timestamp.now()).limit(50).get();

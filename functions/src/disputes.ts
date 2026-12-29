@@ -34,7 +34,29 @@ export async function syncDispute(id: string) {
   const { metadata } = await stripe<{ metadata?: { checkoutId?: string } }>('GET', `/payment_intents/${dispute.payment_intent}`);
   if (!/^\w{1,40}$/.test(metadata?.checkoutId ?? '')) return;
   const orders = await getFirestore().collection('orders').where('checkoutId', '==', metadata!.checkoutId).get();
+  // A bank can be this quick. Stripe reports it again, and the timer looks too.
+  if (orders.empty) throw new Error(`Dispute ${id} came before its order`);
   for (const { ref } of orders.docs) await apply(ref, dispute, verdictOf(dispute.status));
+}
+
+const recently = 14 * 24 * 60 * 60;
+
+/** Disputes whose report never arrived, or came at a bad moment. */
+export async function catchUpDisputes(now = Date.now()) {
+  const orders = getFirestore().collection('orders');
+  const { data } = await stripe<{ data: Dispute[] }>('GET', '/disputes', { limit: 100, created: { gte: Math.floor(now / 1000) - recently } });
+  const known = new Map((await orders.where('dispute.state', '==', 'open').limit(100).get()).docs.map((one) => [one.data().dispute.id as string, 'open' as Verdict]));
+  const due = new Set(known.keys());
+  for (const { id, status } of data) {
+    if (known.get(id) === verdictOf(status)) due.delete(id);
+    else if (!known.has(id)) {
+      const [order] = (await orders.where('dispute.id', '==', id).limit(1).get()).docs;
+      if (order?.data().dispute.state !== verdictOf(status)) due.add(id);
+    }
+  }
+  for (const id of due) {
+    await syncDispute(id).catch((error) => console.error(`Dispute ${id} is not up to date:`, error instanceof Error ? error.message : 'unknown'));
+  }
 }
 
 async function apply(ref: DocumentReference, dispute: Dispute, verdict: Verdict) {
