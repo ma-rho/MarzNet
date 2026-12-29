@@ -1,137 +1,142 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:myapp/services/account_details.dart';
 import 'package:myapp/services/email_choices.dart';
 import 'package:myapp/services/phone_alerts.dart';
-import 'package:myapp/settings/cases_page.dart';
+import 'package:myapp/settings/account_pages.dart';
+import 'package:myapp/settings/profile_menu.dart';
 import 'package:myapp/shop/address_page.dart';
-import 'package:myapp/shop/delivery_settings_page.dart';
-import 'package:myapp/shop/earnings_page.dart';
-import 'package:myapp/shop/orders_page.dart';
-import 'package:myapp/shop/selling_page.dart';
-import 'package:myapp/widgets/orbit.dart';
 
-/// Orders, deliveries, notifications and help.
-class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key, this.staff = isStaff});
+/// The person's account, what MarzNet tells them, and where things are sent.
+/// Everything else is in the menu on their profile.
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({
+    super.key,
+    this.account = const AccountDetails(),
+    this.loadUsername = _myUsername,
+  });
 
-  final Future<bool> Function() staff;
+  final AccountDetails account;
+  final Future<String> Function() loadUsername;
+
+  static Future<String> _myUsername() => usernameOf(FirebaseAuth.instance.currentUser!.uid);
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Settings')),
-        body: ListView(
-          children: [
-            const _Entry(
-              icon: Icon(Icons.receipt_long_outlined),
-              title: 'Orders',
-              note: 'What you buy and sell',
-              page: OrdersPage(),
-            ),
-            const _Entry(
-              icon: Icon(Icons.local_shipping_outlined),
-              title: 'Live tracking',
-              note: 'Deliveries on their way',
-              page: OrdersPage.onTheWay(),
-            ),
-            const _Entry(
-              icon: Icon(Icons.place_outlined),
-              title: 'Addresses',
-              note: 'Where you want things sent',
-              page: AddressesPage(),
-            ),
-            const _Entry(
-              icon: Icon(Icons.storefront_outlined),
-              title: 'Selling',
-              note: 'Sign up to sell, and get paid',
-              page: SellingPage(),
-            ),
-            const _Entry(
-              icon: Icon(Icons.payments_outlined),
-              title: 'Earnings',
-              note: 'Your money, payments and invoices',
-              page: EarningsPage(),
-            ),
-            const _Entry(
-              icon: Icon(Icons.inventory_2_outlined),
-              title: 'Delivery options',
-              note: 'How you deliver what you sell',
-              page: DeliverySettingsPage(),
-            ),
-            _Entry(
-              icon: const Icon(Icons.notifications_none),
-              title: 'Notifications',
-              note: 'What MarzNet tells you about',
-              page: NotificationsPage(),
-            ),
-            const _Entry(
-              icon: Icon(Icons.help_outline),
-              title: 'Help',
-              page: _NothingYet(title: 'Help', message: 'Help will be here soon.'),
-            ),
-            _ForStaff(staff: staff),
-          ],
-        ),
-      );
+  State<SettingsPage> createState() => _SettingsPageState();
 }
 
-/// Shows only to MarzNet's staff.
-class _ForStaff extends StatefulWidget {
-  const _ForStaff({required this.staff});
-
-  final Future<bool> Function() staff;
-
-  @override
-  State<_ForStaff> createState() => _ForStaffState();
-}
-
-class _ForStaffState extends State<_ForStaff> {
-  late final _staff = widget.staff();
+class _SettingsPageState extends State<SettingsPage> {
+  SignInDetails? _details;
+  String? _username;
+  String? _error;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-        future: _staff,
-        builder: (context, snapshot) => snapshot.data != true
-            ? const SizedBox()
-            : const _Entry(
-                icon: Icon(Icons.gavel_outlined),
-                title: 'Problems to settle',
-                note: 'For MarzNet staff',
-                page: CasesPage(),
-              ),
-      );
-}
+  void initState() {
+    super.initState();
+    _load();
+  }
 
-class _Entry extends StatelessWidget {
-  const _Entry({required this.icon, required this.title, this.note, required this.page});
+  Future<void> _load() async {
+    try {
+      final (details, username) = await (widget.account.load(), widget.loadUsername()).wait;
+      if (mounted) {
+        setState(() {
+          _details = details;
+          _username = username;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      debugPrint('Could not load the account: $e');
+      if (mounted) {
+        setState(() => _error = 'Your account could not be loaded. Tap to try again.');
+      }
+    }
+  }
 
-  final Widget icon;
-  final String title;
-  final String? note;
-  final Widget page;
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        leading: icon,
-        title: Text(title),
-        subtitle: note == null ? null : Text(note!),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => page),
-        ),
-      );
-}
-
-class _NothingYet extends StatelessWidget {
-  const _NothingYet({required this.title, required this.message});
-
-  final String title;
-  final String message;
+  Future<void> _open(Widget page) async {
+    final changed = await Navigator.of(context).push<Object?>(
+      MaterialPageRoute(builder: (_) => page),
+    );
+    if (changed == true) await _load();
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: EmptyState(title: 'Nothing here yet', message: message),
-      );
+  Widget build(BuildContext context) {
+    final details = _details, username = _username;
+    final ready = details != null && username != null;
+    final signsInHere = details?.hasPassword ?? true;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          const MenuHeading('Account'),
+          if (_error case final error?)
+            ListTile(leading: const Icon(Icons.refresh), title: Text(error), onTap: _load),
+          MenuEntry(
+            icon: Icons.alternate_email,
+            title: 'Username',
+            note: username,
+            onTap: ready ? () => _open(UsernamePage(username: username)) : null,
+          ),
+          MenuEntry(
+            icon: Icons.mail_outline,
+            title: 'Email',
+            note: details?.email,
+            onTap: ready
+                ? () => _open(
+                      signsInHere
+                          ? EmailPage(email: details.email, account: widget.account)
+                          : const GoogleAccountPage(title: 'Email'),
+                    )
+                : null,
+          ),
+          MenuEntry(
+            icon: Icons.phone_iphone,
+            title: 'Mobile number',
+            note: details == null
+                ? null
+                : details.phone.isEmpty
+                    ? 'Not added'
+                    : details.phone,
+            onTap: ready
+                ? () => _open(PhoneNumberPage(phone: details.phone, account: widget.account))
+                : null,
+          ),
+          MenuEntry(
+            icon: Icons.lock_outline,
+            title: 'Password',
+            note: details == null
+                ? null
+                : signsInHere
+                    ? 'Change your password'
+                    : 'You sign in with Google',
+            onTap: ready
+                ? () => _open(
+                      signsInHere
+                          ? PasswordPage(account: widget.account)
+                          : const GoogleAccountPage(title: 'Password'),
+                    )
+                : null,
+          ),
+          const MenuHeading('Preferences'),
+          MenuEntry(
+            icon: Icons.notifications_none,
+            title: 'Notifications',
+            note: 'Alerts on this phone, and emails',
+            onTap: () => _open(NotificationsPage()),
+          ),
+          MenuEntry(
+            icon: Icons.place_outlined,
+            title: 'Addresses',
+            note: 'Where you want things sent',
+            onTap: () => _open(const AddressesPage()),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// What MarzNet always sends. Choices join it with the first optional message.

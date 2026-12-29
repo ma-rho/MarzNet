@@ -11,6 +11,7 @@ import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/caption.dart';
+import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
 import 'package:myapp/widgets/linked_item.dart';
@@ -225,6 +226,7 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
                           ),
                         const Spacer(),
                         if (posts.isNotEmpty) const MuteButton(size: 22),
+                        if (_isTab) const CreateButton(overVideo: true),
                         const SizedBox(width: 8),
                       ],
                     ),
@@ -250,7 +252,7 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
     if (!_more.done) return const Center(child: OrbitLoader(size: 48, color: Colors.white));
     return const EmptyState(
       title: 'No videos yet',
-      message: 'Share the first one with + on Home.',
+      message: 'Tap + to share the first one.',
     );
   }
 }

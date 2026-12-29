@@ -39,17 +39,20 @@ String? tidyMobile(String typed) {
 
 /// Chooses a locker near the buyer. Returns a [LockerChoice].
 class LockerPage extends StatefulWidget {
-  const LockerPage({super.key, required this.find, this.chosen});
+  const LockerPage({super.key, required this.find, this.chosen, this.mobile});
 
   final Future<List<Locker>> Function() find;
   final LockerChoice? chosen;
+
+  /// The number on the person's account, to start with.
+  final String? mobile;
 
   @override
   State<LockerPage> createState() => _LockerPageState();
 }
 
 class _LockerPageState extends State<LockerPage> {
-  late final _mobile = TextEditingController(text: widget.chosen?.mobile);
+  late final _mobile = TextEditingController(text: widget.chosen?.mobile ?? widget.mobile);
   late Future<List<Locker>> _lockers = widget.find();
   late Locker? _locker = widget.chosen?.locker;
   bool _tried = false;

@@ -5,13 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/pages/post_detail_page.dart';
-import 'package:myapp/pages/post_page.dart';
 import 'package:myapp/pages/story_viewer_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/services/story_service.dart';
+import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/main_logo_widget.dart';
 import 'package:myapp/widgets/marz_icon.dart';
@@ -81,18 +81,6 @@ class _HomePageState extends State<HomePage> {
     if (_followingFeed.isFresh || changed) _followingFeed.refresh();
   }
 
-  void _create() {
-    if (_me == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sign in to share something.')),
-      );
-      return;
-    }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const PostPage()),
-    );
-  }
-
   void _addStory() {
     final me = _me;
     if (me == null) {
@@ -125,11 +113,7 @@ class _HomePageState extends State<HomePage> {
         title: const MainLogoWidget(size: 27),
         centerTitle: false,
         actions: [
-          IconButton(
-            tooltip: 'Create',
-            icon: const MarzIcon(MarzIcons.add, size: 26),
-            onPressed: _create,
-          ),
+          const CreateButton(),
           if (_me != null) const _InboxButton(),
           const SizedBox(width: 4),
         ],

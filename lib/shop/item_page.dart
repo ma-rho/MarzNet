@@ -14,6 +14,7 @@ import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/listing.dart';
 import 'package:myapp/shop/selling_page.dart';
 import 'package:myapp/shop/shop_filters.dart';
+import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/marz_icon.dart';
@@ -124,6 +125,7 @@ class _ItemPageState extends State<ItemPage> with PostActions {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           actions: [
+            const CreateButton(),
             Builder(
               builder: (button) => IconButton(
                 tooltip: 'Share',

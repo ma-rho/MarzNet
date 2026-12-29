@@ -4,6 +4,7 @@ import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/shop/shop_filters.dart';
+import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_grid.dart';
 import 'package:myapp/widgets/post_tile.dart';
@@ -14,7 +15,10 @@ class SavedPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Saved')),
+        appBar: AppBar(
+          title: const Text('Saved'),
+          actions: const [CreateButton(), SizedBox(width: 4)],
+        ),
         body: const CustomScrollView(slivers: [SavedPosts()]),
       );
 }

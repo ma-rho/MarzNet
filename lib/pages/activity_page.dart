@@ -40,6 +40,26 @@ class _ActivityPageState extends State<ActivityPage> {
     super.dispose();
   }
 
+  /// The kinds folded away, until the app closes.
+  static final _folded = <String>{};
+
+  List<Widget> _group(String title, List<Widget> rows, {int fresh = 0}) {
+    if (rows.isEmpty) return const [];
+    final open = !_folded.contains(title);
+    return [
+      ActivityHeading(
+        title: title,
+        count: rows.length,
+        fresh: fresh,
+        open: open,
+        onTap: () => setState(() {
+          open ? _folded.add(title) : _folded.remove(title);
+        }),
+      ),
+      if (open) ...rows,
+    ];
+  }
+
   Future<void> _refresh() async {
     await _activity.load();
     if (mounted) _seeNew();
@@ -96,17 +116,29 @@ class _ActivityPageState extends State<ActivityPage> {
                 : ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
-                      if (_activity.messages.isNotEmpty) const _Heading('From MarzNet'),
-                      for (final message in _activity.messages)
-                        MessageRow(message: message, isNew: _new.contains(message)),
-                      if (_activity.comments.isNotEmpty) const _Heading('Comments'),
-                      for (final comment in _activity.comments)
-                        _CommentRow(comment: comment, isNew: _new.contains(comment)),
-                      if (_activity.liked.isNotEmpty) const _Heading('Likes'),
-                      for (final post in _activity.liked) _LikesRow(post: post),
-                      if (_activity.followers.isNotEmpty) const _Heading('Followers'),
-                      for (final uid in _activity.followers)
-                        CreatorRow(key: ValueKey(uid), uid: uid, subtitle: 'Follows you'),
+                      ..._group(
+                        'From MarzNet',
+                        fresh: _activity.messages.where(_new.contains).length,
+                        [
+                          for (final message in _activity.messages)
+                            MessageRow(message: message, isNew: _new.contains(message)),
+                        ],
+                      ),
+                      ..._group(
+                        'Comments',
+                        fresh: _activity.comments.where(_new.contains).length,
+                        [
+                          for (final comment in _activity.comments)
+                            _CommentRow(comment: comment, isNew: _new.contains(comment)),
+                        ],
+                      ),
+                      ..._group('Likes', [
+                        for (final post in _activity.liked) _LikesRow(post: post),
+                      ]),
+                      ..._group('Followers', [
+                        for (final uid in _activity.followers)
+                          CreatorRow(key: ValueKey(uid), uid: uid, subtitle: 'Follows you'),
+                      ]),
                       const SizedBox(height: 24),
                     ],
                   ),
@@ -117,19 +149,75 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
+/// The name of one kind of activity. Tapping it folds that kind away or opens
+/// it again.
+class ActivityHeading extends StatelessWidget {
+  const ActivityHeading({
+    super.key,
+    required this.title,
+    required this.count,
+    required this.open,
+    required this.onTap,
+    this.fresh = 0,
+  });
 
-  final String text;
+  final String title;
+  final int count;
+
+  /// How many are new.
+  final int fresh;
+  final bool open;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
-        child: Semantics(
-          header: true,
-          child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      header: true,
+      button: true,
+      expanded: open,
+      label: '$title, $count${fresh == 0 ? '' : ', $fresh new'}',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Row(
+            children: [
+              Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$count',
+                  style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
+                ),
+              ),
+              if (fresh > 0 && !open)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    '$fresh new',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ),
+              AnimatedRotation(
+                turns: open ? 0.5 : 0,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                child: Icon(Icons.expand_more, color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// Something about the person's account or orders.

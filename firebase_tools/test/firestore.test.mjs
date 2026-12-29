@@ -56,6 +56,10 @@ test('accounts: sign-up works, private data stays private', async () => {
   await assertSucceeds(getDoc(doc(ann, 'users/ann/private/account')));
   await assertFails(getDoc(doc(eve, 'users/ann/private/account')));
   await assertFails(getDoc(doc(guest, 'users/ann/private/account')));
+  await assertSucceeds(updateDoc(doc(ann, 'users/ann/private/account'), { phone: '07700900123' }));
+  await assertSucceeds(updateDoc(doc(ann, 'users/ann/private/account'), { phone: '' }));
+  await assertFails(updateDoc(doc(ann, 'users/ann/private/account'), { phone: 'call me' }));
+  await assertFails(updateDoc(doc(eve, 'users/ann/private/account'), { phone: '07700900123' }));
 });
 test('accounts: no public email, no stolen username, no editing others', async () => {
   await assertFails(newUser(eve, 'eve', 'eve', { email: 'e@x.test' }));
