@@ -109,11 +109,11 @@ export const designs = {
     heading: 'Your payment is on its way',
     body: [
       { text: 'We have sent your earnings to your bank account. Your bank decides when they show.' },
-      { text: 'MarzNet takes no commission. The monthly payment charge is taken once, from your first payment in {{ params.month }}. Nothing more is taken from other payments this month.', needs: 'month' },
+      { text: 'MarzNet takes no commission. The monthly payment charge is taken once, from your first payment in {{ params.month }}. Your other payments this month do not have it.', needs: 'month' },
       { text: 'Each order is listed on the invoice in MarzNet: open Settings, then Earnings.' },
     ],
     facts: [
-      ['Invoice', 'invoice'], ['Orders paid', 'orderCount'], ['Your sales', 'ordersTotal'], ['Monthly payment charge', 'monthlyCharge'],
+      ['Invoice', 'invoice'], ['Orders paid', 'orderCount'], ['Your sales', 'ordersTotal'], ['Monthly payment charge', 'monthlyCharge'], ['Refund and dispute costs', 'costs'],
       ['Sent to your bank', 'total'], ['Bank account ending', 'bankEnding'], ['Expected by', 'expected'],
     ],
     button: 'View earnings',

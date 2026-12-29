@@ -539,3 +539,13 @@ test('email choices: only their own, and only real ones', async () => {
     await assertFails(setDoc(doc(db, 'users/ann/private/emails'), { deliveries: false }));
   }
 });
+
+test('costs: a seller reads their own, and nobody changes one', async () => {
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'sellerCharges/c1'), { sellerId: 'ann', state: 'due', left: 57 }));
+  await assertSucceeds(getDocs(query(collection(ann, 'sellerCharges'), where('sellerId', '==', 'ann'), where('state', '==', 'due'))));
+  for (const db of [ben, guest]) await assertFails(getDoc(doc(db, 'sellerCharges/c1')));
+  for (const db of [ann, ben]) {
+    await assertFails(setDoc(doc(db, 'sellerCharges/c1'), { sellerId: 'ann', state: 'taken', left: 0 }));
+    await assertFails(deleteDoc(doc(db, 'sellerCharges/c1')));
+  }
+});

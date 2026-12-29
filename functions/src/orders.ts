@@ -4,6 +4,7 @@ import { live, ukDay } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import type { EmailName } from './email/templates.js';
 import { InputError, id, text, type Input } from './input.js';
+import { chargeSeller } from './charges.js';
 import { stopSharing } from './live.js';
 import { askTheBuyer, bringBack, finish, neverPaid, nowDelivered } from './money.js';
 import { tell } from './notifications.js';
@@ -252,6 +253,8 @@ export const cancelOrder = endpoint(async (uid, input) => {
       status: 'cancelled',
       cancelled: { by, reason, at: FieldValue.serverTimestamp() },
       refund: { status: 'pending', pence: now.totalPence },
+      // The buyer gets everything back, so whoever cancels bears what it cost.
+      ...(by === 'seller' && { cost: 'due' }),
     });
     // A PIN for a cancelled order opens nothing.
     transaction.delete(ref.collection('private').doc('buyer'));
@@ -274,6 +277,7 @@ export const cancelOrder = endpoint(async (uid, input) => {
     }
   });
   await payBack(ref).catch((error) => console.error(`Order ${ref.id} is still to be refunded:`, why(error)));
+  await chargeSeller(ref).catch((error) => console.error(`The cost of order ${ref.id} is not known yet:`, why(error)));
   if (order.label?.shipmentId) await cancelLabel(order.label.shipmentId).catch((error) => console.error('Label not cancelled:', why(error)));
   return {};
 }, { secrets: [stripeKey, shippingKey], timeoutSeconds: 60 });
@@ -298,6 +302,10 @@ export async function payBackRest() {
   const returning = await getFirestore().collection('orders').where('money.state', '==', 'returning').limit(20).get();
   for (const order of returning.docs) {
     await bringBack(order.ref).catch((error) => console.error(`The seller still has the money for order ${order.id}:`, why(error)));
+  }
+  const costs = await getFirestore().collection('orders').where('cost', '==', 'due').limit(20).get();
+  for (const order of costs.docs) {
+    await chargeSeller(order.ref).catch((error) => console.error(`The cost of order ${order.id} is not known yet:`, why(error)));
   }
   const waiting = await getFirestore().collection('orders').where('refund.status', '==', 'pending').limit(20).get();
   for (const order of waiting.docs) {

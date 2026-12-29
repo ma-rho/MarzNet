@@ -164,3 +164,13 @@ test('a dispute stays open until the bank has clearly decided', () => {
   for (const status of ['needs_response', 'under_review', 'warning_needs_response', 'warning_under_review', 'something_new']) assert.equal(verdictOf(status), 'open');
   assert.deepEqual(['won', 'warning_closed', 'lost'].map(verdictOf), ['won', 'won', 'lost']);
 });
+
+const { shareOf, takeFrom } = await import('../lib/charges.js');
+
+test('a seller covers only their own part of a cost, from what they can spare', () => {
+  assert.equal(shareOf(57, 2498, 2498), 57);
+  assert.equal(shareOf(100, 1000, 4000), 25);
+  assert.equal(shareOf(100, 1000, 0), 0);
+  assert.deepEqual(takeFrom(800, [{ id: 'a', left: 57 }, { id: 'b', left: 2057 }]), [{ id: 'a', left: 57 }, { id: 'b', left: 643 }]);
+  assert.deepEqual(takeFrom(100, [{ id: 'a', left: 57 }]), []);
+});

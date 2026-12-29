@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/delivery_settings_page.dart';
 import 'package:myapp/shop/earnings_page.dart';
-import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/selling.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -14,11 +13,13 @@ class SellingPage extends StatefulWidget {
     super.key,
     this.check = Server.checkSelling,
     this.start = Server.startSelling,
+    this.agree = Server.agreeToSell,
     this.open = _open,
   });
 
   final Future<SellerState> Function() check;
-  final Future<Uri> Function({String? born}) start;
+  final Future<Uri> Function({String? born, bool agreed}) start;
+  final Future<void> Function() agree;
   final Future<bool> Function(Uri page) open;
 
   /// In the phone's own browser, as Stripe asks for.
@@ -35,6 +36,7 @@ class _SellingPageState extends State<SellingPage> {
   SellerState? _state;
   bool _busy = false;
   bool _tried = false;
+  bool _agrees = false;
   String? _error;
 
   @override
@@ -76,14 +78,31 @@ class _SellingPageState extends State<SellingPage> {
       _tried = true;
       _error = null;
     });
-    if (!_state!.started && born == null) return;
+    if (!_state!.started && (born == null || !_agrees)) return;
     setState(() => _busy = true);
     try {
-      final page = await widget.start(born: born);
+      final page = await widget.start(born: born, agreed: _agrees);
       if (!await widget.open(page)) throw const ServerException('Your browser could not be opened.');
       if (mounted) setState(() => _state = const SellerState(started: true));
     } catch (e) {
       debugPrint('Could not start selling: $e');
+      if (mounted) {
+        setState(() => _error = e is ServerException ? e.message : 'That did not work. Please try again.');
+      }
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _agree() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.agree();
+      await _check();
+    } catch (e) {
+      debugPrint('Could not agree to the rules: $e');
       if (mounted) {
         setState(() => _error = e is ServerException ? e.message : 'That did not work. Please try again.');
       }
@@ -158,9 +177,16 @@ class _SellingPageState extends State<SellingPage> {
             ),
             const SizedBox(height: 8),
             Text(words, style: quiet),
-            const SizedBox(height: 12),
-            Text(sellerFeeWords(Fees.current), style: quiet),
             const SizedBox(height: 24),
+            const SellerRules(),
+            const SizedBox(height: 16),
+            if (state.started && !state.agreed) ...[
+              OutlinedButton(
+                onPressed: _busy ? null : _agree,
+                child: const Text('I agree to these rules'),
+              ),
+              const SizedBox(height: 16),
+            ],
             if (!state.started) ...[
               LabelledField(
                 label: 'Date of birth',
@@ -179,7 +205,21 @@ class _SellingPageState extends State<SellingPage> {
                 'passes it to Stripe and does not keep it.',
                 style: quiet.copyWith(fontSize: 14),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('I agree to the rules for sellers'),
+                subtitle: _tried && !_agrees
+                    ? Text(
+                        'Tick this to carry on.',
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      )
+                    : null,
+                value: _agrees,
+                onChanged: _busy ? null : (now) => setState(() => _agrees = now ?? false),
+              ),
+              const SizedBox(height: 16),
             ],
             if (_error case final error?)
               Padding(

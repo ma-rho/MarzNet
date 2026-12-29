@@ -334,6 +334,10 @@ service cloud.firestore {
     match /payouts/{payoutId} {
       allow read: if request.auth != null && resource.data.sellerId == request.auth.uid;
     }
+    // Stripe's costs that a seller covers, for an order they caused to fail.
+    match /sellerCharges/{chargeId} {
+      allow read: if request.auth != null && resource.data.sellerId == request.auth.uid;
+    }
     // What staff decided about problems, and why. Nobody can change it.
     match /staffLog/{entryId} {
       allow read: if request.auth != null && exists(/databases/$(database)/documents/staff/$(request.auth.uid));

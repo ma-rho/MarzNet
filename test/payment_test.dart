@@ -284,10 +284,12 @@ void main() {
     var state = const SellerState();
     await _pump(
       tester,
-      height: 1800,
+      height: 2800,
       SellingPage(
         check: () async => state,
-        start: ({born}) async {
+        agree: () async => asked.add('agreed'),
+        start: ({born, agreed = false}) async {
+          expect(agreed, isTrue);
           asked.add(born);
           return Uri.parse('https://connect.stripe.com/setup/x');
         },
@@ -302,6 +304,11 @@ void main() {
     expect(asked, isEmpty);
     expect(find.textContaining('Enter it as'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '17/05/1990');
+    await tester.tap(find.text('Continue to Stripe'));
+    await _settle(tester);
+    expect(asked, isEmpty, reason: 'they have not agreed yet');
+    await tester.tap(find.text('I agree to the rules for sellers'));
+    await _settle(tester);
     await tester.tap(find.text('Continue to Stripe'));
     await _settle(tester);
     expect(asked, ['1990-05-17']);
@@ -319,6 +326,10 @@ void main() {
     }
     await _settle(tester);
     expect(find.text('You can sell'), findsOneWidget);
+    // Someone who sold before the rules is asked once.
+    await tester.tap(find.text('I agree to these rules'));
+    await _settle(tester);
+    expect(asked.last, 'agreed');
     expect(tester.takeException(), isNull);
   });
 

@@ -890,6 +890,14 @@ class _CancelDialogState extends State<_CancelDialog> {
                     : 'You have already sent this. The buyer gets $money back and you are not paid, '
                         'even if the parcel still reaches them.',
           ),
+          if (widget.selling)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Text(
+                'You cover what Stripe charged for the payment, about 1.5% plus 20p. It comes off '
+                'your next payment.',
+              ),
+            ),
           const SizedBox(height: 16),
           WordsField(
             label: widget.selling ? 'Tell the buyer why' : 'Tell the seller why, if you like',

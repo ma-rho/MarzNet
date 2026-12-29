@@ -86,10 +86,12 @@ class Server {
 
   /// Stripe's page to sign up to sell, or to carry on. [born] is only needed
   /// the first time, as "1990-05-17".
-  static Future<Uri> startSelling({String? born}) async => Uri.parse(
+  static Future<void> agreeToSell() => _call('agreeToSell', const {});
+
+  static Future<Uri> startSelling({String? born, bool agreed = false}) async => Uri.parse(
         (await _call(
           'startSelling',
-          {if (born != null) 'born': born},
+          {if (born != null) 'born': born, if (agreed) 'agreed': true},
           wait: const Duration(minutes: 1),
         ))['url'] as String,
       );
@@ -186,9 +188,15 @@ class Server {
     ];
   }
 
-  static Future<void> decideCase(String orderId, String outcome, String words) => _call(
+  static Future<void> decideCase(
+    String orderId,
+    String outcome,
+    String words, {
+    bool sellerPays = true,
+  }) =>
+      _call(
         'decideCase',
-        {'orderId': orderId, 'outcome': outcome, 'words': words},
+        {'orderId': orderId, 'outcome': outcome, 'words': words, 'sellerPays': sellerPays},
         wait: const Duration(minutes: 1),
       );
 

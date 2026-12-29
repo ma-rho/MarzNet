@@ -1,6 +1,7 @@
 import { FieldValue, getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/https';
 import { projectID } from 'firebase-functions/params';
+import { chargeSeller } from './charges.js';
 import { endpoint } from './endpoint.js';
 import { InputError, id, oneOf, text } from './input.js';
 import { stopSharing } from './live.js';
@@ -70,6 +71,8 @@ const pounds = (pence: number) => `\u00a3${(pence / 100).toFixed(2)}`;
 export const decideCase = endpoint(async (uid, input) => {
   await staffOnly(uid);
   const outcome = oneOf(input.outcome, ['refund', 'pay', 'go_on'] as const, 'Choose what happens.');
+  // Not when a carrier lost it, for example.
+  const sellerPays = outcome === 'refund' && input.sellerPays !== false;
   const words = text(input.words, 500, 'reason');
   if (words.length < 10) throw new InputError('Give a reason, in a few words. The buyer and seller both see it.');
   const db = getFirestore();
@@ -91,7 +94,7 @@ export const decideCase = endpoint(async (uid, input) => {
       if (money && money !== 'released') throw new HttpsError('failed-precondition', 'The seller has already been paid. Refund this in Stripe instead.');
       Object.assign(change, {
         ...neverPaid(), status: 'cancelled', cancelled: { by: 'marznet', reason: words, at: Timestamp.now() },
-        refund: { status: 'pending', pence: order.totalPence }, ...(money && { 'money.state': 'returning' }),
+        refund: { status: 'pending', pence: order.totalPence }, ...(money && { 'money.state': 'returning' }), ...(sellerPays && { cost: 'due' }),
       });
       forget(transaction, ref);
     } else if (outcome === 'pay') {
@@ -114,7 +117,7 @@ export const decideCase = endpoint(async (uid, input) => {
     const { name, photo } = whatOf(order);
     const shown = { orderNumber: order.number, itemName: name, ...(photo && { itemPhoto: photo }) };
     const said = {
-      refund: ['The buyer gets a full refund', `${pounds(order.totalPence)} is going back to the way you paid.`, 'You are not paid for this order.'],
+      refund: ['The buyer gets a full refund', `${pounds(order.totalPence)} is going back to the way you paid.`, `You are not paid for this order.${sellerPays ? ' You also cover what Stripe charged for the payment, which comes off your next one.' : ''}`],
       pay: ['The seller is paid', 'The order counts as delivered.', `${pounds(order.sellerPence)} joins your next weekly payment.`],
       go_on: ['The order goes on', 'Nothing else changes.', 'Nothing else changes.'],
     }[outcome];
@@ -128,7 +131,7 @@ export const decideCase = endpoint(async (uid, input) => {
     }
   });
   if (outcome === 'refund') {
-    for (const work of [payBack, bringBack]) {
+    for (const work of [payBack, bringBack, chargeSeller]) {
       await work(ref).catch((error) => console.error(`Order ${ref.id} is still to be finished:`, error instanceof Error ? error.message : 'unknown'));
     }
   }

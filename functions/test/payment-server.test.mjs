@@ -86,6 +86,8 @@ const stand = createServer(async (request, response) => {
     if (found.status === 'succeeded') return answer({ error: { code: 'payment_intent_unexpected_state' } }, 400);
     found.status = 'canceled';
   }
+  // What Stripe took for it, for whoever asks.
+  if (kind === 'payment_intents' && request.url.includes('balance_transaction')) return answer({ ...found, latest_charge: { balance_transaction: { fee: Math.round(found.amount * 0.015) + 20 } } });
   return answer(found);
 });
 
@@ -201,7 +203,9 @@ test('a seller signs up at Stripe, and can sell once it has checked them', async
   assert.deepEqual(await sue.call('checkSelling'), { started: false });
   await fails(sue.call('startSelling', { born: '2015-01-01' }), 'invalid-argument', /18 or over/);
   assert.equal(accounts.size, 0);
-  assert.match((await sue.call('startSelling', { born: '1990-05-17' })).url, /connect\.stripe\.com/);
+  await fails(sue.call('startSelling', { born: '1990-05-17' }), 'invalid-argument', /rules/);
+  await fails(sue.call('agreeToSell'), 'failed-precondition');
+  assert.match((await sue.call('startSelling', { born: '1990-05-17', agreed: true })).url, /connect\.stripe\.com/);
   // Coming back carries on with the same account.
   await sue.call('startSelling');
   assert.equal(accounts.size, 1);
@@ -718,6 +722,7 @@ const daysOn = (days) => Date.now() + days * 24 * 60 * minute;
 test('the buyer says they have it, and the seller is paid once a week, less one monthly charge', async () => {
   const money = await theServer();
   // Orders from the tests before this one stay out of it.
+  for (const one of (await db.collection('sellerCharges').get()).docs) await one.ref.delete();
   for (const one of (await db.collection('orders').where('releaseAt', '>', new Date(0)).get()).docs) await one.ref.update({ releaseAt: FieldValue.delete() });
   const lamp = await buy('lamp2');
   const mug = await buy('mug', { pence: 300, fee: 15 + 98 + 30 });
@@ -933,4 +938,86 @@ test('a bank dispute holds the money until the bank decides', async () => {
   await complain(lamp);
   await fails(sue.call('cancelOrder', { ...lamp.it, reason: 'x' }), 'failed-precondition', /bank/);
   await db.doc(`staff/${cat.uid}`).delete();
+});
+
+test('a seller covers what Stripe charged for an order they caused to fail', async () => {
+  const money = await theServer();
+  for (const one of (await db.collection('sellerCharges').get()).docs) await one.ref.delete();
+  for (const one of (await db.collection('orders').where('money.state', '==', 'released').get()).docs) await one.ref.update({ 'money.state': 'paid' });
+  const owed = async (one) => (await db.doc(`sellerCharges/${one.ref.id}`).get()).data();
+
+  // A buyer who cancels gets it all back, and costs the seller nothing.
+  const cup = await buy('cup');
+  await bob.call('cancelOrder', { ...cup.it, reason: '' });
+  assert.deepEqual([(await cup.now()).cost, await owed(cup)], [undefined, undefined]);
+  // The buyer paid 24.98, of which Stripe kept 1.5% and 20p.
+  const jug = await buy('jug');
+  await sue.call('cancelOrder', { ...jug.it, reason: 'I broke it.' });
+  assert.equal(refunds.at(-1).amount, 2498, 'the buyer still gets everything');
+  assert.deepEqual([(await owed(jug)).pence, (await owed(jug)).kind, (await jug.now()).cost], [57, 'refund', 'charged']);
+
+  // Never sent, so the bank sided with the buyer.
+  const box = await buy('box');
+  await box.ref.update({ 'delivery.latest': '2020-01-01' });
+  const { paymentId } = (await db.doc(`checkouts/${(await box.now()).checkoutId}`).get()).data();
+  const dispute = { id: 'du_box', status: 'needs_response', reason: 'product_not_received', payment_intent: paymentId, balance_transactions: [{ fee: 2000 }, { fee: 2000 }] };
+  disputes.set('du_box', dispute);
+  const report = (type) => webhook({ type: `charge.dispute.${type}`, data: { object: { id: 'du_box' } } });
+  await report('created');
+  assert.equal(await owed(box), undefined, 'nothing until it is lost');
+  dispute.status = 'lost';
+  await report('closed');
+  await report('closed');
+  assert.deepEqual([(await owed(box)).cardPence, (await owed(box)).disputePence, (await owed(box)).pence], [57, 2000, 2057]);
+  // Still in time to be sent, and a stolen card: neither is the seller's doing.
+  for (const [name, reason, latest] of [['hat', 'product_not_received', '2999-01-01'], ['bag', 'fraudulent', '2020-01-01']]) {
+    const one = await buy(`${name}-late`);
+    await one.ref.update({ 'delivery.latest': latest });
+    const paid = (await db.doc(`checkouts/${(await one.now()).checkoutId}`).get()).data().paymentId;
+    disputes.set(`du_${name}`, { ...dispute, id: `du_${name}`, reason, payment_intent: paid, status: 'needs_response' });
+    await webhook({ type: 'charge.dispute.created', data: { object: { id: `du_${name}` } } });
+    disputes.get(`du_${name}`).status = 'lost';
+    await webhook({ type: 'charge.dispute.closed', data: { object: { id: `du_${name}` } } });
+    assert.deepEqual([(await one.now()).status, await owed(one)], ['cancelled', undefined], reason);
+  }
+
+  // Staff can say that it was nobody's fault.
+  await db.doc(`staff/${cat.uid}`).set({});
+  const lost = await buy('parcel');
+  await sue.call('markSent', lost.it);
+  await bob.call('reportProblem', { ...lost.it, words: 'It never came to me.' });
+  await cat.call('decideCase', { ...lost.it, outcome: 'refund', words: 'The courier lost the parcel.', sellerPays: false });
+  assert.equal(await owed(lost), undefined);
+  await db.doc(`staff/${cat.uid}`).delete();
+
+  // It comes off the next payments, oldest first, and never leaves less than a pound.
+  const pay1 = await buy('pay-one', { pence: 500, fee: 25 + 98 });
+  await bob.call('haveIt', pay1.it);
+  await money.releaseDue(daysOn(3));
+  await money.preparePayments();
+  const last = async () => (await db.collection('payouts').where('sellerId', '==', sue.uid).orderBy('createdAt', 'desc').limit(1).get()).docs[0].data();
+  let now = await last();
+  assert.deepEqual([now.ordersPence, now.feePence, now.chargesPence, now.totalPence], [800, 0, 700, 100]);
+  assert.deepEqual(now.charges.map((one) => [one.kind, one.pence]), [['refund', 57], ['dispute', 643]]);
+  assert.deepEqual([(await owed(jug)).state, (await owed(box)).state, (await owed(box)).left], ['taken', 'due', 1414]);
+  bank.available = 800;
+  await money.sendPayments();
+  assert.equal(bank.payouts.at(-1).amount, 100);
+  assert.equal(transfers.at(-1).reversals.reduce((sum, one) => sum + one.amount, 0), 700);
+  const pay2 = await buy('pay-two');
+  await bob.call('haveIt', pay2.it);
+  await money.releaseDue(daysOn(3));
+  await money.preparePayments();
+  now = await last();
+  assert.deepEqual([now.chargesPence, now.totalPence, (await owed(box)).state], [1414, 2300 - 1414, 'taken']);
+
+  // Someone who never agreed to the rules is not charged.
+  const terms = db.doc(`users/${sue.uid}/private/seller`);
+  await terms.update({ terms: FieldValue.delete() });
+  assert.equal((await sue.call('checkSelling')).agreed, false);
+  const old = await buy('old-one');
+  await sue.call('cancelOrder', { ...old.it, reason: 'I lost it.' });
+  assert.deepEqual([(await old.now()).cost, await owed(old)], ['waived', undefined]);
+  await sue.call('agreeToSell');
+  assert.equal((await sue.call('checkSelling')).agreed, true);
 });
