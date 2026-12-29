@@ -578,7 +578,8 @@ void main() {
     expect(find.text('Uses my work without permission: I wrote this'), findsOneWidget);
     await tester.tap(find.text('All mine by Ben'));
     await tester.pumpAndSettle();
-    expect((opened, loads), (['a'], 2));
+    expect(opened, ['a']);
+    expect(loads, 2, reason: 'it looks again after each one');
     expect(tester.takeException(), isNull);
   });
 }

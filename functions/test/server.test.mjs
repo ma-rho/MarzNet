@@ -323,15 +323,15 @@ test('sounds that belong to someone else are held back, and removed ones stay aw
   assert.equal(await status(copy.id), 'disputed');
   await fails(ben.call('changeSound', { id: copy.id, status: 'live' }), 'invalid-argument');
 
-  await fails(ben.call('staffSounds'), 'permission-denied');
+  await fails(ben.call('staffSounds', {}), 'permission-denied');
   await ben.call('report', { kind: 'sound', id: first.id, reason: 'copyright', details: 'I wrote this' });
   await db.doc(`staff/${ann.uid}`).set({});
-  const { sounds } = await ann.call('staffSounds');
+  const { sounds } = await ann.call('staffSounds', {});
   assert.match(sounds.find((one) => one.id === copy.id).like.title, /^Harbour/);
   assert.equal(sounds.find((one) => one.id === first.id).reports[0].details, 'I wrote this');
   // Staff find nothing wrong, which settles the report.
   await ann.call('judgeSound', { id: first.id, status: 'live' });
-  assert.equal((await ann.call('staffSounds')).sounds.some((one) => one.id === first.id), false);
+  assert.equal((await ann.call('staffSounds', {})).sounds.some((one) => one.id === first.id), false);
 
   // Once it is removed, another copy of it cannot come back.
   await ann.call('judgeSound', { id: copy.id, status: 'removed' });

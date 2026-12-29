@@ -26,7 +26,7 @@ Future<List<OpenProblem>> myOpenProblems() async {
       for (final (field, value) in [('problem.open', true), ('dispute.state', 'open')])
         orders
             .where(side, isEqualTo: uid)
-            .where(field, isEqualTo: value as Object)
+            .where(field, isEqualTo: value)
             .limit(20)
             .get()
             .then((page) {
