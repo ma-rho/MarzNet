@@ -182,7 +182,7 @@ const post = (id) => db.doc(`posts/${id}`).get().then((one) => one.data());
 const use = (key) => db.doc(`soundUses/${key}`).get().then((one) => one.data());
 
 test('a library sound goes on a post, and comes off when it is taken down', async () => {
-  const { id: soundId } = await ann.call('createSound', beat(await record(ann.uid, 'tune', 520), { allowCommercial: false, maxClipSeconds: 15 }));
+  const { id: soundId } = await ann.call('createSound', beat(await record(ann.uid, 'tune', 777), { allowCommercial: false, maxClipSeconds: 15 }));
   const photo = await put(ben.uid, 'p.jpg', 'photo', 'image/jpeg');
   const sound = { id: soundId, startMs: 2000, lengthMs: 10_000 };
   const draft = (id, change = {}) => ({ id, type: 'main_post', caption: 'Hello', media: [{ url: photo, width: 4, height: 5 }], sound, ...change });
