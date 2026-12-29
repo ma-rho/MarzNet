@@ -23,7 +23,7 @@ export { cancelOrder, haveIt, markCollected, markSent, sendcloudWebhook, trackOr
 export { savePickup } from './pickup.js';
 export { forgetPhone, savePhone, sendAlert } from './push.js';
 export { agreeToSell, checkSelling, sellerReturn, startSelling } from './selling.js';
-export { hearSound, judgeSound, sharePost, shareStory, soundChanged, storyGone, postGone } from './post-sound.js';
+export { hearSound, judgeSound, staffSounds, sharePost, shareStory, soundChanged, storyGone, postGone } from './post-sound.js';
 export { postShared } from './post-tags.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
 

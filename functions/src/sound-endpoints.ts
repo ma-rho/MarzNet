@@ -10,6 +10,7 @@ import { endpoint } from './endpoint.js';
 import { InputError, id } from './input.js';
 import { countToday } from './limits.js';
 import { readChange, readSound, readUpload } from './sound.js';
+import { auddKey, checkSound, keepCheck } from './sound-check.js';
 
 export const db = () => getFirestore();
 export const bucket = () => getStorage().bucket();
@@ -49,7 +50,12 @@ export const createSound = endpoint(async (uid, input) => {
     const local = join(folder, 'original');
     await original.download({ destination: local });
     const hash = createHash('sha256').update(await readFile(local)).digest('hex');
-    const { seconds, waveform, previewStart } = await measure(local);
+    const { seconds, waveform, previewStart, samples } = await measure(local);
+    const checked = await checkSound(uid, { file: local, folder, samples, seconds });
+    const { like } = checked;
+    if (like?.removed) {
+      throw new InputError('This recording was removed from MarzNet before, so it cannot be added again. Write to us if you think that is wrong.');
+    }
     await makeSocial(local, join(folder, 'social.m4a'));
     await makePreview(local, join(folder, 'preview.m4a'), previewStart, seconds);
 
@@ -80,20 +86,22 @@ export const createSound = endpoint(async (uid, input) => {
         creatorId: uid,
         seconds, waveform, previewStart,
         previewUrl: publicUrl(preview, token),
-        status: 'live',
+        // Hidden until staff have looked, when it sounds like someone else's.
+        status: like ? 'disputed' : 'live',
         createdAt: FieldValue.serverTimestamp(),
       });
       transaction.set(ref.collection('private').doc('rights'), { ...rights, confirmedAt: FieldValue.serverTimestamp() });
+      keepCheck(transaction, ref.id, samples, checked);
       transaction.set(ref.collection('private').doc('files'), { original: upload, social, preview, hash });
     });
-    return { id: ref.id };
+    return { id: ref.id, like: like ? [like.title, like.artist].filter(Boolean).join(' by ') : null };
   } catch (error) {
     await Promise.allSettled(made.map((path) => bucket().file(path).delete()));
     throw error;
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
-}, { memory: '1GiB', timeoutSeconds: 180, concurrency: 1, maxInstances: 3 });
+}, { memory: '1GiB', timeoutSeconds: 180, concurrency: 1, maxInstances: 3, secrets: [auddKey] });
 
 /** Withdraws a sound, brings it back, or changes who may use it. */
 export const changeSound = endpoint(async (uid, input) => {
@@ -129,6 +137,8 @@ export const deleteSound = endpoint(async (uid, input) => {
     .map((path) => bucket().file(path).delete({ ignoreNotFound: true })));
   const batch = db().batch();
   if (files.hash) batch.delete(db().doc(`soundPrints/${files.hash}`));
+  batch.delete(db().doc(`audioPrints/${ref.id}`));
+  batch.delete(ref.collection('private').doc('check'));
   batch.delete(ref.collection('private').doc('files'));
   batch.delete(ref.collection('private').doc('rights'));
   batch.delete(ref);

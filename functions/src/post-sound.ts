@@ -255,7 +255,40 @@ export const judgeSound = endpoint(async (uid, input) => {
     transaction.create(entry, { staffId: uid, soundId, outcome: status, at: FieldValue.serverTimestamp() });
     tell(transaction, { uid: sound.creatorId, event: `sound-${entry.id}`, kind: 'account', inApp: words[status] });
   });
+  // Whatever was decided answers the reports about it, but hiding it is not a decision yet.
+  if (status !== 'disputed') {
+    const open = await reportsOf(soundId);
+    const batch = db().batch();
+    for (const one of open) batch.update(one.ref, { status: 'settled', settledBy: uid, settledAt: FieldValue.serverTimestamp() });
+    await batch.commit();
+  }
   return {};
+});
+
+const openReports = () => db().collection('reports').where('kind', '==', 'sound').where('status', '==', 'open');
+const reportsOf = async (soundId: string) => (await openReports().where('subjectId', '==', soundId).limit(400).get()).docs;
+
+/** Sounds that were held back by the check or reported by someone, for staff. */
+export const staffSounds = endpoint(async (uid) => {
+  if (!(await isStaff(uid))) throw new HttpsError('permission-denied', 'Only MarzNet\u2019s staff can do this.');
+  const [held, reports] = await Promise.all([
+    db().collection('sounds').where('status', '==', 'disputed').limit(50).get(), openReports().limit(100).get(),
+  ]);
+  const ids = [...new Set([...held.docs.map((one) => one.id), ...reports.docs.map((one) => String(one.data().subjectId))])];
+  const sounds = await Promise.all(ids.map(async (soundId) => {
+    const ref = db().doc(`sounds/${soundId}`);
+    const [sound, check] = await db().getAll(ref, ref.collection('private').doc('check'));
+    if (!sound!.exists) return null;
+    const { title, artist, status } = sound!.data()!;
+    const like = check!.data()?.like;
+    return {
+      id: soundId, title, artist, status,
+      like: like ? { title: like.title, artist: like.artist, by: like.by } : null,
+      reports: reports.docs.filter((one) => one.data().subjectId === soundId)
+        .map((one) => ({ reason: one.data().reason, details: one.data().details })),
+    };
+  }));
+  return { sounds: sounds.filter((one) => one !== null) };
 });
 
 type Hearing = 'on' | 'quiet' | 'gone';

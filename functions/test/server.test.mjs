@@ -8,10 +8,12 @@ import { initializeApp as initializeAdmin } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage as adminStorage } from 'firebase-admin/storage';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ffmpeg from 'ffmpeg-static';
+import { createServer } from 'node:http';
+import { song, songRate } from './song.mjs';
 
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
 process.env.FIREBASE_STORAGE_EMULATOR_HOST ??= '127.0.0.1:9199';
@@ -34,8 +36,22 @@ const fails = (promise, code, words) =>
   assert.rejects(promise, (error) => error.code === `functions/${code}` && (!words || words.test(error.message)));
 
 let ann, ben, guest;
+// Stands in for AudD, which knows released songs.
+const audd = { result: null, broken: false, asked: 0 };
+const database = createServer((request, response) => {
+  request.resume().on('end', () => {
+    audd.asked++;
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify(audd.broken ? { status: 'error', error: { error_code: 901 } } : { status: 'success', result: audd.result }));
+  });
+});
 before(async () => {
+  await new Promise((resolve) => database.listen(5063, '127.0.0.1', resolve));
   [ann, ben, guest] = await Promise.all(['ann', 'ben', 'guest'].map(visitor));
+});
+test.after(() => {
+  database.closeAllConnections();
+  database.close();
 });
 test.after(() => Promise.all([ann, ben, guest].map(({ app }) => deleteApp(app))));
 
@@ -277,4 +293,62 @@ test('tags that should not be there come off, and the rest are told', async () =
   await db.doc('posts/bad-tags').set({ ...shared, taggedPeople: ['nobody'], taggedItems: ['gone'] });
   await until('clearing tags', async () => (await post('bad-tags')).taggedPeople === undefined);
   assert.equal((await post('bad-tags')).taggedItems, undefined);
+});
+
+test('sounds that belong to someone else are held back, and removed ones stay away', async () => {
+  const file = (name) => join(tmpdir(), name);
+  const send = async (uid, name) => {
+    const path = `sound_uploads/${uid}/${name}`;
+    await adminStorage().bucket().file(path).save(readFileSync(file(name)), { contentType: 'audio/wav' });
+    return path;
+  };
+  writeFileSync(file('tune.raw'), song(4242, 50));
+  const raw = ['-f', 's16le', '-ar', String(songRate), '-ac', '1', '-i', file('tune.raw')];
+  const cut = (name, ...more) => execFileSync(ffmpeg, ['-y', '-loglevel', 'error', ...raw, ...more, file(name)]);
+  cut('tune.wav');
+  cut('copy.mp3', '-ss', '12.3', '-af', 'volume=0.5', '-b:a', '96k');
+  cut('again.mp3', '-ss', '5', '-b:a', '128k');
+  cut('mine.mp3', '-ss', '3', '-b:a', '128k');
+
+  const first = await ann.call('createSound', beat(await send(ann.uid, 'tune.wav'), { title: 'Harbour' }));
+  assert.equal(first.like, null);
+  assert.ok(audd.asked > 0);
+  assert.equal((await db.doc(`sounds/${first.id}/private/check`).get()).data().askedDatabase, true);
+  // Another cut of your own is fine.
+  assert.equal((await ann.call('createSound', beat(await send(ann.uid, 'mine.mp3'), { title: 'Harbour, short' }))).like, null);
+
+  const copy = await ben.call('createSound', beat(await send(ben.uid, 'copy.mp3'), { title: 'All mine' }));
+  assert.match(copy.like, /^Harbour.* by Lo Waves$/);
+  const status = async (id) => (await db.doc(`sounds/${id}`).get()).data()?.status;
+  assert.equal(await status(copy.id), 'disputed');
+  await fails(ben.call('changeSound', { id: copy.id, status: 'live' }), 'invalid-argument');
+
+  await fails(ben.call('staffSounds'), 'permission-denied');
+  await ben.call('report', { kind: 'sound', id: first.id, reason: 'copyright', details: 'I wrote this' });
+  await db.doc(`staff/${ann.uid}`).set({});
+  const { sounds } = await ann.call('staffSounds');
+  assert.match(sounds.find((one) => one.id === copy.id).like.title, /^Harbour/);
+  assert.equal(sounds.find((one) => one.id === first.id).reports[0].details, 'I wrote this');
+  // Staff find nothing wrong, which settles the report.
+  await ann.call('judgeSound', { id: first.id, status: 'live' });
+  assert.equal((await ann.call('staffSounds')).sounds.some((one) => one.id === first.id), false);
+
+  // Once it is removed, another copy of it cannot come back.
+  await ann.call('judgeSound', { id: copy.id, status: 'removed' });
+  await ann.call('deleteSound', { id: first.id });
+  const mine = (await db.collection('sounds').where('title', '==', 'Harbour, short').get()).docs[0].id;
+  await ann.call('deleteSound', { id: mine });
+  await fails(ben.call('createSound', beat(await send(ben.uid, 'again.mp3'))), 'invalid-argument', /removed from MarzNet before/);
+
+  // A released song is held too, and a database that is down stops nobody.
+  audd.result = { title: 'Big Hit', artist: 'Famous' };
+  const hit = await ben.call('createSound', beat(await record(ben.uid, 'hit', 610)));
+  assert.equal(hit.like, 'Big Hit by Famous');
+  assert.equal(await status(hit.id), 'disputed');
+  Object.assign(audd, { result: null, broken: true });
+  const free = await ben.call('createSound', beat(await record(ben.uid, 'free', 910)));
+  assert.deepEqual([free.like, await status(free.id)], [null, 'live']);
+  assert.equal((await db.doc(`sounds/${free.id}/private/check`).get()).data().askedDatabase, false);
+  audd.broken = false;
+  await db.doc(`staff/${ann.uid}`).delete();
 });

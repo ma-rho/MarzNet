@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import ffmpegStatic from 'ffmpeg-static';
 import { lookAt, makeClip, makeDraft, makePreview, makeSocial, measure, mixVideo } from '../lib/audio.js';
+import { codesOf, keysOf, pack, probes, sameRecording, unpack, variants } from '../lib/fingerprint.js';
 import { readChoice, refusal } from '../lib/post-sound.js';
+import { song, songRate } from './song.mjs';
 import { readChange, readSound, readUpload } from '../lib/sound.js';
 
 const beat = {
@@ -170,4 +172,30 @@ test('a sound joins a video without touching the picture', async () => {
   assert.ok(loud(mixed, 1500, 1, 4) - loud(mixed, 400, 1, 4) > 25, 'only the sound');
   await mixVideo(video, tune, mixed, { start: 0, length: 30 }, { sound: 0.1, own: 1 });
   assert.ok(loud(mixed, 400, 1, 4) > loud(mixed, 1500, 1, 4), 'the video is louder');
+});
+
+test('a recording is recognised after it was changed, and others are not', async () => {
+  const tune = (seed, seconds) => {
+    const raw = join(folder, `${seed}.raw`);
+    writeFileSync(raw, song(seed, seconds));
+    return make(`${seed}.wav`, '-f', 's16le', '-ar', String(songRate), '-ac', '1', '-i', raw);
+  };
+  const [ours, theirs] = [tune(7919, 60), tune(15838, 40)];
+  const heard = async (file) => variants((await measure(file)).samples);
+  const known = unpack(pack(codesOf((await measure(ours)).samples)));
+  const keys = new Set(keysOf(known));
+  const copies = {
+    'cut and saved smaller': make('cut.mp3', '-ss', '20.137', '-t', '25', '-i', ours, '-b:a', '64k'),
+    'quieter with more bass': make('bass.m4a', '-i', ours, '-af', 'volume=0.3,bass=g=6', '-b:a', '96k'),
+    'under something else': make('mixed.mp3', '-ss', '30', '-t', '15', '-i', ours, '-i', theirs, '-filter_complex', '[0][1]amix=inputs=2:weights=1 0.25', '-t', '15'),
+  };
+  for (const [what, file] of Object.entries(copies)) {
+    const all = await heard(file);
+    assert.ok(sameRecording(known, all), what);
+    assert.ok(probes(all, 240).some((code) => keys.has(code)), `${what} is looked up`);
+  }
+  for (const file of [theirs, tune(23757, 40), tune(31676, 30)]) assert.equal(sameRecording(known, await heard(file)), false);
+  // Five seconds could match by chance.
+  assert.equal(sameRecording(known, await heard(make('short.wav', '-t', '5', '-i', ours))), false);
+  assert.equal(codesOf(Buffer.alloc(100)).length, 0);
 });

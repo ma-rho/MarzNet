@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/playback.dart';
+import 'package:myapp/settings/held_sounds_page.dart';
 import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/sounds/sound.dart';
 import 'package:myapp/sounds/sound_part_page.dart';
@@ -539,5 +540,45 @@ void main() {
     await tester.tap(find.text('Night drive by Lo Waves'));
     await tester.tap(find.text('Sound removed'));
     expect(opened, 1);
+  });
+
+  testWidgets('staff see why a sound was held back', (tester) async {
+    final opened = <String>[];
+    var loads = 0;
+    await _pump(
+      tester,
+      textScale: 1.4,
+      HeldSoundsPage(
+        load: () async {
+          loads++;
+          return [
+            HeldSound.read(const {
+              'id': 'a',
+              'title': 'All mine',
+              'artist': 'Ben',
+              'status': 'disputed',
+              'like': {'title': 'Big Hit', 'artist': 'Famous', 'by': 'audd'},
+              'reports': [],
+            }),
+            HeldSound.read(const {
+              'id': 'b',
+              'title': 'Harbour',
+              'artist': 'Ann',
+              'status': 'live',
+              'like': null,
+              'reports': [{'reason': 'copyright', 'details': 'I wrote this'}],
+            }),
+          ];
+        },
+        open: (sound) async => opened.add(sound.id),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Sounds like Big Hit by Famous, a released song'), findsOneWidget);
+    expect(find.text('Uses my work without permission: I wrote this'), findsOneWidget);
+    await tester.tap(find.text('All mine by Ben'));
+    await tester.pumpAndSettle();
+    expect((opened, loads), (['a'], 2));
+    expect(tester.takeException(), isNull);
   });
 }
