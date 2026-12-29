@@ -942,7 +942,9 @@ test('a bank dispute holds the money until the bank decides', async () => {
 
 test('a seller covers what Stripe charged for an order they caused to fail', async () => {
   const money = await theServer();
-  for (const one of (await db.collection('sellerCharges').get()).docs) await one.ref.delete();
+  for (const name of ['sellerCharges', 'payouts']) {
+    for (const one of (await db.collection(name).get()).docs) await one.ref.delete();
+  }
   for (const one of (await db.collection('orders').where('money.state', '==', 'released').get()).docs) await one.ref.update({ 'money.state': 'paid' });
   const owed = async (one) => (await db.doc(`sellerCharges/${one.ref.id}`).get()).data();
 

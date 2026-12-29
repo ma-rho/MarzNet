@@ -284,7 +284,7 @@ void main() {
     var state = const SellerState();
     await _pump(
       tester,
-      height: 2800,
+      height: 5000,
       SellingPage(
         check: () async => state,
         agree: () async => asked.add('agreed'),
