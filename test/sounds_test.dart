@@ -290,6 +290,50 @@ void main() {
     expect(find.textContaining('free library'), findsNothing);
   });
 
+  testWidgets('a short sound needs only a title', (tester) async {
+    final form = SoundForm(isShort: true);
+    addTearDown(form.dispose);
+    await _pump(
+      tester,
+      textScale: 1.4,
+      SingleChildScrollView(
+        child: StatefulBuilder(
+          builder: (context, setState) =>
+              SoundFields(form: form, onChanged: () => setState(() {})),
+        ),
+      ),
+    );
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.text('Beat'), findsNothing);
+    expect(form.problem, contains('title'));
+    await tester.enterText(find.byType(TextField), 'Kettle');
+    expect(form.problem, isNull);
+    expect(form.toMap(), {'lane': 'casual', 'title': 'Kettle', 'kind': 'original'});
+    await tester.tap(find.text('Sound effect'));
+    await tester.pump();
+    expect(form.toMap(), containsPair('kind', 'effect'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a long file is trimmed to what a short sound allows', (tester) async {
+    VideoPlayerPlatform.instance = FakePlayer();
+    await _pump(
+      tester,
+      SoundTrimPage(path: '/tmp/a.mp3', cutter: _Cutter(), longest: const Duration(seconds: 4)),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('0:04.0 chosen, up to 0:04.0'), findsOneWidget);
+    expect(find.text('Use it all'), findsNothing);
+    // Moving one end takes the other along.
+    await tester.tap(find.byTooltip('End half a second later'));
+    await tester.pump();
+    expect(find.text('0:00.5'), findsOneWidget);
+    expect(find.text('0:04.5'), findsOneWidget);
+    expect(find.text('Use this part'), findsOneWidget);
+  });
+
   testWidgets('a sound can be trimmed, heard and put back', (tester) async {
     final player = FakePlayer();
     VideoPlayerPlatform.instance = player;
@@ -580,6 +624,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened, ['a']);
     expect(loads, 2, reason: 'it looks again after each one');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a video offers its own sound, or says why it has none', (tester) async {
+    final opened = <String>[];
+    Widget info(Map<String, dynamic> post, {String? me = 'ben'}) => PostSoundInfo(
+          postId: 'v',
+          post: {'type': 'video', 'authorId': 'ann', ...post},
+          me: me,
+          author: 'Ann',
+          find: (postId) async => 'sound-of-$postId',
+          open: (id) async => opened.add(id),
+        );
+    const clear = {'audio': {'state': 'clear'}};
+    await _pump(tester, info(clear));
+    await tester.tap(find.text('Original sound by Ann'));
+    await tester.pumpAndSettle();
+    expect(opened, ['sound-of-v']);
+
+    await _pump(tester, info(const {'audio': {'state': 'muted'}}));
+    expect(find.text('Sound off: it needs permission'), findsOneWidget);
+    // Not checked, turned off by its author, or nobody signed in.
+    for (final hidden in [
+      info(const {}),
+      info(const {'audio': {'state': 'allowed'}}),
+      info(const {...clear, 'reuseOff': true}),
+      info(clear, me: null),
+    ]) {
+      await _pump(tester, hidden);
+      expect(find.byType(SoundLine), findsNothing);
+    }
+    await _pump(tester, info(const {...clear, 'reuseOff': true}, me: 'ann'));
+    expect(find.text('Original sound by Ann'), findsOneWidget);
+  });
+
+  testWidgets('staff give a silenced post its sound back', (tester) async {
+    final judged = <(String, bool)>[];
+    await _pump(
+      tester,
+      textScale: 1.4,
+      HeldSoundsPage(
+        load: () async => [
+          HeldSound.read(
+            const {'id': 'v', 'like': 'Big Hit by Famous', 'words': 'I wrote it'},
+            isPost: true,
+          ),
+        ],
+        judge: (id, {required allow}) async => judged.add((id, allow)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Sounds like Big Hit by Famous\nThey say: I wrote it'), findsOneWidget);
+    await tester.tap(find.text('Sound in a post'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Give it back'));
+    await tester.pumpAndSettle();
+    expect(judged, [('v', true)]);
     expect(tester.takeException(), isNull);
   });
 }

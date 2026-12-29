@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/sounds/sound_page.dart';
 import 'package:myapp/sounds/sound_service.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/report_sheet.dart' show ReportReason;
 
-/// A sound that staff should listen to, and why.
+/// A sound that staff should listen to, and why. It can be in the library, or
+/// inside someone's post.
 class HeldSound {
   const HeldSound({
     required this.id,
@@ -15,9 +17,21 @@ class HeldSound {
     this.like,
     this.fromDatabase = false,
     this.reports = const [],
+    this.isPost = false,
   });
 
-  factory HeldSound.read(Map<Object?, Object?> data) {
+  factory HeldSound.read(Map<Object?, Object?> data, {bool isPost = false}) {
+    if (isPost) {
+      return HeldSound(
+        id: '${data['id']}',
+        title: 'Sound in a post',
+        artist: '',
+        isHidden: true,
+        like: '${data['like']}',
+        reports: ['They say: ${data['words']}'],
+        isPost: true,
+      );
+    }
     final like = data['like'];
     return HeldSound(
       id: '${data['id']}',
@@ -57,8 +71,14 @@ class HeldSound {
   final bool fromDatabase;
   final List<String> reports;
 
+  /// Whether [id] is a post, which was silenced and whose author asked again.
+  final bool isPost;
+
   String get why => [
-        if (like != null) 'Sounds like $like, ${fromDatabase ? 'a released song' : 'also on MarzNet'}',
+        if (isPost)
+          'Sounds like $like'
+        else if (like != null)
+          'Sounds like $like, ${fromDatabase ? 'a released song' : 'also on MarzNet'}',
         ...reports,
         if (like == null && reports.isEmpty) 'Hidden by staff',
       ].join('\n');
@@ -67,12 +87,19 @@ class HeldSound {
 /// Sounds that the copyright check held back, or that people reported. Staff
 /// listen, then choose what happens in the menu on the sound's own page.
 class HeldSoundsPage extends StatefulWidget {
-  const HeldSoundsPage({super.key, this.load = Server.staffSounds, this.open});
+  const HeldSoundsPage({
+    super.key,
+    this.load = Server.staffSounds,
+    this.open,
+    this.judge = Server.judgeVideo,
+  });
 
   final Future<List<HeldSound>> Function() load;
 
   /// Instead of opening the sound's own page.
   final Future<void> Function(HeldSound sound)? open;
+
+  final Future<void> Function(String postId, {required bool allow}) judge;
 
   @override
   State<HeldSoundsPage> createState() => _HeldSoundsPageState();
@@ -89,7 +116,9 @@ class _HeldSoundsPageState extends State<HeldSoundsPage> {
   }
 
   Future<void> _open(HeldSound held) async {
-    if (widget.open case final open?) {
+    if (held.isPost) {
+      await _decide(held);
+    } else if (widget.open case final open?) {
       await open(held);
     } else {
       final sound = await SoundService.load(held.id);
@@ -97,6 +126,34 @@ class _HeldSoundsPageState extends State<HeldSoundsPage> {
       await openSound(context, sound);
     }
     if (mounted) await _again();
+  }
+
+  /// A silenced post is decided here, as its own page belongs to its author.
+  Future<void> _decide(HeldSound held) async {
+    final allow = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Give this post its sound back?'),
+        content: SingleChildScrollView(child: Text(held.why)),
+        actions: [
+          TextButton(
+            onPressed: () => openPostById(context, held.id),
+            child: const Text('See the post'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it silent')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Give it back')),
+        ],
+      ),
+    );
+    if (allow == null) return;
+    try {
+      await widget.judge(held.id, allow: allow);
+    } on ServerException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   @override
@@ -131,7 +188,9 @@ class _HeldSoundsPageState extends State<HeldSoundsPage> {
                   for (final sound in sounds)
                     ListTile(
                       key: ValueKey(sound.id),
-                      title: Text('${sound.title} by ${sound.artist}'),
+                      title: Text(
+                        sound.isPost ? sound.title : '${sound.title} by ${sound.artist}',
+                      ),
                       subtitle: Text(sound.why, maxLines: 4, overflow: TextOverflow.ellipsis),
                       trailing: Text(sound.isHidden ? 'Hidden' : 'Live'),
                       onTap: () => _open(sound),

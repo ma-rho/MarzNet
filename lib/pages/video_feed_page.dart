@@ -412,8 +412,13 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
               ),
               if (taggedPeople(post) case final people when people.isNotEmpty)
                 TaggedPeopleLine(uids: people, overVideo: true),
-              if (PostSound.of(post) case final sound?)
-                PostSoundLine(sound: sound, overPicture: true),
+              PostSoundInfo(
+                postId: postId,
+                post: post,
+                me: me,
+                author: author?.name ?? '',
+                overPicture: true,
+              ),
               if (caption.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 ConstrainedBox(

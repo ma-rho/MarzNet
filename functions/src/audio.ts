@@ -142,3 +142,11 @@ export async function mixVideo(video: string, sound: string, to: string, part: P
     '-map', '0:v:0', '-map', '[mix]', '-map_metadata', '-1', '-c:v', 'copy', '-c:a', 'aac', '-ac', '2', '-ar', '44100', '-b:a', '160k',
     '-t', seconds.toFixed(3), '-movflags', '+faststart', to]);
 }
+
+/** The sound inside a video, on its own. */
+export const takeAudio = (video: string, to: string) =>
+  ffmpeg(['-y', ...audioOnly, '-i', video, '-vn', ...plainAudio, '-b:a', '160k', to]);
+
+/** The same video without its sound. */
+export const muteVideo = (video: string, to: string) =>
+  ffmpeg(['-y', ...audioOnly, '-i', video, '-map', '0:v:0', '-an', '-map_metadata', '-1', '-c:v', 'copy', '-movflags', '+faststart', to]);

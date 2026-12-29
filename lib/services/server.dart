@@ -227,12 +227,30 @@ class Server {
 
   /// For staff: sounds that were held back or reported.
   static Future<List<HeldSound>> staffSounds() async {
-    final sounds = (await _call('staffSounds', const {}))['sounds'];
+    final found = await _call('staffSounds', const {});
     return [
-      if (sounds is List)
-        for (final one in sounds.whereType<Map<Object?, Object?>>()) HeldSound.read(one),
+      for (final kind in ['videos', 'sounds'])
+        if (found[kind] case final List<Object?> list)
+          for (final one in list.whereType<Map<Object?, Object?>>())
+            HeldSound.read(one, isPost: kind == 'videos'),
     ];
   }
+
+  /// For staff: gives a post its sound back, or keeps it silent.
+  static Future<void> judgeVideo(String postId, {required bool allow}) =>
+      _call('judgeVideo', {'id': postId, 'answer': allow ? 'allow' : 'keep'});
+
+  /// The library sound for a video's own sound. The first person to ask has it
+  /// made, which takes a few seconds.
+  static Future<String> soundFromVideo(String postId) async =>
+      (await _call('soundFromVideo', {'id': postId}, wait: const Duration(minutes: 2)))['id'] as String;
+
+  static Future<void> shareVideoSound(String postId, {required bool on}) =>
+      _call('shareVideoSound', {'id': postId, 'on': on});
+
+  /// Asks staff to give a silenced post its sound back.
+  static Future<void> askAboutVideo(String postId, String words) =>
+      _call('askAboutVideo', {'id': postId, 'words': words});
 
   static Future<void> changeSound(String id, Map<String, dynamic> change) =>
       _call('changeSound', {...change, 'id': id});

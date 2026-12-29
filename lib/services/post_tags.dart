@@ -23,21 +23,30 @@ List<String> taggedItems(Map<String, dynamic> post) => {
 bool commentsAreOff(Map<String, dynamic> post) =>
     post['type'] != 'product' && post['commentsOff'] == true;
 
-/// Who and what a new post is about, and whether people can comment.
+/// Who and what a new post is about, and what others can do with it.
 class PostTags {
-  const PostTags({this.people = const {}, this.items = const [], this.commentsOff = false});
+  const PostTags({this.people = const {}, this.items = const [], this.commentsOff = false, this.reuseOff = false});
 
   final Map<String, Person> people;
   final List<FeedPost> items;
   final bool commentsOff;
 
+  /// Whether others are kept from using a video's own sound.
+  final bool reuseOff;
+
   bool get isEmpty => people.isEmpty && items.isEmpty;
 
-  PostTags copyWith({Map<String, Person>? people, List<FeedPost>? items, bool? commentsOff}) =>
+  PostTags copyWith({
+    Map<String, Person>? people,
+    List<FeedPost>? items,
+    bool? commentsOff,
+    bool? reuseOff,
+  }) =>
       PostTags(
         people: people ?? this.people,
         items: items ?? this.items,
         commentsOff: commentsOff ?? this.commentsOff,
+        reuseOff: reuseOff ?? this.reuseOff,
       );
 
   /// What the post holds, for [uid]. One of their own items is the main one,
@@ -50,6 +59,7 @@ class PostTags {
       if (others.isNotEmpty) 'taggedItems': others,
       if (people.isNotEmpty) 'taggedPeople': people.keys.toList(),
       if (commentsOff) 'commentsOff': true,
+      if (reuseOff) 'reuseOff': true,
     };
   }
 }

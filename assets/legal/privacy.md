@@ -26,7 +26,7 @@ This policy says what {{company}} ("MarzNet", "we") does with your personal info
 ## Who gets it
 - The other person in an order. A seller gets the buyer's name and delivery address, and can never change them. A buyer sees where a local delivery is while it is on its way.
 - A driver, if the seller uses one, gets the address for that one delivery, through a link that stops working afterwards.
-- Companies that work for us: Google (hosting, sign-in, maps and alerts), Stripe (payments and seller checks), Sendcloud with Royal Mail and InPost (parcels), Brevo (emails), Postcodes.io, which gets a postcode alone, and AudD, which gets a few seconds of a new library sound to see whether it is a released song.
+- Companies that work for us: Google (hosting, sign-in, maps and alerts), Stripe (payments and seller checks), Sendcloud with Royal Mail and InPost (parcels), Brevo (emails), Postcodes.io, which gets a postcode alone, and AudD, which gets about ten seconds of the sound in a new video, story, track or library sound to see whether it is a released song. It does not get your name or your picture.
 - HMRC, the police, courts, Ofcom and others, where the law requires it or someone is in danger.
 - A new owner, if MarzNet is ever sold. We would tell you first.
 

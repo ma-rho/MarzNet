@@ -12,11 +12,14 @@ These terms are an agreement between you and {{company}} ("MarzNet", "we"). They
 - You can turn comments off on your posts, but not on items for sale, so that buyers can ask questions in the open.
 
 ## Sounds
-- You can only add a sound to the library if you made all of it, or have permission from everyone who did.
-- If you let others use a sound, you give them permission to use up to the length you chose, and never more than 60 seconds, in their posts on MarzNet. You choose separately whether that includes posts that sell something.
+- You can only add a sound, or post a video or track with sound, if you made all of it or have permission from everyone who did.
+- Short sounds, up to 60 seconds: by adding one, you give everyone on MarzNet permission to use it in posts and stories here that do not sell anything. We do not ask you to confirm this each time.
+- The sound in your own videos works the same way, unless you turn off "Let others use its sound" when you post, or later in the video's menu.
+- Beats and full tracks: we ask who owns the rights each time. If you let others use one, you give them permission to use up to the length you chose, and never more than 60 seconds, in their posts on MarzNet. You choose separately whether that includes posts that sell something.
 - You can stop new uses at any time. Posts that already use the sound keep it, unless you delete the sound. Then they go quiet.
 - A short clip is not free to use just because it is short. If you do not have permission, do not use it.
-- We check new sounds and act on copyright reports. A sound that is reported can be silenced on every post while we look into it.
+- We check new sounds, and the sound in new videos, tracks and stories. If it sounds like a released song, the post stays without its sound. You can tell us that you have permission, and a person will look.
+- We act on copyright reports. A sound that is reported can be silenced on every post while we look into it.
 
 ## What is not allowed
 You must not use MarzNet to:

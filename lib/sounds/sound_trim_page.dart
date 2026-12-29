@@ -18,6 +18,8 @@ typedef TrimmedSound = ({Uint8List bytes, SoundPart? part});
 class SoundCutter {
   const SoundCutter();
 
+  Future<Duration> lengthOf(String path) async => (await AudioDecoder.getAudioInfo(path)).duration;
+
   /// Only phones can cut a file, as browsers cannot make M4A.
   static bool canCut(String? path) => !kIsWeb && path != null;
 
@@ -67,6 +69,7 @@ class SoundTrimPage extends StatefulWidget {
     super.key,
     required this.path,
     this.part,
+    this.longest,
     this.cutter = const SoundCutter(),
   });
 
@@ -74,11 +77,21 @@ class SoundTrimPage extends StatefulWidget {
 
   /// What was chosen last time.
   final SoundPart? part;
+
+  /// The most that can be chosen, or null for all of it.
+  final Duration? longest;
   final SoundCutter cutter;
 
-  static Future<TrimmedSound?> open(BuildContext context, String path, {SoundPart? part}) =>
+  static Future<TrimmedSound?> open(
+    BuildContext context,
+    String path, {
+    SoundPart? part,
+    Duration? longest,
+  }) =>
       Navigator.of(context).push<TrimmedSound>(
-        MaterialPageRoute(builder: (_) => SoundTrimPage(path: path, part: part)),
+        MaterialPageRoute(
+          builder: (_) => SoundTrimPage(path: path, part: part, longest: longest),
+        ),
       );
 
   @override
@@ -107,6 +120,7 @@ class _SoundTrimPageState extends State<SoundTrimPage> {
 
   bool get _playing => _clip.wanted && !_clip.ended && !_clip.failed;
   bool get _whole => _start == 0 && _end == _length;
+  int get _most => widget.longest?.inMilliseconds ?? _length;
 
   @override
   void initState() {
@@ -135,7 +149,8 @@ class _SoundTrimPageState extends State<SoundTrimPage> {
         _bars = bars;
         _length = length.inMilliseconds;
         _start = (widget.part?.start.inMilliseconds ?? 0).clamp(0, _length);
-        _end = (widget.part?.end.inMilliseconds ?? _length).clamp(_start, _length);
+        _end = (widget.part?.end.inMilliseconds ?? _length)
+            .clamp(_start, (_start + _most).clamp(_start, _length));
       });
     } catch (e) {
       debugPrint('Could not read a sound: $e');
@@ -166,8 +181,11 @@ class _SoundTrimPageState extends State<SoundTrimPage> {
     setState(() {
       if (movedStart) {
         _start = start.clamp(0, _end - shortest);
+        // The other end comes along once the part is as long as it can be.
+        if (_end - _start > _most) _end = _start + _most;
       } else {
         _end = end.clamp(_start + shortest, _length);
+        if (_end - _start > _most) _start = _end - _most;
       }
     });
     // So that Play starts from what was just chosen.
@@ -248,7 +266,7 @@ class _SoundTrimPageState extends State<SoundTrimPage> {
         appBar: AppBar(
           title: const Text('Trim'),
           actions: [
-            if (ready && !_whole)
+            if (ready && !_whole && _length <= _most)
               TextButton(
                 onPressed: _cutting
                     ? null
@@ -323,7 +341,8 @@ class _SoundTrimPageState extends State<SoundTrimPage> {
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    '${preciseTime(Duration(milliseconds: chosen))} chosen',
+                                    '${preciseTime(Duration(milliseconds: chosen))} chosen'
+                                    '${_length > _most ? ', up to ${preciseTime(widget.longest!)}' : ''}',
                                     style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
                                   ),
                                   if (_clip.failed)

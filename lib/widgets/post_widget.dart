@@ -101,11 +101,13 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                   ],
                 ),
               ),
-            if (PostSound.of(post) case final sound?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-                child: PostSoundLine(sound: sound),
-              ),
+            PostSoundInfo(
+              postId: postId,
+              post: post,
+              me: me,
+              author: author?.name ?? '',
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+            ),
             if (price != null)
               ListenableBuilder(
                 listenable: PostList.cart,

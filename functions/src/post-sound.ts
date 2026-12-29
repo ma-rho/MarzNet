@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { FieldValue, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { onDocumentDeleted, onDocumentWritten } from 'firebase-functions/firestore';
 import { HttpsError } from 'firebase-functions/https';
-import { makeClip, makeDraft, mixVideo, type Part } from './audio.js';
+import { makeClip, makeDraft, mixVideo, muteVideo } from './audio.js';
 import { isStaff } from './cases.js';
 import { endpoint } from './endpoint.js';
 import { asInput, id, InputError, oneOf, text, whole, type Input } from './input.js';
@@ -13,7 +13,10 @@ import { countToday } from './limits.js';
 import { ownUpload, readPhotos } from './listing.js';
 import { tell } from './notifications.js';
 import { readTags } from './post-tags.js';
+import { auddKey } from './sound-check.js';
 import { bucket, db, publicUrl } from './sound-endpoints.js';
+import { pathOf, refusal } from './sound-rules.js';
+import { askedVideos, clearVideo, hearVideo } from './video-audio.js';
 
 /**
  * Sounds from the library, on people's posts and stories.
@@ -45,23 +48,6 @@ export function readChoice(value: unknown) {
   };
 }
 
-/** Why [uid] cannot use a sound, or null if they can. Creators can always use their own. */
-export function refusal(sound: DocumentData | undefined, uid: string, { sells = false, part }: { sells?: boolean; part?: Part } = {}): string | null {
-  if (!sound || sound.status !== 'live') return 'That sound is no longer available. Please choose another one.';
-  const own = sound.creatorId === uid;
-  if (!own && sound.allowReuse !== true) return 'The creator of that sound does not let others use it in posts.';
-  if (!own && sells && sound.allowCommercial !== true) {
-    return 'That sound cannot be used in posts that sell something. Choose another sound, or remove the linked item.';
-  }
-  if (part) {
-    const most = own ? 60 : Number(sound.maxClipSeconds);
-    if (part.length > most) return `You can use up to ${most} seconds of that sound.`;
-    // Lengths are kept to a tenth of a second.
-    if (part.start + part.length > Number(sound.seconds) + 0.1) return 'Choose the part of the sound again.';
-  }
-  return null;
-}
-
 function readVideo(value: unknown, uid: string) {
   const video = asInput(Array.isArray(value) && value.length === 1 ? value[0] : undefined);
   const [picture] = readPhotos([{ ...video, url: video.poster }], uid);
@@ -75,8 +61,6 @@ function readVideo(value: unknown, uid: string) {
     seconds: whole(video.seconds, 1, longestVideo, 'Videos can be up to 60 seconds long.'),
   };
 }
-
-const pathOf = (url: string) => decodeURIComponent(new URL(url).pathname.split('/o/')[1]!);
 
 interface Shared {
   uid: string;
@@ -112,6 +96,7 @@ async function share({ uid, input, key, media, sells, target, save }: Shared) {
 
   const video = media[0]!.kind === 'video' ? media[0]! : null;
   const folder = await mkdtemp(join(tmpdir(), 'post-'));
+  let ownLike: string | null = null;
   const clipPath = `post_audio/${key}/${randomUUID()}.${video ? 'mp4' : 'm4a'}`;
   try {
     const sound = join(folder, 'sound.m4a'), made = join(folder, video ? 'made.mp4' : 'made.m4a');
@@ -123,7 +108,18 @@ async function share({ uid, input, key, media, sells, target, save }: Shared) {
       if (Number(about.size) > 50 * 1024 * 1024) throw new InputError('That video is too large.');
       const original = join(folder, 'video.mp4');
       await file.download({ destination: original });
+      // The video's own sound is only kept if it could be shared without this one.
+      if (volume.own > 0) {
+        const own = await hearVideo(original, folder, uid, sells);
+        if (own.state === 'muted') [volume.own, ownLike] = [0, own.like];
+      }
       await mixVideo(original, sound, made, part, volume);
+      if (ownLike !== null) {
+        // What is left if the added sound is ever taken off again.
+        const silent = join(folder, 'silent.mp4');
+        await muteVideo(original, silent);
+        await bucket().upload(silent, { destination: file.name, metadata: about.metadata ? { contentType: 'video/mp4', metadata: about.metadata } : { contentType: 'video/mp4' } });
+      }
     } else {
       await makeClip(sound, made, part);
     }
@@ -153,6 +149,15 @@ async function share({ uid, input, key, media, sells, target, save }: Shared) {
         quiet: false,
         createdAt: FieldValue.serverTimestamp(),
       });
+      if (ownLike !== null) {
+        tell(transaction, {
+          uid, event: `video-${key}`, kind: 'post', ...(target.parent.id === 'posts' && { postId: target.id }),
+          inApp: {
+            title: 'Your video\u2019s own sound is off',
+            body: `It sounds like \u201c${ownLike}\u201d, which needs permission from its owner. The sound you added still plays.`,
+          },
+        });
+      }
     });
     return {};
   } catch (error) {
@@ -163,7 +168,7 @@ async function share({ uid, input, key, media, sells, target, save }: Shared) {
   }
 }
 
-const heavy = { memory: '1GiB', timeoutSeconds: 180, concurrency: 1, maxInstances: 5 } as const;
+const heavy = { memory: '1GiB', timeoutSeconds: 180, concurrency: 1, maxInstances: 5, secrets: [auddKey] };
 
 /** Shares photos or a video with a sound. Posts without one go straight to the database. */
 export const sharePost = endpoint(async (uid, input) => {
@@ -271,7 +276,8 @@ const reportsOf = async (soundId: string) => (await openReports().where('subject
 /** Sounds that were held back by the check or reported by someone, for staff. */
 export const staffSounds = endpoint(async (uid) => {
   if (!(await isStaff(uid))) throw new HttpsError('permission-denied', 'Only MarzNet\u2019s staff can do this.');
-  const [held, reports] = await Promise.all([
+  const [videos, held, reports] = await Promise.all([
+    askedVideos(),
     db().collection('sounds').where('status', '==', 'disputed').limit(50).get(), openReports().limit(100).get(),
   ]);
   const ids = [...new Set([...held.docs.map((one) => one.id), ...reports.docs.map((one) => String(one.data().subjectId))])];
@@ -288,7 +294,7 @@ export const staffSounds = endpoint(async (uid) => {
         .map((one) => ({ reason: one.data().reason, details: one.data().details })),
     };
   }));
-  return { sounds: sounds.filter((one) => one !== null) };
+  return { sounds: sounds.filter((one) => one !== null), videos };
 });
 
 type Hearing = 'on' | 'quiet' | 'gone';
@@ -316,6 +322,10 @@ export const soundChanged = onDocumentWritten({
   if (!sound.exists) await bucket().deleteFiles({ prefix: `sound_files/${soundId}/` });
 });
 
+/**
+ * For a video that came with a library sound inside it, clipUrl is the video as
+ * it came and originalUrl is a copy without its sound.
+ */
 async function setHearing(ref: DocumentReference, now: Hearing) {
   const use = await db().runTransaction(async (transaction) => {
     const use = (await transaction.get(ref)).data();
@@ -335,7 +345,7 @@ async function setHearing(ref: DocumentReference, now: Hearing) {
     return use;
   });
   // A video keeps the file it came with. Only the copy with the sound goes.
-  if (use && now === 'gone') await bucket().file(use.clipPath).delete({ ignoreNotFound: true });
+  if (use?.clipPath && now === 'gone') await bucket().file(use.clipPath).delete({ ignoreNotFound: true });
 }
 
 /** Clears away what a deleted post or story leaves behind. */
@@ -347,6 +357,11 @@ async function clear(key: string) {
     .map((path) => bucket().file(path).delete({ ignoreNotFound: true })));
   await ref.delete();
 }
-export const postGone = onDocumentDeleted({ document: 'posts/{id}', retry: true, maxInstances: 3 }, ({ params }) => clear(params.id));
-export const storyGone = onDocumentDeleted({ document: 'stories/{author}/items/{id}', retry: true, maxInstances: 3 },
-  ({ params }) => clear(`${params.author}_${params.id}`));
+export const postGone = onDocumentDeleted({ document: 'posts/{id}', retry: true, maxInstances: 3 }, async ({ params }) => {
+  await clear(params.id);
+  await clearVideo(params.id);
+});
+export const storyGone = onDocumentDeleted({ document: 'stories/{author}/items/{id}', retry: true, maxInstances: 3 }, async ({ params }) => {
+  await clear(`${params.author}_${params.id}`);
+  await clearVideo(`${params.author}_${params.id}`);
+});
