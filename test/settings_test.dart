@@ -26,7 +26,7 @@ void main() {
   testWidgets('every part of Settings opens, on a small phone with large text', (tester) async {
     await _pump(tester, const SettingsPage());
     for (final (entry, words) in [
-      ('Notifications', 'always on'),
+      ('Notifications', 'Alerts on this phone'),
       ('Help', 'Nothing here yet'),
     ]) {
       await tester.scrollUntilVisible(find.text(entry), 80);
