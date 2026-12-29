@@ -86,6 +86,9 @@ void main() {
     expect(account.saved, '07700900123');
     expect(find.text('07700900123'), findsOneWidget);
 
+    // What it said about the number would cover the next button.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await open('Password');
     Future<void> type(String now, String next, String again) async {
       for (final (index, text) in [now, next, again].indexed) {
@@ -245,9 +248,9 @@ void main() {
           ),
         );
     await _pump(tester, heading(open: true));
-    expect(find.text('12'), findsOneWidget);
+    expect(find.text('Comments   12', findRichText: true), findsOneWidget);
     expect(find.text('3 new'), findsNothing);
-    await tester.tap(find.text('Comments'));
+    await tester.tap(find.byType(ActivityHeading));
     await _pump(tester, heading(open: false));
     await tester.pumpAndSettle();
     expect(find.text('3 new'), findsOneWidget);

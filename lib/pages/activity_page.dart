@@ -185,12 +185,18 @@ class ActivityHeading extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Row(
             children: [
-              Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-              const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  '$count',
-                  style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
+                child: Text.rich(
+                  TextSpan(
+                    style: const TextStyle(fontSize: 15),
+                    children: [
+                      TextSpan(text: title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      TextSpan(
+                        text: '   $count',
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               if (fresh > 0 && !open)
