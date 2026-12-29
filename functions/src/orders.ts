@@ -1,4 +1,4 @@
-import { FieldValue, getFirestore, Timestamp, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError, onRequest } from 'firebase-functions/https';
 import { live, ukDay } from './delivery.js';
 import { endpoint } from './endpoint.js';
