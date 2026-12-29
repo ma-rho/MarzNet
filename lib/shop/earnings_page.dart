@@ -175,10 +175,10 @@ class _EarningsPageState extends State<EarningsPage> {
     int sum(bool Function(Order order) which) =>
         sales.where(which).fold(0, (total, order) => total + order.sellerPence);
     final live = sales.where((order) => order.step != OrderStep.cancelled).toList();
-    final ready = sum((order) => !order.hasProblem && order.money == 'released');
-    final held = sum((order) => order.hasProblem);
+    final ready = sum((order) => !order.onHold && order.money == 'released');
+    final held = sum((order) => order.onHold);
     final waiting = live
-        .where((order) => !order.hasProblem && (order.money == null || order.money == 'moving'))
+        .where((order) => !order.onHold && (order.money == null || order.money == 'moving'))
         .fold(0, (total, order) => total + order.sellerPence);
     final fees = Fees.current;
     Widget amount(String label, String note, int pence) => Padding(
@@ -223,7 +223,7 @@ class _EarningsPageState extends State<EarningsPage> {
         ),
         const SizedBox(height: 16),
         amount('Waiting', 'Until 48 hours after the buyer has the order', waiting),
-        if (held > 0) amount('On hold', 'While MarzNet settles a problem', held),
+        if (held > 0) amount('On hold', 'While a problem or a bank dispute is settled', held),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(16),

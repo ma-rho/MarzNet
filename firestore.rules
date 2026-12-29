@@ -79,6 +79,16 @@ service cloud.firestore {
         allow get: if isUser(userId);
       }
 
+      // Which emails they turned off. Receipts and safety have no switch.
+      match /private/emails {
+        allow get: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(['deliveries', 'sales', 'payments']) &&
+          request.resource.data.get('deliveries', true) is bool &&
+          request.resource.data.get('sales', true) is bool &&
+          request.resource.data.get('payments', true) is bool;
+      }
+
       // Which chats and activity this person has seen, for unread badges.
       match /private/reads {
         allow read, delete: if isUser(userId);

@@ -39,12 +39,16 @@ class Case {
     this.answer,
     this.at,
     this.photos = const [],
+    this.canDecide = true,
+    this.bankReason,
+    this.answerBy,
   });
 
   factory Case.read(Map<Object?, Object?> data) {
     DateTime? date(Object? value) => DateTime.tryParse('$value')?.toLocal();
     final events = data['events'];
     final photos = data['photos'];
+    final bank = data['bank'];
     return Case(
       orderId: '${data['orderId']}',
       number: '${data['number']}',
@@ -53,7 +57,10 @@ class Case {
       buyer: '${data['buyer']}',
       seller: '${data['seller']}',
       byBuyer: data['by'] == 'buyer',
-      words: '${data['words']}',
+      words: data['words'] is String ? data['words']! as String : '',
+      canDecide: data['canDecide'] != false,
+      bankReason: bank is Map ? '${bank['reason'] ?? 'not given'}'.replaceAll('_', ' ') : null,
+      answerBy: bank is Map ? date(bank['answerBy']) : null,
       answer: data['answer'] is String ? data['answer']! as String : null,
       totalPence: (data['totalPence'] as num?)?.toInt() ?? 0,
       sellerPence: (data['sellerPence'] as num?)?.toInt() ?? 0,
@@ -82,6 +89,13 @@ class Case {
   final int sellerPence;
   final DateTime? at;
   final List<String> photos;
+
+  /// Whether staff can settle it here, rather than the buyer's bank.
+  final bool canDecide;
+
+  /// Why the bank is checking the payment, or null when it is not.
+  final String? bankReason;
+  final DateTime? answerBy;
   final List<({String what, String by, DateTime? at})> events;
 }
 
@@ -145,7 +159,9 @@ class _CasesPageState extends State<CasesPage> {
                     ListTile(
                       title: Text(one.name),
                       subtitle: Text(
-                        '${one.byBuyer ? 'Buyer' : 'Seller'}: ${one.words}',
+                        one.canDecide
+                            ? '${one.byBuyer ? 'Buyer' : 'Seller'}: ${one.words}'
+                            : 'Bank dispute: ${one.bankReason}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -258,8 +274,17 @@ class _CasePageState extends State<CasePage> {
           Text(one.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           Text('Status: ${one.status}. The buyer paid $total.', style: quiet),
           const SizedBox(height: 16),
-          side(one.byBuyer ? buyer : seller, one.words),
-          side(one.byBuyer ? seller : buyer, one.answer),
+          if (one.bankReason case final reason?)
+            side(
+              'The buyer\u2019s bank is checking this payment',
+              'Reason: $reason. Answer it in Stripe, under Disputes'
+              '${one.answerBy == null ? '' : ', by ${DateFormat('d MMMM').format(one.answerBy!)}'}. '
+              'Use the photos and dates below. The seller\u2019s money stays on hold until then.',
+            ),
+          if (one.canDecide) ...[
+            side(one.byBuyer ? buyer : seller, one.words),
+            side(one.byBuyer ? seller : buyer, one.answer),
+          ],
           if (one.photos.isNotEmpty) DeliveryPhotos(orderId: one.orderId, photos: one.photos),
           heading('What happened'),
           for (final event in one.events)
@@ -270,6 +295,7 @@ class _CasePageState extends State<CasePage> {
               ].join('  '),
               style: quiet,
             ),
+          if (one.canDecide) ...[
           heading('Your decision'),
           WordsField(
             label: 'Reason, which both of them see',
@@ -301,6 +327,7 @@ class _CasePageState extends State<CasePage> {
                 child: Text(label, textAlign: TextAlign.center),
               ),
             ),
+          ],
         ],
       ),
     );

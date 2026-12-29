@@ -9,6 +9,7 @@ import { InputError, id, type Input } from './input.js';
 import { tell } from './notifications.js';
 import { syncAccount } from './selling.js';
 import { clearOldPositions } from './live.js';
+import { syncDispute } from './disputes.js';
 import { syncPayout } from './money.js';
 import { payBackRest } from './orders.js';
 import { tidyPhone } from './pickup.js';
@@ -295,6 +296,8 @@ export const stripeWebhook = onRequest({ secrets: [stripeKey], maxInstances: 3, 
         await syncAccount(about);
       } else if (typeof type === 'string' && type.startsWith('payout.') && typeof account === 'string' && /^acct_\w{1,60}$/.test(account) && /^po_\w{1,60}$/.test(about)) {
         await syncPayout(about, account);
+      } else if (typeof type === 'string' && type.startsWith('charge.dispute.') && /^\w{1,60}$/.test(about)) {
+        await syncDispute(about);
       } else if (typeof type === 'string' && type.startsWith('payment_intent.') && /^pi_\w{1,60}$/.test(about)) {
         const checkoutId = (await stripe<Payment>('GET', `/payment_intents/${about}`)).metadata?.checkoutId;
         if (checkoutId && /^\w{1,40}$/.test(checkoutId)) await settle(checkoutId);

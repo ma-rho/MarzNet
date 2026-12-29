@@ -20,6 +20,7 @@ const payments = new Map();
 const seen = [];
 const refunds = [];
 const transfers = [];
+const disputes = new Map();
 const bank = { available: 0, payouts: [], refuses: false };
 let refuses = false;
 const stand = createServer(async (request, response) => {
@@ -73,6 +74,10 @@ const stand = createServer(async (request, response) => {
     return answer(bank.payouts.at(-1));
   }
   if (path.startsWith('/payouts/')) return answer(bank.payouts.find((one) => path.endsWith(`/${one.id}`) && one.account === inside) ?? {});
+  if (path.startsWith('/disputes/')) {
+    const one = disputes.get(path.split('/')[2]);
+    return one ? answer(one) : answer({ error: { code: 'resource_missing' } }, 404);
+  }
   const [, kind, id, action] = path.split('/');
   const found = (kind === 'accounts' ? accounts : payments).get(id);
   if (!found) return answer({ error: { code: 'resource_missing' } }, 404);
@@ -856,5 +861,57 @@ test('staff settle a problem, and until then the money stays put', async () => {
   assert.deepEqual([(await shelf.now()).status, (await shelf.now()).proof], ['delivered', 'marznet']);
   await money.releaseDue();
   assert.equal((await shelf.now()).money.state, 'released');
+  await db.doc(`staff/${cat.uid}`).delete();
+});
+
+test('a bank dispute holds the money until the bank decides', async () => {
+  const money = await theServer();
+  await db.doc(`staff/${cat.uid}`).set({});
+  let count = 0;
+  const complain = async (one, status = 'needs_response') => {
+    const { checkoutId } = await one.now();
+    const { paymentId } = (await db.doc(`checkouts/${checkoutId}`).get()).data();
+    const dispute = { id: `du_${++count}`, status, reason: 'fraudulent', payment_intent: paymentId, evidence_details: { due_by: 1_800_000_000 } };
+    disputes.set(dispute.id, dispute);
+    const report = (type) => webhook({ type: `charge.dispute.${type}`, data: { object: { id: dispute.id, status: 'won' } } });
+    assert.equal(await report('created'), 204);
+    return { dispute, end: async (how) => { dispute.status = how; assert.equal(await report('closed'), 204); } };
+  };
+  assert.equal(await webhook({ type: 'charge.dispute.created', data: { object: { id: 'du_madeup' } } }), 204);
+
+  // Won: it carries on from where it was.
+  const sofa = await buy('sofa2');
+  await bob.call('haveIt', sofa.it);
+  const first = await complain(sofa);
+  assert.deepEqual([(await sofa.now()).dispute.state, (await sofa.now()).releaseAt], ['open', undefined]);
+  await money.releaseDue(daysOn(30));
+  assert.equal((await sofa.now()).money, undefined);
+  const { cases } = await cat.call('staffCases');
+  const mine = cases.find((one) => one.orderId === sofa.ref.id);
+  assert.deepEqual([mine.canDecide, mine.bank.reason, mine.words], [false, 'fraudulent', null]);
+  await first.end('won');
+  await money.releaseDue();
+  assert.equal((await sofa.now()).money, undefined, 'the buyer still has their 48 hours');
+  await money.releaseDue(daysOn(3));
+  assert.equal((await sofa.now()).money.state, 'released');
+
+  // Lost, with the money already in the seller's balance.
+  const stool = await buy('stool');
+  await bob.call('haveIt', stool.it);
+  await money.releaseDue(daysOn(3));
+  const second = await complain(stool);
+  await money.preparePayments(daysOn(7));
+  assert.equal((await stool.now()).money.state, 'released', 'not paid out while the bank decides');
+  const before = refunds.length;
+  await second.end('lost');
+  await second.end('lost');
+  const now = await stool.now();
+  assert.deepEqual([now.status, now.cancelled.by, now.money.state, now.refund], ['cancelled', 'bank', 'returned', undefined]);
+  assert.equal(refunds.length, before, 'the bank already paid the buyer back');
+
+  // Not sent yet: nobody can be refunded twice.
+  const lamp = await buy('lamp3');
+  await complain(lamp);
+  await fails(sue.call('cancelOrder', { ...lamp.it, reason: 'x' }), 'failed-precondition', /bank/);
   await db.doc(`staff/${cat.uid}`).delete();
 });

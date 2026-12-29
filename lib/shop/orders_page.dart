@@ -79,6 +79,8 @@ class Order {
     this.problemWords = '',
     this.problemAnswer,
     this.cancelledByMarzNet = false,
+    this.cancelledByBank = false,
+    this.bankIsChecking = false,
     this.at,
   });
 
@@ -139,6 +141,8 @@ class Order {
       smallPence: pence(data['smallPence']),
       money: money is Map ? '${money['state']}' : null,
       cancelledByMarzNet: cancelled is Map && cancelled['by'] == 'marznet',
+      cancelledByBank: cancelled is Map && cancelled['by'] == 'bank',
+      bankIsChecking: data['dispute'] is Map && (data['dispute'] as Map)['state'] == 'open',
       refunded: refund is Map && refund['status'] == 'done',
       trackingUrl: link != null && link.isScheme('https') ? link : null,
       at: at is Timestamp ? at.toDate() : null,
@@ -199,6 +203,15 @@ class Order {
   final String problemWords;
   final String? problemAnswer;
   final bool cancelledByMarzNet;
+
+  /// The buyer asked their bank for the money back, and got it.
+  final bool cancelledByBank;
+
+  /// Their bank has not decided yet.
+  final bool bankIsChecking;
+
+  /// Whether the seller's money has to wait.
+  bool get onHold => hasProblem || bankIsChecking;
   final DateTime? at;
 
   int get totalPence => itemsPence + feePence + deliveryPence;
@@ -437,6 +450,7 @@ class _OrderPageState extends State<OrderPage> {
   bool get selling => widget.selling;
 
   bool get _canCancel => switch (order.step) {
+        _ when order.bankIsChecking => false,
         OrderStep.paid || OrderStep.ready => true,
         OrderStep.onTheWay ||
         OrderStep.atLocker ||
@@ -448,6 +462,11 @@ class _OrderPageState extends State<OrderPage> {
 
   String get _explained {
     final step = order.step;
+    if (step == OrderStep.cancelled && order.cancelledByBank) {
+      return selling
+          ? 'The buyer\u2019s bank gave them their money back. Do not send this.'
+          : 'Your bank gave you your money back.';
+    }
     if (step == OrderStep.cancelled) {
       final who = order.cancelledByMarzNet
           ? 'MarzNet settled this with a refund.'
@@ -468,6 +487,12 @@ class _OrderPageState extends State<OrderPage> {
     }
     if (order.hasProblem) {
       return 'A problem was reported. The money for this order is on hold until it is settled.';
+    }
+    if (order.bankIsChecking) {
+      return selling
+          ? 'The buyer asked their bank about this payment. Your money is on hold while MarzNet '
+              'answers the bank.${step.rank < OrderStep.onTheWay.rank ? ' Do not send this yet.' : ''}'
+          : 'Your bank is checking this payment. It will tell you what it decides.';
     }
     if (step == OrderStep.attempted) {
       final again = order.nextTry;

@@ -234,6 +234,7 @@ export const cancelOrder = endpoint(async (uid, input) => {
     // Pressed twice.
     if (now.status === 'cancelled') return;
     if (now.status === 'delivered') throw new HttpsError('failed-precondition', 'This order has already arrived.');
+    if (now.dispute?.state === 'open') throw new HttpsError('failed-precondition', 'The buyer\u2019s bank is checking this payment, so it cannot be refunded a second time.');
     if (by === 'buyer' && !['paid', 'ready'].includes(now.status)) {
       throw new HttpsError('failed-precondition', 'This is already on its way, so it can no longer be cancelled. Message the seller.');
     }

@@ -43,6 +43,9 @@ const soon = () => Math.floor(Date.now() / 600_000);
 const sellerOf = (uid: string) => getFirestore().doc(`users/${uid}/private/seller`);
 const london = (date: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'Europe/London' }).format(date);
 
+/** Nothing moves while MarzNet settles a problem, or a bank checks the payment. */
+const onHold = (order: DocumentData) => order.problem?.open === true || order.dispute?.state === 'open';
+
 /** What every order gets when it reaches the buyer, however that is known. */
 export const nowDelivered = (now = Date.now()) => ({
   status: 'delivered', deliveredAt: FieldValue.serverTimestamp(),
@@ -107,7 +110,7 @@ interface Payout extends Made { arrival_date?: number; destination?: { last4?: s
 async function release(ref: DocumentReference, now: number) {
   const order = await getFirestore().runTransaction(async (transaction) => {
     const found = (await transaction.get(ref)).data()!;
-    if (found.status !== 'delivered' || found.problem?.open || found.refund || !['moving', undefined].includes(found.money?.state)) {
+    if (found.status !== 'delivered' || onHold(found) || found.refund || !['moving', undefined].includes(found.money?.state)) {
       transaction.update(ref, { releaseAt: FieldValue.delete() });
       return null;
     }
@@ -185,14 +188,14 @@ export async function preparePayments(now = Date.now()) {
   const released = await db.collection('orders').where('money.state', '==', 'released').limit(1000).get();
   const bySeller = new Map<string, DocumentReference[]>();
   for (const { ref, ...one } of released.docs.map((found) => ({ ref: found.ref, data: found.data() }))) {
-    if (one.data.problem?.open) continue;
+    if (onHold(one.data)) continue;
     bySeller.set(one.data.sellerId, [...bySeller.get(one.data.sellerId) ?? [], ref]);
   }
   const month = london(now, { year: 'numeric', month: 'long' });
   for (const [sellerId, refs] of bySeller) {
     await db.runTransaction(async (transaction) => {
       const [seller, ...orders] = await transaction.getAll(sellerOf(sellerId), ...refs.slice(0, mostOrders));
-      const ready = orders.filter((one) => one.data()?.money?.state === 'released' && !one.data()?.problem?.open);
+      const ready = orders.filter((one) => one.data()?.money?.state === 'released' && !onHold(one.data()!));
       if (ready.length === 0) return;
       const ordersPence = ready.reduce((sum, one) => sum + one.data()!.money.pence, 0);
       const oldest = Math.min(...ready.map((one) => one.data()!.money.releasedAt.toMillis()));

@@ -160,4 +160,34 @@ void main() {
     expect(find.text('Nothing to settle'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a bank dispute shows to the seller, and staff answer it in Stripe', (tester) async {
+    await _show(
+      tester,
+      OrderPage(
+        order: _order('courier', 'paid', {'dispute': {'state': 'open'}}),
+        selling: true,
+        watch: (_) => const Stream.empty(),
+        track: (_) async {},
+        watchLive: (_) => const Stream<LivePosition?>.empty(),
+      ),
+    );
+    expect(find.textContaining('Do not send this yet.'), findsOneWidget);
+    expect(find.text('Cancel this order'), findsNothing);
+    await _show(
+      tester,
+      CasePage(
+        decide: (_, __, ___) async {},
+        one: Case.read(const {
+          'orderId': 'o1', 'number': 'AB12CD-1', 'name': 'Tin mug', 'status': 'delivered',
+          'buyer': 'bea', 'seller': 'sam', 'by': null, 'words': null, 'canDecide': false,
+          'bank': {'reason': 'product_not_received', 'answerBy': '2027-01-10T12:00:00Z'},
+        }),
+      ),
+    );
+    expect(find.textContaining('product not received. Answer it in Stripe'), findsOneWidget);
+    expect(find.textContaining('by 10 January'), findsOneWidget);
+    expect(find.textContaining('Refund the buyer'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

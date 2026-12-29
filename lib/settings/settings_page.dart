@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/services/email_choices.dart';
 import 'package:myapp/services/phone_alerts.dart';
 import 'package:myapp/settings/cases_page.dart';
 import 'package:myapp/shop/address_page.dart';
@@ -135,9 +136,11 @@ class _NothingYet extends StatelessWidget {
 
 /// What MarzNet always sends. Choices join it with the first optional message.
 class NotificationsPage extends StatelessWidget {
-  NotificationsPage({super.key, PhoneAlerts? alerts}) : alerts = alerts ?? PhoneAlerts.instance;
+  NotificationsPage({super.key, PhoneAlerts? alerts, this.emails = const EmailChoices()})
+      : alerts = alerts ?? PhoneAlerts.instance;
 
   final PhoneAlerts alerts;
+  final EmailChoices emails;
 
   @override
   Widget build(BuildContext context) {
@@ -169,17 +172,119 @@ class NotificationsPage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
           _PhoneAlertsChoice(alerts: alerts),
+          _EmailSwitches(emails: emails),
           part(
-            'Your account',
-            'MarzNet emails you, and shows a message under Activity, when your account is opened '
-                'on a new device or your sign-in details change. These keep your account safe, so '
+            'Emails you always get',
+            'Receipts, cancelled orders, refunds, decisions about problems, new sign-ins and '
+                'changes to your sign-in details. They protect your money and your account, so '
                 'they are always on.',
+          ),
+          part(
+            'Activity',
+            'Everything also shows under Activity in the app, whatever you choose here.',
           ),
           part(
             'News and offers',
             'MarzNet does not send any. If that changes, they will be off until you turn them on '
                 'here.',
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One switch for each kind of email that can be turned off.
+class _EmailSwitches extends StatefulWidget {
+  const _EmailSwitches({required this.emails});
+
+  final EmailChoices emails;
+
+  @override
+  State<_EmailSwitches> createState() => _EmailSwitchesState();
+}
+
+class _EmailSwitchesState extends State<_EmailSwitches> {
+  /// The ones that are off, or null while that is not known.
+  Set<EmailChoice>? _off;
+  final _saving = <EmailChoice>{};
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final off = await widget.emails.load();
+      if (mounted) setState(() => _off = off);
+    } catch (e) {
+      debugPrint('Could not load email choices: $e');
+      if (mounted) {
+        setState(() => _error = 'Your choices could not be loaded. Check your connection, then open this again.');
+      }
+    }
+  }
+
+  Future<void> _change(EmailChoice choice, bool on) async {
+    void show(bool on) => on ? _off!.remove(choice) : _off!.add(choice);
+    setState(() {
+      show(on);
+      _saving.add(choice);
+      _error = null;
+    });
+    try {
+      await widget.emails.save(choice, on: on);
+    } catch (e) {
+      debugPrint('Could not save an email choice: $e');
+      if (mounted) {
+        setState(() {
+          show(!on);
+          _error = 'That could not be saved. Please try again.';
+        });
+      }
+    }
+    if (mounted) setState(() => _saving.remove(choice));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final off = _off;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: const Text(
+              'Emails',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+          ),
+          for (final choice in EmailChoice.values)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(choice.title, style: const TextStyle(fontSize: 16)),
+              subtitle: Text(
+                choice.note,
+                style: TextStyle(fontSize: 15, height: 1.45, color: scheme.onSurfaceVariant),
+              ),
+              value: off != null && !off.contains(choice),
+              onChanged:
+                  off == null || _saving.contains(choice) ? null : (on) => _change(choice, on),
+            ),
+          if (_error case final error?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: TextStyle(fontSize: 15, height: 1.45, color: scheme.error),
+              ),
+            ),
         ],
       ),
     );

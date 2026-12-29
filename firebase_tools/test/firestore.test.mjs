@@ -526,3 +526,16 @@ test('payments: a seller reads their own invoices, and staff read the log', asyn
     await assertFails(setDoc(doc(db, 'staffLog/l2'), { orderId: 'o1' }));
   }
 });
+
+test('email choices: only their own, and only real ones', async () => {
+  const mine = doc(ann, 'users/ann/private/emails');
+  await assertSucceeds(setDoc(mine, { deliveries: false }));
+  await assertSucceeds(setDoc(mine, { sales: false, payments: true }, { merge: true }));
+  await assertSucceeds(getDoc(mine));
+  await assertFails(setDoc(mine, { safety: false }));
+  await assertFails(setDoc(mine, { deliveries: 'no' }));
+  for (const db of [ben, guest]) {
+    await assertFails(getDoc(doc(db, 'users/ann/private/emails')));
+    await assertFails(setDoc(doc(db, 'users/ann/private/emails'), { deliveries: false }));
+  }
+});

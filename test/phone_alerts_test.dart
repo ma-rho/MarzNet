@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/pages/activity_page.dart';
 import 'package:myapp/services/activity_service.dart';
+import 'package:myapp/services/email_choices.dart';
 import 'package:myapp/services/phone_alerts.dart';
 import 'package:myapp/settings/settings_page.dart';
 
@@ -41,7 +42,59 @@ class _Phone extends AlertPhone {
   Stream<String> get newAddresses => const Stream.empty();
 }
 
+class _Emails extends EmailChoices {
+  _Emails({this.fails = false});
+
+  final bool fails;
+  final said = <String>[];
+
+  @override
+  Future<Set<EmailChoice>> load() async => {EmailChoice.sales};
+
+  @override
+  Future<void> save(EmailChoice choice, {required bool on}) async {
+    if (fails) throw StateError('No connection');
+    said.add('${choice.name} $on');
+  }
+}
+
 void main() {
+  testWidgets('each kind of email has a switch, and one that fails goes back', (tester) async {
+    tester.view.physicalSize = const Size(320, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Finder one(String title) => find.widgetWithText(SwitchListTile, title);
+    bool isOn(String title) => tester.widget<SwitchListTile>(one(title)).value;
+    Future<_Emails> open(_Emails emails) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NotificationsPage(
+            key: UniqueKey(),
+            alerts: PhoneAlerts(phone: _Phone()),
+            emails: emails,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return emails;
+    }
+
+    final emails = await open(_Emails());
+    expect((isOn('Delivery updates'), isOn('New sales')), (true, false));
+    await tester.tap(one('Delivery updates'));
+    await tester.tap(one('New sales'));
+    await tester.pumpAndSettle();
+    expect(emails.said, ['deliveries false', 'sales true']);
+    expect((isOn('Delivery updates'), isOn('New sales')), (false, true));
+
+    await open(_Emails(fails: true));
+    await tester.tap(one('Payments and invoices'));
+    await tester.pumpAndSettle();
+    expect(isOn('Payments and invoices'), isTrue);
+    expect(find.text('That could not be saved. Please try again.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   Future<(PhoneAlerts, List<String>)> open(WidgetTester tester, _Phone phone) async {
     final said = <String>[];
     final alerts = PhoneAlerts(
@@ -49,7 +102,7 @@ void main() {
       save: (token, platform) async => said.add('save $token $platform'),
       forget: (token) async => said.add('forget $token'),
     );
-    await tester.pumpWidget(MaterialApp(home: NotificationsPage(alerts: alerts)));
+    await tester.pumpWidget(MaterialApp(home: NotificationsPage(alerts: alerts, emails: _Emails())));
     await tester.pumpAndSettle();
     return (alerts, said);
   }
@@ -61,13 +114,13 @@ void main() {
     expect(phone.asked, [false], reason: 'opening a page asks for nothing');
     expect(said, isEmpty);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(phone.asked.last, true);
     expect(said, ['save token android']);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(said.last, 'forget token');
     expect(phone.on, isFalse);
@@ -81,7 +134,7 @@ void main() {
   testWidgets('a phone that cannot have alerts says so', (tester) async {
     await open(tester, _Phone(may: AuthorizationStatus.denied));
     expect(find.textContaining('Your phone blocks alerts'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+    expect(tester.widget<Switch>(find.byType(Switch).first).onChanged, isNull);
 
     // An iPhone app without Apple's paid membership gets no address.
     final (alerts, said) = await open(tester, _Phone(token: null));
