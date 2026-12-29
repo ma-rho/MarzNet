@@ -187,23 +187,23 @@ test('a library sound goes on a post, and comes off when it is taken down', asyn
   const sound = { id: soundId, startMs: 2000, lengthMs: 10_000 };
   const draft = (id, change = {}) => ({ id, type: 'main_post', caption: 'Hello', media: [{ url: photo, width: 4, height: 5 }], sound, ...change });
 
-  await fails(guest.call('sharePost', draft('one')), 'unauthenticated');
-  await fails(ben.call('sharePost', draft('one', { sound: { ...sound, lengthMs: 20_000 } })), 'failed-precondition', /15 seconds/);
-  await fails(ben.call('sharePost', draft('one', { type: 'product' })), 'invalid-argument');
-  await fails(ben.call('sharePost', draft('one', { media: [{ url: photo.replace(ben.uid, ann.uid) }] })), 'invalid-argument', /photo/);
+  await fails(guest.call('sharePost', draft('tune-one')), 'unauthenticated');
+  await fails(ben.call('sharePost', draft('tune-one', { sound: { ...sound, lengthMs: 20_000 } })), 'failed-precondition', /15 seconds/);
+  await fails(ben.call('sharePost', draft('tune-one', { type: 'product' })), 'invalid-argument');
+  await fails(ben.call('sharePost', draft('tune-one', { media: [{ url: photo.replace(ben.uid, ann.uid) }] })), 'invalid-argument', /photo/);
   await db.doc(`users/${ann.uid}/blocked/${ben.uid}`).set({});
-  await fails(ben.call('sharePost', draft('one')), 'failed-precondition', /no longer/);
+  await fails(ben.call('sharePost', draft('tune-one')), 'failed-precondition', /no longer/);
   await db.doc(`users/${ann.uid}/blocked/${ben.uid}`).delete();
   // A post that sells needs the creator's word for that too.
   const { id: listing } = await ben.call('saveListing', item(ben.uid));
-  await fails(ben.call('sharePost', draft('one', { productId: listing })), 'failed-precondition', /sell/);
-  assert.equal(await post('one'), undefined);
+  await fails(ben.call('sharePost', draft('tune-one', { productId: listing })), 'failed-precondition', /sell/);
+  assert.equal(await post('tune-one'), undefined);
 
-  await ben.call('sharePost', draft('one', { likes: ['x'], authorId: ann.uid }));
+  await ben.call('sharePost', draft('tune-one', { likes: ['x'], authorId: ann.uid }));
   // Asking again after a lost connection changes nothing.
-  await ben.call('sharePost', draft('one'));
-  await fails(ann.call('sharePost', draft('one', { media: [{ url: photo.replaceAll(ben.uid, ann.uid) }] })), 'invalid-argument');
-  const shared = await post('one');
+  await ben.call('sharePost', draft('tune-one'));
+  await fails(ann.call('sharePost', draft('tune-one', { media: [{ url: photo.replaceAll(ben.uid, ann.uid) }] })), 'invalid-argument');
+  const shared = await post('tune-one');
   assert.deepEqual([shared.authorId, shared.likes, shared.caption, shared.mediaUrl], [ben.uid, [], 'Hello', photo]);
   assert.deepEqual([shared.sound.id, shared.sound.title, shared.sound.seconds], [soundId, 'Night drive', 10]);
   assert.equal((await fetch(shared.sound.url)).status, 200);
@@ -214,8 +214,8 @@ test('a library sound goes on a post, and comes off when it is taken down', asyn
   execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=180x320:d=3', '-pix_fmt', 'yuv420p', file]);
   const video = await put(ben.uid, 'v.mp4', readFileSync(file), 'video/mp4');
   const media = [{ kind: 'video', url: video, poster: photo, thumb: photo, width: 180, height: 320, seconds: 3 }];
-  await ben.call('sharePost', draft('two', { type: 'video', media, sound: { ...sound, ownVolume: 35 } }));
-  const two = await post('two');
+  await ben.call('sharePost', draft('tune-two', { type: 'video', media, sound: { ...sound, ownVolume: 35 } }));
+  const two = await post('tune-two');
   assert.notEqual(two.media[0].url, video);
   assert.deepEqual([two.media[0].kind, two.media[0].seconds, two.mediaUrl, two.sound.url], ['video', 3, photo, undefined]);
   assert.equal((await fetch(two.media[0].url)).status, 200);
@@ -227,33 +227,33 @@ test('a library sound goes on a post, and comes off when it is taken down', asyn
 
   // Stopping others only counts for new posts.
   await ann.call('changeSound', { id: soundId, allowReuse: false });
-  await fails(ben.call('sharePost', draft('three')), 'failed-precondition', /does not let/);
-  await ann.call('sharePost', draft('own', { media: [{ url: await put(ann.uid, 'p.jpg', 'photo', 'image/jpeg') }] }));
-  assert.ok((await post('one')).sound.url);
+  await fails(ben.call('sharePost', draft('tune-three')), 'failed-precondition', /does not let/);
+  await ann.call('sharePost', draft('tune-own', { media: [{ url: await put(ann.uid, 'p.jpg', 'photo', 'image/jpeg') }] }));
+  assert.ok((await post('tune-one')).sound.url);
 
   // A reported sound goes quiet everywhere, and can come back.
   await fails(ben.call('judgeSound', { id: soundId, status: 'removed' }), 'permission-denied');
   await db.doc(`staff/${ben.uid}`).set({});
   await ben.call('judgeSound', { id: soundId, status: 'disputed' });
-  await until('silence', async () => (await post('two')).sound.silent && (await post('one')).sound.silent);
-  assert.equal((await post('one')).sound.url, undefined);
-  assert.equal((await post('two')).media[0].url, video);
+  await until('silence', async () => (await post('tune-two')).sound.silent && (await post('tune-one')).sound.silent);
+  assert.equal((await post('tune-one')).sound.url, undefined);
+  assert.equal((await post('tune-two')).media[0].url, video);
   await ben.call('judgeSound', { id: soundId, status: 'live' });
-  await until('its return', async () => !(await post('two')).sound.silent && !(await post('one')).sound.silent);
-  assert.deepEqual([await post('one'), await post('two')], [shared, two]);
+  await until('its return', async () => !(await post('tune-two')).sound.silent && !(await post('tune-one')).sound.silent);
+  assert.deepEqual([await post('tune-one'), await post('tune-two')], [shared, two]);
   const told = await db.collection(`users/${ann.uid}/notifications`).get();
   assert.ok(told.docs.some((one) => /looked at/.test(one.data().title)));
 
   // Deleting a post takes its files with it.
-  const [mine, clip] = [await use('own'), await use('two')];
+  const [mine, clip] = [await use('tune-own'), await use('tune-two')];
   assert.ok(await stored(mine.clipPath));
-  await db.doc('posts/own').delete();
-  await until('tidying', async () => !(await use('own')) && !(await stored(mine.clipPath)));
+  await db.doc('posts/tune-own').delete();
+  await until('tidying', async () => !(await use('tune-own')) && !(await stored(mine.clipPath)));
 
   // Deleting the sound takes it off for good, and leaves the posts.
   await ann.call('deleteSound', { id: soundId });
-  await until('removal', async () => !(await use('one')) && !(await use('two')) && !(await use(`${ben.uid}_tale`)) && !(await stored(clip.clipPath)));
-  assert.deepEqual([(await post('one')).sound.silent, (await post('two')).media[0].url], [true, video]);
+  await until('removal', async () => !(await use('tune-one')) && !(await use('tune-two')) && !(await use(`${ben.uid}_tale`)) && !(await stored(clip.clipPath)));
+  assert.deepEqual([(await post('tune-one')).sound.silent, (await post('tune-two')).media[0].url], [true, video]);
   assert.ok(await stored(`user_uploads/${ben.uid}/v.mp4`));
   await db.doc(`staff/${ben.uid}`).delete();
 });
