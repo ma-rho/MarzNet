@@ -5,10 +5,12 @@ import { after, before, test } from 'node:test';
 import { deleteApp, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth } from 'firebase/auth';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
-import { getApp, initializeApp as initializeAdmin } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getApp, getApps, initializeApp as initializeAdmin } from 'firebase-admin/app';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
+// Some tests run the server's timed work here, and it must never reach the real Stripe.
+Object.assign(process.env, { FUNCTIONS_EMULATOR: 'true', STRIPE_URL: 'http://127.0.0.1:5058/v1', STRIPE_SECRET_KEY: 'sk_test_marznet', GCLOUD_PROJECT: 'demo-marznet' });
 initializeAdmin({ projectId: 'demo-marznet' }, 'payment');
 const db = getFirestore(getApp('payment'));
 
@@ -17,6 +19,8 @@ const accounts = new Map();
 const payments = new Map();
 const seen = [];
 const refunds = [];
+const transfers = [];
+const bank = { available: 0, payouts: [], refuses: false };
 let refuses = false;
 const stand = createServer(async (request, response) => {
   let body = '';
@@ -35,7 +39,7 @@ const stand = createServer(async (request, response) => {
   }
   if (path === '/account_links') return answer({ url: `https://connect.stripe.com/setup/${said.account}` });
   if (path === '/payment_intents') {
-    const payment = { id: `pi_${payments.size + 1}`, status: 'requires_payment_method', amount: Number(said.amount), amount_received: 0, currency: said.currency, client_secret: 'pi_secret', metadata: { checkoutId: said['metadata[checkoutId]'] } };
+    const payment = { id: `pi_${payments.size + 1}`, status: 'requires_payment_method', amount: Number(said.amount), amount_received: 0, currency: said.currency, client_secret: 'pi_secret', latest_charge: `ch_${payments.size + 1}`, metadata: { checkoutId: said['metadata[checkoutId]'] } };
     payments.set(payment.id, payment);
     return answer(payment);
   }
@@ -45,6 +49,30 @@ const stand = createServer(async (request, response) => {
     refunds.push({ id: `re_${refunds.length + 1}`, status: 'pending', amount: Number(said.amount), payment: said.payment_intent, metadata: { orderId: said['metadata[orderId]'] } });
     return answer(refunds.at(-1));
   }
+  if (path === '/transfers') {
+    if (request.method === 'GET') return answer({ data: transfers.filter((one) => request.url.includes(one.transfer_group)) });
+    // The same key is the same request.
+    const again = transfers.find((one) => one.once === request.headers['idempotency-key']);
+    if (again) return answer(again);
+    transfers.push({ once: request.headers['idempotency-key'], id: `tr_${transfers.length + 1}`, amount: Number(said.amount), destination: said.destination, transfer_group: said.transfer_group, source: said.source_transaction, metadata: { orderId: said['metadata[orderId]'] }, reversals: [] });
+    return answer(transfers.at(-1));
+  }
+  if (path.endsWith('/reversals')) {
+    const { reversals } = transfers.find((one) => path.includes(`/${one.id}/`));
+    if (request.method === 'GET') return answer({ data: reversals });
+    reversals.push({ id: `trr_${Math.random()}`, amount: Number(said.amount), metadata: { orderId: said['metadata[orderId]'], payoutId: said['metadata[payoutId]'] } });
+    return answer(reversals.at(-1));
+  }
+  const inside = request.headers['stripe-account'];
+  if (path === '/balance') return answer({ available: [{ currency: 'gbp', amount: inside ? bank.available : 0 }] });
+  if (path === '/payouts') {
+    const mine = bank.payouts.filter((one) => one.account === inside);
+    if (request.method === 'GET') return answer({ data: mine });
+    if (bank.refuses) return answer({ error: { code: 'invalid_bank', message: 'No' } }, 400);
+    bank.payouts.push({ id: `po_${bank.payouts.length + 1}`, account: inside, amount: Number(said.amount), status: 'pending', arrival_date: 1_800_000_000, destination: { last4: '6789' }, metadata: { payoutId: said['metadata[payoutId]'] } });
+    return answer(bank.payouts.at(-1));
+  }
+  if (path.startsWith('/payouts/')) return answer(bank.payouts.find((one) => path.endsWith(`/${one.id}`) && one.account === inside) ?? {});
   const [, kind, id, action] = path.split('/');
   const found = (kind === 'accounts' ? accounts : payments).get(id);
   if (!found) return answer({ error: { code: 'resource_missing' } }, 404);
@@ -107,6 +135,11 @@ const pusher = createServer(async (request, response) => {
   alerts.push(JSON.parse(body));
   response.end(JSON.stringify({ gone: alerts.at(-1).tokens.filter((token) => token.startsWith('gone')) }));
 });
+/** The server's own code, run here for what it does on a timer. */
+async function theServer() {
+  if (!getApps().some((app) => app.name === '[DEFAULT]')) initializeAdmin({ projectId: 'demo-marznet', storageBucket: 'demo-marznet.appspot.com' });
+  return import('../lib/money.js');
+}
 const pay = (payment) => Object.assign(payment, { status: 'succeeded', amount_received: payment.amount });
 const paymentOf = (checkoutId) => [...payments.values()].find((one) => one.metadata.checkoutId === checkoutId);
 const webhook = (event, name = 'stripeWebhook') => fetch(`http://127.0.0.1:5001/demo-marznet/europe-west2/${name}`, {
@@ -133,7 +166,7 @@ const item = (id, change = {}) => db.doc(`posts/${id}`).set({
   type: 'product', authorId: sue.uid, productName: id, pricePence: 2000, currency: 'GBP', parcel: 'small', status: 'active', stock: 1, ...change,
 });
 const post = async (id) => (await db.doc(`posts/${id}`).get()).data();
-const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: { [sue.uid]: 'courier' }, totalPence: 2000 + 149 + 300, ...change });
+const order = (id, change = {}) => ({ items: [id], addressId: 'home', delivery: { [sue.uid]: 'courier' }, totalPence: 2000 + 198 + 300, ...change });
 
 before(async () => {
   await new Promise((resolve) => stand.listen(5058, '127.0.0.1', resolve));
@@ -184,7 +217,7 @@ test('buying holds the last one, and paying makes the order', async () => {
   assert.equal((await post('vase')).stock, 1);
   const { checkoutId, clientSecret, publicKey } = await bob.call('startCheckout', order('vase'));
   assert.deepEqual([clientSecret, publicKey], ['pi_secret', 'pk_test_marznet']);
-  assert.equal(paymentOf(checkoutId).amount, 2449);
+  assert.equal(paymentOf(checkoutId).amount, 2498);
   assert.equal((await post('vase')).stock, 0);
   await fails(cat.call('startCheckout', order('vase')), 'failed-precondition', /Someone is buying/);
   await fails(cat.call('checkPayment', { checkoutId }), 'not-found');
@@ -203,7 +236,7 @@ test('buying holds the last one, and paying makes the order', async () => {
   const orders = await db.collection('orders').where('checkoutId', '==', checkoutId).get();
   assert.equal(orders.size, 1);
   const made = orders.docs[0].data();
-  assert.deepEqual([made.buyerId, made.sellerId, made.totalPence, made.sellerPence, made.status], [bob.uid, sue.uid, 2449, 2300, 'paid']);
+  assert.deepEqual([made.buyerId, made.sellerId, made.totalPence, made.sellerPence, made.status], [bob.uid, sue.uid, 2498, 2300, 'paid']);
   assert.equal(made.deliverTo.line1, '1 High Street');
   assert.deepEqual([(await post('vase')).stock, (await post('vase')).status], [0, 'sold']);
   for (const [uid, title] of [[bob.uid, 'Order confirmed'], [sue.uid, 'You made a sale']]) {
@@ -260,7 +293,7 @@ test('InPost goes to the locker the buyer chose, and the seller gets a label', a
   assert.deepEqual(lockers[0], { id: '11', name: 'Locker 11', place: '9 Old Road, London, SE5 1AA', metres: 11 });
   await fails(sue.call('findLockers', { addressId: 'home' }), 'not-found');
   // \u00a33.39 and VAT, with MarzNet's 99p.
-  const wanted = (change) => order('hat', { delivery: { [sue.uid]: 'inpost' }, totalPence: 2149 + 407 + 99, lockerId: '12', mobile: '07700 900456', ...change });
+  const wanted = (change) => order('hat', { delivery: { [sue.uid]: 'inpost' }, totalPence: 2198 + 407, lockerId: '12', mobile: '07700 900456', ...change });
   await fails(bob.call('startCheckout', wanted({ mobile: '020 7946 0000' })), 'invalid-argument', /mobile/);
   await fails(bob.call('startCheckout', wanted({ lockerId: '99' })), 'invalid-argument', /locker/);
   const { checkoutId } = await bob.call('startCheckout', wanted());
@@ -324,14 +357,14 @@ test('a buyer can cancel before it is sent: money back, and back on sale', async
   refuses = true;
   await bob.call('cancelOrder', { orderId: ref.id, reason: 'Wrong size' });
   let now = (await ref.get()).data();
-  assert.deepEqual([now.status, now.cancelled.by, now.refund], ['cancelled', 'buyer', { status: 'pending', pence: 2449 }]);
+  assert.deepEqual([now.status, now.cancelled.by, now.refund], ['cancelled', 'buyer', { status: 'pending', pence: 2498 }]);
   refuses = false;
   // Again finishes the refund, and does nothing twice.
   for (let i = 0; i < 2; i++) await bob.call('cancelOrder', { orderId: ref.id });
   now = (await ref.get()).data();
   assert.equal(now.refund.status, 'done');
   const mine = refunds.filter((one) => one.metadata.orderId === ref.id);
-  assert.deepEqual(mine.map((one) => one.amount), [2449]);
+  assert.deepEqual(mine.map((one) => one.amount), [2498]);
   assert.deepEqual([(await post('clock')).stock, (await post('clock')).status], [1, 'active']);
   await fails(sue.call('markSent', { orderId: ref.id }), 'failed-precondition', /Do not send/);
   assert.equal((await db.doc(`outbox/${ref.id}-cancelled-${sue.uid}`).get()).data().template, 'saleCancelled');
@@ -518,7 +551,7 @@ test('a driver delivers with a private link, and sees no more than they need', a
   assert.equal((await ask(last, 'look', { phone: final })).status, 404);
 
   // Photos go after 90 days, but not while a problem is open.
-  initializeAdmin({ projectId: 'demo-marznet', storageBucket: 'demo-marznet.appspot.com' });
+  await theServer();
   const { clearOldPhotos } = await import('../lib/driver.js');
   const later = Date.now() + 91 * 24 * 60 * 60_000;
   const open = () => bob.call('deliveryPhoto', { orderId: ref.id, photo: id });
@@ -613,6 +646,7 @@ test('live location is shared by choice, only on the way, and forgotten at the e
   assert.equal(await where(), undefined);
 
   // A position left behind goes too.
+  await theServer();
   const { clearOldPositions } = await import('../lib/live.js');
   await live.set({ at: new Date() });
   await clearOldPositions();
@@ -661,4 +695,166 @@ test('alerts go to the phones where someone turned them on, and nowhere else', a
   await cat.call('forgetPhone', { token: phone('first') });
   await cat.call('forgetPhone', { token: phone('cats') });
   assert.equal((await db.collection('phones').get()).size, 0);
+});
+
+/** Buys something from sue by her own courier, and pays. */
+async function buy(name, { pence = 2000, fee = 198, method = 'courier', delivery = 300 } = {}) {
+  await item(name, { pricePence: pence });
+  const { checkoutId } = await bob.call('startCheckout', order(name, { delivery: { [sue.uid]: method }, totalPence: pence + fee + delivery }));
+  pay(paymentOf(checkoutId));
+  await bob.call('checkPayment', { checkoutId });
+  const ref = db.doc(`orders/${checkoutId}-1`);
+  return { ref, it: { orderId: ref.id }, now: async () => (await ref.get()).data() };
+}
+const minute = 60_000;
+const daysOn = (days) => Date.now() + days * 24 * 60 * minute;
+
+test('the buyer says they have it, and the seller is paid once a week, less one monthly charge', async () => {
+  const money = await theServer();
+  // Orders from the tests before this one stay out of it.
+  for (const one of (await db.collection('orders').where('releaseAt', '>', new Date(0)).get()).docs) await one.ref.update({ releaseAt: FieldValue.delete() });
+  const lamp = await buy('lamp2');
+  const mug = await buy('mug', { pence: 300, fee: 15 + 98 + 30 });
+  assert.deepEqual([(await mug.now()).feePence, (await mug.now()).smallPence, (await lamp.now()).smallPence], [143, 30, 0]);
+
+  await fails(sue.call('haveIt', lamp.it), 'not-found');
+  await sue.call('markSent', lamp.it);
+  await bob.call('haveIt', lamp.it);
+  await bob.call('haveIt', lamp.it);
+  await bob.call('haveIt', mug.it);
+  const had = await lamp.now();
+  assert.deepEqual([had.status, had.proof, had.assumeAt], ['delivered', 'buyer', undefined]);
+
+  // Nothing moves for 48 hours.
+  await money.releaseDue();
+  assert.equal(transfers.length, 0);
+  // Two runs at once still move it once.
+  await Promise.all([money.releaseDue(daysOn(3)), money.releaseDue(daysOn(3))]);
+  await money.releaseDue(daysOn(3));
+  assert.deepEqual(transfers.map((one) => [one.amount, one.destination]).sort(), [[2300, 'acct_1'], [600, 'acct_1']]);
+  assert.ok(transfers.every((one) => /^ch_\d+$/.test(one.source)), 'from that buyer\u2019s own payment');
+  assert.equal((await lamp.now()).money.state, 'released');
+
+  await money.preparePayments();
+  await money.preparePayments();
+  const paid = async () => (await db.collection('payouts').where('sellerId', '==', sue.uid).orderBy('createdAt').get()).docs;
+  let [first, ...more] = await paid();
+  assert.equal(more.length, 0);
+  assert.deepEqual([first.data().ordersPence, first.data().feePence, first.data().totalPence, first.data().lines.length], [2900, 125, 2775, 2]);
+  assert.match(first.data().number, /^MN-\d{8}-\d{5}$/);
+  // The card payment has not cleared yet.
+  await money.sendPayments();
+  assert.deepEqual([bank.payouts.length, (await first.ref.get()).data().clearing], [0, true]);
+  bank.available = 2900;
+  await money.sendPayments();
+  await money.sendPayments();
+  assert.deepEqual(bank.payouts.map((one) => [one.amount, one.account]), [[2775, 'acct_1']]);
+  assert.equal(transfers.flatMap((one) => one.reversals).reduce((sum, one) => sum + one.amount, 0), 125);
+  first = (await first.ref.get()).data();
+  assert.deepEqual([first.state, first.bankEnding, (await mug.now()).money.state], ['sent', '6789', 'paid']);
+  const invoice = (await db.collection('outbox').get()).docs.map((one) => one.data()).find((one) => one.template === 'payoutSent');
+  assert.deepEqual([invoice.params.monthlyCharge, invoice.params.ordersTotal, invoice.params.total], ['-\u00a31.25', '\u00a329.00', '\u00a327.75']);
+
+  // Nobody can make a payment look done, or read another seller's.
+  assert.equal(await webhook({ type: 'payout.paid', account: 'acct_1', data: { object: { id: 'po_1', status: 'paid' } } }), 204);
+  assert.equal((await paid())[0].data().state, 'sent');
+  bank.payouts[0].status = 'paid';
+  await webhook({ type: 'payout.paid', account: 'acct_1', data: { object: { id: 'po_1' } } });
+  assert.equal((await paid())[0].data().state, 'arrived');
+
+  // The second payment in a month has no charge. The bank refuses it once.
+  const vase = await buy('vase2');
+  await bob.call('haveIt', vase.it);
+  await money.releaseDue(daysOn(3));
+  await money.preparePayments();
+  Object.assign(bank, { available: 2300, refuses: true });
+  await money.sendPayments();
+  let [, second] = await paid();
+  assert.deepEqual([second.data().feePence, second.data().state], [0, 'failed']);
+  bank.refuses = false;
+  await money.preparePayments();
+  await money.sendPayments();
+  assert.equal((await second.ref.get()).data().state, 'failed', 'not again straight away');
+  await money.preparePayments(daysOn(1));
+  await money.sendPayments();
+  assert.equal((await second.ref.get()).data().state, 'sent');
+  assert.deepEqual(bank.payouts.map((one) => one.amount), [2775, 2300]);
+
+  // A little waits for more, for 60 days at most.
+  const pin = await buy('pin', { pence: 100, fee: 5 + 98 + 30 });
+  await bob.call('haveIt', pin.it);
+  await money.releaseDue(daysOn(3));
+  await money.preparePayments();
+  assert.equal((await paid()).length, 2);
+  await money.preparePayments(daysOn(61));
+  const third = (await paid())[2].data();
+  assert.deepEqual([third.feePence, third.totalPence], [0, 400]);
+});
+
+test('silence counts as a yes only after a reminder and a long wait', async () => {
+  const money = await theServer();
+  const rug = await buy('rug');
+  await sue.call('markSent', rug.it);
+  const told = async (word) => (await db.collection(`users/${bob.uid}/notifications`).get()).docs.filter((one) => one.id === `${rug.ref.id}-${word}`).length;
+  await money.chase(daysOn(4));
+  assert.equal(await told('remind'), 0);
+  await money.chase(daysOn(6));
+  assert.deepEqual([await told('remind'), (await rug.now()).status], [1, 'on_the_way']);
+  await money.chase(daysOn(13));
+  assert.deepEqual([(await rug.now()).status, (await rug.now()).proof], ['delivered', 'time']);
+});
+
+test('staff settle a problem, and until then the money stays put', async () => {
+  const money = await theServer();
+  const chair = await buy('chair2');
+  await sue.call('markSent', chair.it);
+  await bob.call('haveIt', chair.it);
+  await bob.call('reportProblem', { ...chair.it, words: 'One leg is broken off.' });
+  await money.releaseDue(daysOn(30));
+  assert.equal((await chair.now()).money, undefined, 'it waits however long that takes');
+  await fails(bob.call('answerProblem', { ...chair.it, words: 'It is really broken.' }), 'failed-precondition');
+  await sue.call('answerProblem', { ...chair.it, words: 'It was whole when I sent it.' });
+  await fails(sue.call('answerProblem', { ...chair.it, words: 'And one more thing.' }), 'failed-precondition');
+
+  const decide = (outcome, one = chair, who = cat) => who.call('decideCase', { ...one.it, outcome, words: 'The photos show the damage.' });
+  for (const who of [bob, sue, cat]) {
+    await fails(who.call('staffCases'), 'permission-denied');
+    await fails(decide('refund', chair, who), 'permission-denied');
+  }
+  await db.doc(`staff/${cat.uid}`).set({});
+  const { cases } = await cat.call('staffCases');
+  const mine = cases.find((one) => one.orderId === chair.ref.id);
+  assert.deepEqual([mine.words, mine.answer, mine.by], ['One leg is broken off.', 'It was whole when I sent it.', 'buyer']);
+  assert.ok(!/Elsewhere|High Street|8AB|acct_/.test(JSON.stringify(cases)), 'no address or account');
+
+  const before = refunds.length;
+  await decide('refund');
+  await fails(decide('pay'), 'failed-precondition');
+  const now = await chair.now();
+  assert.deepEqual([now.status, now.cancelled.by, now.refund.status, refunds.length - before, refunds.at(-1).amount], ['cancelled', 'marznet', 'done', 1, 2498]);
+  await money.releaseDue(daysOn(30));
+  assert.equal((await chair.now()).money, undefined);
+  const log = (await db.collection('staffLog').get()).docs.map((one) => one.data());
+  assert.deepEqual([log.length, log[0].staffId, log[0].outcome], [1, cat.uid, 'refund']);
+
+  // Already in the seller's balance: it comes back out.
+  const desk = await buy('desk');
+  await bob.call('haveIt', desk.it);
+  await money.releaseDue(daysOn(3));
+  await bob.call('reportProblem', { ...desk.it, words: 'It is the wrong desk.' });
+  await money.preparePayments(daysOn(7));
+  assert.equal((await desk.now()).money.state, 'released', 'not paid out while there is a problem');
+  await decide('refund', desk);
+  assert.equal((await desk.now()).money.state, 'returned');
+  assert.deepEqual(transfers.at(-1).reversals.map((one) => one.amount), [2300]);
+
+  // For the seller, even though the buyer never said that they have it.
+  const shelf = await buy('shelf');
+  await sue.call('markSent', shelf.it);
+  await sue.call('reportProblem', { ...shelf.it, words: 'The buyer does not answer me.' });
+  await decide('pay', shelf);
+  assert.deepEqual([(await shelf.now()).status, (await shelf.now()).proof], ['delivered', 'marznet']);
+  await money.releaseDue();
+  assert.equal((await shelf.now()).money.state, 'released');
+  await db.doc(`staff/${cat.uid}`).delete();
 });

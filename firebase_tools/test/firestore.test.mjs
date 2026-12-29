@@ -504,3 +504,25 @@ test('phones: alert addresses are for the server only', async () => {
     await assertFails(deleteDoc(doc(db, 'phones/p1')));
   }
 });
+
+test('payments: a seller reads their own invoices, and staff read the log', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'payouts/p1'), { sellerId: 'ann', totalPence: 2775 });
+    await setDoc(doc(db, 'staffLog/l1'), { orderId: 'o1' });
+    await setDoc(doc(db, 'staff/sam'), {});
+  });
+  await assertSucceeds(getDoc(doc(ann, 'payouts/p1')));
+  await assertSucceeds(getDocs(query(collection(ann, 'payouts'), where('sellerId', '==', 'ann'))));
+  await assertFails(getDocs(collection(ann, 'payouts')));
+  await assertSucceeds(getDoc(doc(env.authenticatedContext('sam').firestore(), 'staffLog/l1')));
+  for (const db of [ben, eve, guest]) {
+    await assertFails(getDoc(doc(db, 'payouts/p1')));
+    await assertFails(getDoc(doc(db, 'staffLog/l1')));
+    await assertFails(setDoc(doc(db, 'staff/eve'), {}));
+  }
+  for (const db of [ann, eve, guest]) {
+    await assertFails(setDoc(doc(db, 'payouts/p1'), { sellerId: 'ann', totalPence: 9 }));
+    await assertFails(setDoc(doc(db, 'staffLog/l2'), { orderId: 'o1' }));
+  }
+});

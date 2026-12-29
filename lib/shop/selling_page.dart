@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/delivery_settings_page.dart';
+import 'package:myapp/shop/earnings_page.dart';
+import 'package:myapp/shop/fees.dart';
 import 'package:myapp/shop/selling.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -156,6 +158,8 @@ class _SellingPageState extends State<SellingPage> {
             ),
             const SizedBox(height: 8),
             Text(words, style: quiet),
+            const SizedBox(height: 12),
+            Text(sellerFeeWords(Fees.current), style: quiet),
             const SizedBox(height: 24),
             if (!state.started) ...[
               LabelledField(
@@ -189,6 +193,17 @@ class _SellingPageState extends State<SellingPage> {
                 ),
               ),
             if (button != null) PrimaryButton(label: button, busy: _busy, onPressed: _start),
+            if (state.checksPassed)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.payments_outlined),
+                title: const Text('Earnings'),
+                subtitle: const Text('Your money, payments and invoices'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const EarningsPage()),
+                ),
+              ),
             if (state.checksPassed)
               ListTile(
                 contentPadding: EdgeInsets.zero,

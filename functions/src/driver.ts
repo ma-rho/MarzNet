@@ -6,8 +6,9 @@ import { getStorage } from 'firebase-admin/storage';
 import { HttpsError, onRequest } from 'firebase-functions/https';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { driverPage } from './driver-page.js';
+import { isStaff } from './cases.js';
 import { endpoint } from './endpoint.js';
-import { InputError, text, type Input } from './input.js';
+import { id, InputError, text, type Input } from './input.js';
 import { hide, liveOf, routesKey, share } from './live.js';
 import { arrive, attempt, confirm, mine, readProof, setOff } from './local.js';
 import { tell } from './notifications.js';
@@ -148,7 +149,13 @@ export const addDeliveryPhoto = endpoint(async (uid, input) => {
 
 /** One photo, for the buyer or seller of that order. */
 export const deliveryPhoto = endpoint(async (uid, input) => {
-  const { ref, order } = await theirs(uid, input);
+  // Staff see them while a problem is open.
+  const { ref, order } = await theirs(uid, input).catch(async (error) => {
+    const one = getFirestore().doc(`orders/${id(input.orderId)}`);
+    const found = (await one.get()).data();
+    if (!found?.problem?.open || !(await isStaff(uid))) throw error;
+    return { ref: one, order: found };
+  });
   const photo = ((order.photos ?? []) as { id: string }[]).find((one) => one.id === input.photo);
   if (!photo) throw new HttpsError('not-found', 'That photo could not be found.');
   const file = photoFile(ref.id, photo.id);

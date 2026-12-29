@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:myapp/services/location_share.dart';
+import 'package:myapp/settings/cases_page.dart' show Case;
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/label.dart';
 import 'package:myapp/shop/locker.dart';
@@ -175,6 +176,21 @@ class Server {
   static Future<void> forgetPhone(String token) => _call('forgetPhone', {'token': token});
 
   static Future<void> stopLocation(String orderId) => _call('stopLocation', {'orderId': orderId});
+
+  /// Problems for MarzNet's staff to settle.
+  static Future<List<Case>> staffCases() async {
+    final cases = (await _call('staffCases', const {}))['cases'];
+    return [
+      if (cases is List)
+        for (final one in cases.whereType<Map<Object?, Object?>>()) Case.read(one),
+    ];
+  }
+
+  static Future<void> decideCase(String orderId, String outcome, String words) => _call(
+        'decideCase',
+        {'orderId': orderId, 'outcome': outcome, 'words': words},
+        wait: const Duration(minutes: 1),
+      );
 
   /// One photo from a delivery, for its buyer or seller.
   static Future<Uint8List> deliveryPhoto(String orderId, String photo) async => base64Decode(

@@ -113,9 +113,10 @@ class ShopFilters {
       if (byPrice) {
         // The database holds sellers' prices. A few pence more either way is
         // left for [matches] to settle.
-        double asked(int shown, int spare) => (Fees.current.behind(shown) + spare) / 100;
+        double asked(int shown, int spare, {bool small = false}) =>
+            (Fees.current.behind(shown, small: small) + spare) / 100;
         if (minPence != null) {
-          items = items.where('price', isGreaterThanOrEqualTo: asked(minPence!, -2));
+          items = items.where('price', isGreaterThanOrEqualTo: asked(minPence!, -2, small: true));
         }
         if (maxPence != null) {
           items = items.where('price', isLessThanOrEqualTo: asked(maxPence!, 2));

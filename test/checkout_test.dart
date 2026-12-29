@@ -96,13 +96,17 @@ Map<String, dynamic> _answer({bool near = true}) => {
 void main() {
   test('fees come from the server, and nonsense falls back to the launch fees', () {
     final cheaper = Fees.read({'percent': 4, 'fixedPence': 30});
-    expect(cheaper.shown(1000), 1070);
+    expect(cheaper.shown(1000), 1000 + 40 + 30 + 49);
+    expect(Fees.launch.shown(2000), 2198);
+    // Under £5, a small order fee joins it.
+    expect([Fees.launch.shown(499), Fees.launch.shown(500)], [652, 623]);
     for (final wrong in [null, <String, dynamic>{}, {'percent': 4}, {'percent': -1, 'fixedPence': 49}]) {
       expect(Fees.read(wrong), Fees.launch);
     }
     // Searching by a shown price finds the seller's price behind it.
-    for (final pence in [100, 2000, 15000]) {
-      expect(Fees.launch.behind(Fees.launch.shown(pence)), closeTo(pence, 1));
+    for (final pence in [100, 499, 500, 2000, 15000]) {
+      final shown = Fees.launch.shown(pence);
+      expect(Fees.launch.behind(shown, small: pence < 500), closeTo(pence, 1));
     }
     expect(pounds(2149), '£21.49');
   });

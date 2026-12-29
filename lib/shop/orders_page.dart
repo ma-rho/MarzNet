@@ -73,6 +73,12 @@ class Order {
     this.hasProblem = false,
     this.driver,
     this.photos = const [],
+    this.smallPence = 0,
+    this.money,
+    this.problemBySeller = false,
+    this.problemWords = '',
+    this.problemAnswer,
+    this.cancelledByMarzNet = false,
     this.at,
   });
 
@@ -86,6 +92,9 @@ class Order {
     final cancelled = data['cancelled'];
     final photos = data['photos'];
     final refund = data['refund'];
+    final money = data['money'];
+    final problem = data['problem'];
+    final answer = problem is Map ? problem['answer'] : null;
     final link = tracking is Map ? Uri.tryParse('${tracking['url']}') : null;
     return Order(
       id: id,
@@ -123,7 +132,13 @@ class Order {
         if (photos is List)
           for (final one in photos.whereType<Map<Object?, Object?>>()) '${one['id']}',
       ],
-      hasProblem: data['problem'] is Map && (data['problem'] as Map)['open'] == true,
+      hasProblem: problem is Map && problem['open'] == true,
+      problemBySeller: problem is Map && problem['by'] == 'seller',
+      problemWords: problem is Map ? '${problem['words'] ?? ''}' : '',
+      problemAnswer: answer is Map ? '${answer['words']}' : null,
+      smallPence: pence(data['smallPence']),
+      money: money is Map ? '${money['state']}' : null,
+      cancelledByMarzNet: cancelled is Map && cancelled['by'] == 'marznet',
       refunded: refund is Map && refund['status'] == 'done',
       trackingUrl: link != null && link.isScheme('https') ? link : null,
       at: at is Timestamp ? at.toDate() : null,
@@ -172,6 +187,18 @@ class Order {
 
   /// Photos taken at the door.
   final List<String> photos;
+
+  /// The part of [feePence] that is for a small order.
+  final int smallPence;
+
+  /// Where the seller's money is, as in functions/src/money.ts. Null before it moves.
+  final String? money;
+
+  /// Who reported the problem, what they said, and the other person's side.
+  final bool problemBySeller;
+  final String problemWords;
+  final String? problemAnswer;
+  final bool cancelledByMarzNet;
   final DateTime? at;
 
   int get totalPence => itemsPence + feePence + deliveryPence;
@@ -186,6 +213,10 @@ class Order {
 
   /// Whether the seller brings it.
   bool get isLocal => delivery?.method == DeliveryMethod.local;
+
+  /// Whether only the buyer can say that they have it.
+  bool get buyerConfirms =>
+      delivery?.method == DeliveryMethod.courier || delivery?.method == DeliveryMethod.collection;
   bool get isToLocker => delivery?.method == DeliveryMethod.inpost;
 
   String status({required bool selling}) => switch (step) {
@@ -194,12 +225,20 @@ class Order {
         OrderStep.paid => selling ? 'Ready for you to send' : 'Waiting for the seller to send it',
         OrderStep.ready => selling ? 'Ready for you to deliver' : 'Ready to be delivered',
         OrderStep.attempted => 'Delivery attempted',
+        OrderStep.arrived when isCollected =>
+          selling ? 'Waiting for the buyer to agree' : 'Do you have it?',
         OrderStep.arrived => selling ? 'You have arrived' : 'Your delivery is here',
         OrderStep.onTheWay => 'On the way',
         OrderStep.atLocker => selling ? 'In the buyer\u2019s locker' : 'Ready in your locker',
         OrderStep.delivered => isToLocker ? 'Collected' : 'Delivered',
         OrderStep.cancelled => 'Cancelled',
       };
+}
+
+/// A column in the middle of a computer screen, and the full width of a phone.
+EdgeInsets pagePadding(BuildContext context) {
+  final side = math.max(16.0, (MediaQuery.sizeOf(context).width - 560) / 2);
+  return EdgeInsets.fromLTRB(side, 12, side, 32);
 }
 
 /// What someone bought and sold.
@@ -410,7 +449,9 @@ class _OrderPageState extends State<OrderPage> {
   String get _explained {
     final step = order.step;
     if (step == OrderStep.cancelled) {
-      final who = order.cancelledBySeller == selling
+      final who = order.cancelledByMarzNet
+          ? 'MarzNet settled this with a refund.'
+          : order.cancelledBySeller == selling
           ? 'You cancelled this.'
           : selling
               ? 'The buyer cancelled this. Do not send it.'
@@ -440,8 +481,17 @@ class _OrderPageState extends State<OrderPage> {
     if (!selling && step == OrderStep.atLocker) {
       return 'InPost has sent you the code by text and email. You have 3 days to collect it.';
     }
-    return selling
-        ? 'Your money is released after the buyer has the order.'
+    if (selling) {
+      return switch (order.money) {
+        'released' => 'Your money joins your next Friday payment. See it in Settings, under Earnings.',
+        'paying' || 'paid' => 'Your money is in a payment. See it in Settings, under Earnings.',
+        _ when step == OrderStep.delivered =>
+          'Your money is released 48 hours after delivery, unless the buyer reports a problem.',
+        _ => 'Your money is released after the buyer has the order.',
+      };
+    }
+    return step == OrderStep.delivered
+        ? 'If something is wrong, report it within 48 hours of delivery.'
         : 'The seller is paid only after you have your order.';
   }
 
@@ -504,6 +554,37 @@ class _OrderPageState extends State<OrderPage> {
     if (reason != null && mounted) await _do(() => widget.cancel(order.id, reason));
   }
 
+  Future<void> _haveIt() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Do you have your order?'),
+        content: const Text(
+          'Say yes only once it is in your hands and you have looked at it. The seller is paid 48 '
+          'hours later, unless you report a problem.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Not yet')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Yes, I have it'),
+          ),
+        ],
+      ),
+    );
+    if (sure == true && mounted) await _do(() => widget.step('haveIt', order.id));
+  }
+
+  Future<void> _answer() async {
+    final words = await showDialog<String>(
+      context: context,
+      builder: (_) => const ProblemDialog(answering: true),
+    );
+    if (words != null && mounted) {
+      await _do(() => widget.step('answerProblem', order.id, {'words': words}));
+    }
+  }
+
   Future<void> _report() async {
     final words = await showDialog<String>(context: context, builder: (_) => const ProblemDialog());
     if (words != null && mounted) {
@@ -515,8 +596,6 @@ class _OrderPageState extends State<OrderPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final quiet = TextStyle(fontSize: 15, height: 1.45, color: scheme.onSurfaceVariant);
-    // A column in the middle of a computer screen, and the full width of a phone.
-    final side = math.max(16.0, (MediaQuery.sizeOf(context).width - 560) / 2);
     Widget heading(String words) => Padding(
           padding: const EdgeInsets.only(top: 24, bottom: 6),
           child: Semantics(
@@ -547,7 +626,7 @@ class _OrderPageState extends State<OrderPage> {
     return Scaffold(
       appBar: AppBar(title: Text('Order ${order.number}')),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(side, 12, side, 32),
+        padding: pagePadding(context),
         children: [
           Text(
             order.status(selling: selling),
@@ -555,6 +634,45 @@ class _OrderPageState extends State<OrderPage> {
           ),
           const SizedBox(height: 6),
           Text(_explained, style: quiet),
+          if (order.hasProblem) ...[
+            const SizedBox(height: 12),
+            Text(
+              '${order.problemBySeller == selling ? 'You' : selling ? 'The buyer' : 'The seller'} '
+              'said: \u201c${order.problemWords}\u201d',
+              style: const TextStyle(fontSize: 16, height: 1.45),
+            ),
+            if (order.problemAnswer case final answer?)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  '${order.problemBySeller != selling ? 'You' : selling ? 'The buyer' : 'The seller'} '
+                  'answered: \u201c$answer\u201d',
+                  style: const TextStyle(fontSize: 16, height: 1.45),
+                ),
+              )
+            else if (order.problemBySeller != selling)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: OutlinedButton(
+                  onPressed: _busy ? null : _answer,
+                  child: const Text('Give your side'),
+                ),
+              ),
+          ],
+          if (!selling && order.buyerConfirms && !order.hasProblem && step.rank >= 0 && step != OrderStep.delivered)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: PrimaryButton(label: 'I have it', busy: _busy, onPressed: _haveIt),
+            ),
+          if (selling && order.isCollected && step == OrderStep.paid) ...[
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: _busy ? null : () => _do(() => widget.step('markCollected', order.id)),
+              child: const Text('The buyer has collected it'),
+            ),
+            const SizedBox(height: 6),
+            Text('Press this at the handover. The buyer is asked to agree.', style: quiet),
+          ],
           // Sellers follow their driver, and see their own position in the app they drive with.
           if (order.isLocal && step == OrderStep.onTheWay && (!selling || order.driver != null))
             LiveDelivery(
@@ -677,7 +795,8 @@ class _OrderPageState extends State<OrderPage> {
             line('Total', pounds(order.sellerPence), strong: true),
           ] else ...[
             line('Items', pounds(order.itemsPence)),
-            line('Buyer fee', pounds(order.feePence)),
+            line('Buyer fee', pounds(order.feePence - order.smallPence)),
+            if (order.smallPence > 0) line('Small order fee', pounds(order.smallPence)),
             line('Delivery', order.deliveryPence == 0 ? 'Free' : pounds(order.deliveryPence)),
             line('Total', pounds(order.totalPence), strong: true),
           ],

@@ -104,6 +104,7 @@ class SellerQuote {
     required this.items,
     required this.itemsPence,
     required this.feePence,
+    this.smallPence = 0,
     required this.options,
     this.refusals = const [],
   });
@@ -119,6 +120,7 @@ class SellerQuote {
       ],
       itemsPence: (data['itemsPence']! as num).toInt(),
       feePence: (data['feePence']! as num).toInt(),
+      smallPence: (data['smallPence'] as num?)?.toInt() ?? 0,
       options: [for (final one in maps(data['options'])) ?DeliveryOption.read(one)],
       refusals: [for (final one in maps(data['refusals'])) '${one['reason']}'],
     );
@@ -128,6 +130,9 @@ class SellerQuote {
   final List<QuotedItem> items;
   final int itemsPence;
   final int feePence;
+
+  /// The part of the fee that is for a small order.
+  final int smallPence;
 
   /// Cheapest first.
   final List<DeliveryOption> options;

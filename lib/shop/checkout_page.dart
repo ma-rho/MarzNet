@@ -304,6 +304,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         quote.sellers.fold(0, (total, seller) => total + of(seller));
     final items = sum((seller) => seller.itemsPence);
     final fee = sum((seller) => seller.feePence);
+    final small = sum((seller) => seller.smallPence);
     final delivery = sum((seller) => _optionFor(seller)?.pence ?? 0);
     final complete = quote.sellers.every((seller) => seller.options.isNotEmpty);
     final needsLocker = _locker == null && quote.sellers.any(_toLocker);
@@ -343,7 +344,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               line('Items', pounds(items)),
-              line('Buyer fee', pounds(fee)),
+              line('Buyer fee', pounds(fee - small)),
+              if (small > 0)
+                line('Small order fee, under ${pounds(Fees.current.smallUnderPence)}', pounds(small)),
               line('Delivery', complete ? (delivery == 0 ? 'Free' : pounds(delivery)) : 'Not set'),
               const SizedBox(height: 4),
               line(

@@ -284,7 +284,7 @@ void main() {
     var state = const SellerState();
     await _pump(
       tester,
-      height: 1400,
+      height: 1800,
       SellingPage(
         check: () async => state,
         start: ({born}) async {

@@ -40,12 +40,15 @@ function key() {
   return said;
 }
 
-/** Asks Stripe. The same [once] never does the same thing twice, however often it is tried. */
-export async function stripe<T>(method: 'GET' | 'POST', path: string, values: { [key: string]: Value } = {}, once?: string): Promise<T> {
+/**
+ * Asks Stripe. The same [once] never does the same thing twice, however often
+ * it is tried. With [account] it acts inside that seller's own account.
+ */
+export async function stripe<T>(method: 'GET' | 'POST', path: string, values: { [key: string]: Value } = {}, once?: string, account?: string): Promise<T> {
   const body = form(values);
   const response = await fetch(`${address}${path}${method === 'GET' && body.size ? `?${body}` : ''}`, {
     method,
-    headers: { authorization: `Bearer ${key()}`, ...(once && { 'idempotency-key': once }) },
+    headers: { authorization: `Bearer ${key()}`, ...(once && { 'idempotency-key': once }), ...(account && { 'stripe-account': account }) },
     ...(method === 'POST' && { body }),
     signal: AbortSignal.timeout(20_000),
   });
@@ -58,17 +61,24 @@ export const functionUrl = (name: string) => `https://europe-west2-${projectID.v
 
 const heard = {
   platform: ['payment_intent.succeeded', 'payment_intent.canceled'],
-  sellers: ['account.updated'],
+  sellers: ['account.updated', 'payout.paid', 'payout.failed'],
 };
 let connected: Promise<void> | undefined;
 
 /** Asks Stripe to tell the server about payments and sellers. Looked at once by each running server. */
 export function connectWebhooks(): Promise<void> {
   connected ??= (async () => {
-    const { data } = await stripe<{ data: { url: string }[] }>('GET', '/webhook_endpoints', { limit: 100 });
+    const { data } = await stripe<{ data: { id: string; url: string; enabled_events?: string[] }[] }>('GET', '/webhook_endpoints', { limit: 100 });
     for (const [who, events] of Object.entries(heard)) {
       const url = `${functionUrl('stripeWebhook')}?about=${who}`;
-      if (data.some((one) => one.url === url)) continue;
+      const known = data.find((one) => one.url === url);
+      if (known) {
+        // Set up before the server listened for all of these.
+        if (events.some((event) => !known.enabled_events?.includes(event))) {
+          await stripe('POST', `/webhook_endpoints/${known.id}`, { enabled_events: Object.fromEntries(events.map((event, index) => [index, event])) });
+        }
+        continue;
+      }
       await stripe('POST', '/webhook_endpoints', {
         url,
         connect: who === 'sellers',

@@ -5,6 +5,7 @@ import { endpoint } from './endpoint.js';
 import type { EmailName } from './email/templates.js';
 import { InputError, id, text, type Input } from './input.js';
 import { stopSharing } from './live.js';
+import { askTheBuyer, bringBack, finish, neverPaid, nowDelivered } from './money.js';
 import { tell } from './notifications.js';
 import { sendcloud, shippingKey } from './shipping.js';
 import { stripe, stripeKey } from './stripe.js';
@@ -53,7 +54,7 @@ export const whatOf = (order: Input) => {
 };
 
 /** Keeps what happened to an order, for when people disagree about it. */
-export function note(transaction: Transaction, ref: DocumentReference, what: string, by: 'buyer' | 'seller' | 'driver' | 'carrier', more: string | null = null) {
+export function note(transaction: Transaction, ref: DocumentReference, what: string, by: 'buyer' | 'seller' | 'driver' | 'carrier' | 'marznet', more: string | null = null) {
   transaction.create(ref.collection('events').doc(), { what, by, more, at: FieldValue.serverTimestamp() });
 }
 
@@ -71,9 +72,17 @@ async function moveOn(
   transaction.update(ref, {
     ...change, status: to,
     ...(!order.sentAt && { sentAt: FieldValue.serverTimestamp() }),
-    ...(to === 'delivered' && { deliveredAt: FieldValue.serverTimestamp() }),
+    ...(to === 'delivered' && nowDelivered()),
+    // Nobody but the buyer can say when another courier brings it.
+    ...(to === 'on_the_way' && order.delivery.method === 'courier' && askTheBuyer()),
   });
   note(transaction, ref, to, by);
+  if (to === 'delivered') {
+    tell(transaction, {
+      uid: order.sellerId, event: `${ref.id}-delivered`, kind: 'order', orderId: ref.id,
+      inApp: { title: 'Delivery confirmed', body: `${name} was delivered. Your money is held for 48 hours in case the buyer reports a problem.` },
+    });
+  }
   const number = (change['tracking.number'] ?? order.tracking?.number) as string | undefined;
   tell(transaction, {
     uid: order.buyerId, event: `${ref.id}-${to}`, kind: 'order', orderId: ref.id,
@@ -155,12 +164,44 @@ export const markSent = endpoint(async (uid, input) => {
   const { ref, order, by } = await theirs(uid, input);
   if (by !== 'seller') throw new HttpsError('not-found', 'That order could not be found.');
   const link = order.delivery.method === 'courier' ? readTrackingLink(input.trackingUrl) : null;
-  if (order.delivery.method === 'collection') throw new HttpsError('failed-precondition', 'The buyer collects this one from you.');
+  if (order.delivery.method === 'collection') throw new HttpsError('failed-precondition', 'Update the app, then press The buyer has collected it.');
   if (order.delivery.method === 'local') throw new HttpsError('failed-precondition', 'Update the app, then press Start delivery.');
   if (isLive(order) && !order.label?.parcelId) throw new HttpsError('failed-precondition', 'Get the label first.');
   await getFirestore().runTransaction(async (transaction) => {
     if ((await transaction.get(ref)).data()!.status === 'cancelled') throw new HttpsError('failed-precondition', 'This order was cancelled. Do not send it.');
     await moveOn(transaction, ref, 'on_the_way', 'seller', link ? { 'tracking.url': link } : {});
+  });
+  return {};
+});
+
+/** The seller says that the buyer came for it. The buyer still has to agree. */
+export const markCollected = endpoint(async (uid, input) => {
+  const { ref, by } = await theirs(uid, input);
+  if (by !== 'seller') throw new HttpsError('not-found', 'That order could not be found.');
+  await getFirestore().runTransaction(async (transaction) => {
+    const order = (await transaction.get(ref)).data()!;
+    if (order.delivery.method !== 'collection' || order.status !== 'paid') throw new HttpsError('failed-precondition', 'This order is not waiting to be collected.');
+    transaction.update(ref, { status: 'arrived', ...askTheBuyer() });
+    note(transaction, ref, 'collected', 'seller');
+    tell(transaction, {
+      uid: order.buyerId, event: `${ref.id}-collected`, kind: 'order', orderId: ref.id,
+      inApp: { title: 'Do you have your order?', body: `The seller says you collected ${whatOf(order).name}. Open it and press \u201cI have it\u201d, or report a problem.` },
+    });
+  });
+  return {};
+});
+
+/** The buyer has it. Only for deliveries that nothing else can confirm. */
+export const haveIt = endpoint(async (uid, input) => {
+  const { ref, by } = await theirs(uid, input);
+  if (by !== 'buyer') throw new HttpsError('not-found', 'That order could not be found.');
+  await getFirestore().runTransaction(async (transaction) => {
+    const order = (await transaction.get(ref)).data()!;
+    if (order.status === 'delivered') return;
+    if (!['courier', 'collection'].includes(order.delivery.method)) throw new HttpsError('failed-precondition', 'MarzNet hears about this delivery by itself.');
+    if (order.problem?.open) throw new HttpsError('failed-precondition', 'A problem with this order is still being looked at.');
+    if (far(order.status) < 0) throw new HttpsError('failed-precondition', 'This order was cancelled.');
+    finish(transaction, ref, order, 'buyer');
   });
   return {};
 });
@@ -205,6 +246,8 @@ export const cancelOrder = endpoint(async (uid, input) => {
       }
     }
     transaction.update(ref, {
+      ...neverPaid(),
+      ...(now.problem?.open && { 'problem.open': false }),
       status: 'cancelled',
       cancelled: { by, reason, at: FieldValue.serverTimestamp() },
       refund: { status: 'pending', pence: now.totalPence },
@@ -235,7 +278,7 @@ export const cancelOrder = endpoint(async (uid, input) => {
 }, { secrets: [stripeKey, shippingKey], timeoutSeconds: 60 });
 
 /** Refunds a cancelled order once, however often it is tried. */
-async function payBack(ref: DocumentReference) {
+export async function payBack(ref: DocumentReference) {
   const order = (await ref.get()).data()!;
   if (order.refund?.status !== 'pending') return;
   const { paymentId } = (await getFirestore().doc(`checkouts/${order.checkoutId}`).get()).data()!;
@@ -251,6 +294,10 @@ async function payBack(ref: DocumentReference) {
 
 /** Tries again where Stripe could not be reached. */
 export async function payBackRest() {
+  const returning = await getFirestore().collection('orders').where('money.state', '==', 'returning').limit(20).get();
+  for (const order of returning.docs) {
+    await bringBack(order.ref).catch((error) => console.error(`The seller still has the money for order ${order.id}:`, why(error)));
+  }
   const waiting = await getFirestore().collection('orders').where('refund.status', '==', 'pending').limit(20).get();
   for (const order of waiting.docs) {
     await payBack(order.ref).catch((error) => console.error(`Order ${order.id} is still to be refunded:`, why(error)));

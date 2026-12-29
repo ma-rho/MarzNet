@@ -36,10 +36,10 @@ test('Stripe is written to the way it reads', () => {
 
 test('every seller\u2019s part needs a way of delivering that is on offer', () => {
   const option = (method, pence) => ({ method, pence });
-  const seller = (sellerId, options) => ({ sellerId, items: [{ id: `${sellerId}1`, name: 'X', pence: 2000 }], itemsPence: 2000, feePence: 149, options, refusals: [] });
+  const seller = (sellerId, options) => ({ sellerId, items: [{ id: `${sellerId}1`, name: 'X', pence: 2000 }], itemsPence: 2000, feePence: 198, smallPence: 0, options, refusals: [] });
   const sellers = [seller('sam', [option('collection', 0), option('inpost', 300)]), seller('tess', [option('courier', 500)])];
   const { totalPence, parts } = chosenParts(sellers, { sam: 'inpost', tess: 'courier' }, () => null);
-  assert.equal(totalPence, 2 * 2149 + 800);
+  assert.equal(totalPence, 2 * 2198 + 800);
   assert.equal(parts[0].delivery.pence, 300);
   for (const wrong of [undefined, {}, { sam: 'inpost' }, { sam: 'royal_mail', tess: 'courier' }, 'inpost']) {
     assert.throws(() => chosenParts(sellers, wrong, () => null), /delivered/);
@@ -145,4 +145,15 @@ test('an alert carries the order, and shows once', () => {
   assert.equal('data' in messageFor({ id: 'welcome', title: 'Hi', body: 'There' }), false);
   assert.ok(messageFor({ id: 'x'.repeat(90), title: '', body: '' }).apns.headers['apns-collapse-id'].length <= 64, 'Apple refuses longer ones');
   for (const wrong of [undefined, 5, 'short', `${'a'.repeat(30)} b`]) assert.throws(() => readToken({ token: wrong }), /alerts/);
+});
+
+const { leastPayment, readyToPay } = await import('../lib/money.js');
+
+test('the monthly charge is taken once, and never from a tiny payment', () => {
+  const day = 24 * 60 * 60_000;
+  const terms = { payoutPence: 125 };
+  assert.deepEqual(readyToPay(leastPayment, 0, false, terms), { feePence: 125 });
+  assert.deepEqual(readyToPay(90_000, 0, true, terms), { feePence: 0 });
+  assert.equal(readyToPay(leastPayment - 1, 59 * day, false, terms), null);
+  assert.deepEqual(readyToPay(100, 60 * day, false, terms), { feePence: 0 });
 });
