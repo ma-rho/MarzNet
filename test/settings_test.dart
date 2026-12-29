@@ -68,6 +68,9 @@ void main() {
     }
 
     Future<void> open(String entry) async {
+      // What it said last time would cover the next button.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text(entry), 60, scrollable: find.byType(Scrollable).first);
       await tester.ensureVisible(find.text(entry));
       await tester.pumpAndSettle();
@@ -86,9 +89,6 @@ void main() {
     expect(account.saved, '07700900123');
     expect(find.text('07700900123'), findsOneWidget);
 
-    // What it said about the number would cover the next button.
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
     await open('Password');
     Future<void> type(String now, String next, String again) async {
       for (final (index, text) in [now, next, again].indexed) {
