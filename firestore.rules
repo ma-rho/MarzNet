@@ -285,7 +285,9 @@ service cloud.firestore {
     // --- Sounds. Only the server writes them, after checking the rights. ---
     // Who owns a sound, and its files, are under private/ and stay closed.
     match /sounds/{soundId} {
-      allow read: if resource.data.status == 'live' || isUser(resource.data.creatorId);
+      allow read: if resource.data.status == 'live' || isUser(resource.data.creatorId) ||
+        // Staff, who look at sounds that were reported.
+        (signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid)));
     }
     // --- Selling. Only the server writes these, after checking them. ---
     match /sellers/{sellerId} {
@@ -443,7 +445,7 @@ service cloud.firestore {
       }
     }
 
-    // Everything else is denied, including reports, limits, settings, the email
+    // Everything else is denied, including reports, limits, settings, soundUses, the email
     // outbox and emailBlocks, which only the server uses, the prints of known recordings, the unused "conversations"
     // collection and "ride_requests" (rides are not part of the product).
   }

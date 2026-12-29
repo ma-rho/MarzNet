@@ -7,6 +7,7 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
@@ -94,10 +95,15 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                         onOpen: () => openVideos(context, FeedPost(id: postId, data: post)),
                       )
                     else
-                      PhotoCarousel(photos: media, semanticLabel: label),
+                      _photos(media, label),
                     if (hearts > 0) LikeBurst(key: ValueKey(hearts)),
                   ],
                 ),
+              ),
+            if (PostSound.of(post) case final sound?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+                child: PostSoundLine(sound: sound),
               ),
             if (price != null)
               ListenableBuilder(
@@ -146,6 +152,19 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
           ],
         );
       },
+    );
+  }
+
+  Widget _photos(List<PostMedia> media, String? label) {
+    final photos = PhotoCarousel(photos: media, semanticLabel: label);
+    final url = PostSound.of(post)?.url;
+    if (url == null) return photos;
+    return SoundWithPhotos(
+      key: ValueKey(url),
+      url: url,
+      child: Stack(
+        children: [photos, const Positioned(right: 8, bottom: 8, child: MuteButton())],
+      ),
     );
   }
 

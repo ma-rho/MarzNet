@@ -11,11 +11,11 @@ import { InputError, id } from './input.js';
 import { countToday } from './limits.js';
 import { readChange, readSound, readUpload } from './sound.js';
 
-const db = () => getFirestore();
-const bucket = () => getStorage().bucket();
+export const db = () => getFirestore();
+export const bucket = () => getStorage().bucket();
 
 /** The address of a file that anyone may listen to. */
-function publicUrl(path: string, token: string) {
+export function publicUrl(path: string, token: string) {
   const local = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
   const host = local ? `http://${local}` : 'https://firebasestorage.googleapis.com';
   return `${host}/v0/b/${bucket().name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;

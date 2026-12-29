@@ -63,6 +63,13 @@ List<PostSource> everyone() => [_query(FirebaseFirestore.instance.collection('po
 List<PostSource> ofType(String type) =>
     [_query(FirebaseFirestore.instance.collection('posts').where('type', isEqualTo: type))];
 
+/// Everyone's posts with one sound from the library.
+List<PostSource> withSound(String soundId) => [
+      _query(
+        FirebaseFirestore.instance.collection('posts').where('sound.id', isEqualTo: soundId),
+      ),
+    ];
+
 /// One person's posts of one [type], such as "video".
 List<PostSource> ofTypeBy(String author, String type) => [
       _query(

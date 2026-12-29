@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import ffmpegStatic from 'ffmpeg-static';
-import { makePreview, makeSocial, measure } from '../lib/audio.js';
+import { lookAt, makeClip, makeDraft, makePreview, makeSocial, measure, mixVideo } from '../lib/audio.js';
+import { readChoice, refusal } from '../lib/post-sound.js';
 import { readChange, readSound, readUpload } from '../lib/sound.js';
 
 const beat = {
@@ -106,4 +107,67 @@ test('short sounds are kept whole, and bad files are refused kindly', async () =
   await assert.rejects(measure(make('quiet.wav', '-f', 'lavfi', '-i', 'anullsrc=r=44100:d=3', '-t', '3')), /silent/);
   await assert.rejects(measure(make('blip.wav', '-f', 'lavfi', '-i', 'sine=d=0.4')), /one second/);
   await assert.rejects(measure(make('long.mp3', '-f', 'lavfi', '-i', 'sine=d=640', '-b:a', '32k')), /10 minutes/);
+});
+
+test('who can use a sound, and how much of it', () => {
+  const sound = { status: 'live', creatorId: 'ann', allowReuse: true, allowCommercial: false, maxClipSeconds: 15, seconds: 20 };
+  const why = (change, options, uid = 'ben') => refusal({ ...sound, ...change }, uid, options);
+  assert.equal(why({}), null);
+  assert.equal(why({}, { part: { start: 5, length: 15 } }), null);
+  assert.match(why({}, { part: { start: 6, length: 15 } }), /part/);
+  assert.match(why({}, { part: { start: 0, length: 16 } }), /up to 15/);
+  assert.match(why({}, { sells: true }), /sell/);
+  assert.equal(why({ allowCommercial: true }, { sells: true }), null);
+  assert.match(why({ allowReuse: false }), /does not let/);
+  for (const status of ['withdrawn', 'disputed', 'removed']) assert.match(why({ status }), /no longer/);
+  assert.match(refusal(undefined, 'ben'), /no longer/);
+  // Creators can use their own, but not once it was taken down.
+  assert.equal(why({ allowReuse: false }, { sells: true, part: { start: 0, length: 20 } }, 'ann'), null);
+  assert.match(why({ status: 'disputed' }, {}, 'ann'), /no longer/);
+
+  assert.deepEqual(readChoice({ id: 's', startMs: 1500, lengthMs: 9000 }), { soundId: 's', part: { start: 1.5, length: 9 }, volume: { sound: 1, own: 0 } });
+  for (const change of [{ startMs: -1 }, { lengthMs: 500 }, { lengthMs: 61_000 }, { startMs: '0' }, { volume: 0 }, { ownVolume: 101 }, { id: 'a/b' }]) {
+    assert.throws(() => readChoice({ id: 's', startMs: 0, lengthMs: 5000, ...change }), JSON.stringify(change));
+  }
+});
+
+/** How loud one note is in part of a file, in decibels. */
+function loud(file, note, from, length) {
+  const { stderr } = spawnSync(program, ['-hide_banner', '-ss', String(from), '-t', String(length), '-i', file, '-map', '0:a:0',
+    '-af', `bandpass=f=${note}:width_type=h:w=40,volumedetect`, '-f', 'null', '-'], { encoding: 'utf8' });
+  return Number(/mean_volume: (-?[\d.]+)/.exec(stderr)[1]);
+}
+const pictureOf = (file) => execFileSync(program, ['-loglevel', 'error', '-i', file, '-map', '0:v:0', '-c', 'copy', '-f', 'md5', '-'], { encoding: 'utf8' });
+
+test('a part is cut out for photos, with soft edges', async () => {
+  const low = make('low.m4a', '-f', 'lavfi', '-i', 'sine=f=300:d=10,volume=0.5', '-t', '10');
+  const clip = join(folder, 'clip.m4a');
+  await makeClip(low, clip, { start: 2, length: 5 });
+  assert.ok(Math.abs((await measure(clip)).seconds - 5) < 0.2);
+  assert.ok(loud(clip, 300, 1, 2) - loud(clip, 300, 4.85, 0.1) > 6, 'the end fades');
+  const draft = join(folder, 'draft.m4a');
+  await makeDraft(low, draft);
+  assert.ok(readFileSync(draft).length < readFileSync(low).length);
+});
+
+test('a sound joins a video without touching the picture', async () => {
+  const video = make('video.mp4', '-f', 'lavfi', '-i', 'testsrc=s=180x320:d=6', '-f', 'lavfi', '-i', 'sine=f=400:d=6',
+    '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac');
+  const quiet = make('quiet.mp4', '-i', video, '-an', '-c', 'copy');
+  const tune = make('tune.m4a', '-f', 'lavfi', '-i', 'sine=f=1500:d=20');
+  assert.deepEqual(await lookAt(video), { seconds: 6, hasSound: true });
+  assert.equal((await lookAt(quiet)).hasSound, false);
+  await assert.rejects(lookAt(tune), /video could not/);
+  const mixed = join(folder, 'mixed.mp4');
+  for (const from of [video, quiet]) {
+    // The sound plays for four of the six seconds.
+    await mixVideo(from, tune, mixed, { start: 3, length: 4 }, { sound: 1, own: 0.5 });
+    assert.equal(pictureOf(mixed), pictureOf(video));
+    assert.ok(Math.abs((await lookAt(mixed)).seconds - 6) < 0.1);
+    assert.ok(loud(mixed, 1500, 1, 2) - loud(mixed, 1500, 4.6, 1) > 25, 'it stops after its part');
+  }
+  await mixVideo(video, tune, mixed, { start: 0, length: 30 }, { sound: 1, own: 0 });
+  assert.ok(loud(mixed, 1500, 1, 4) - loud(mixed, 400, 1, 4) > 25, 'only the sound');
+  await mixVideo(video, tune, mixed, { start: 0, length: 30 }, { sound: 0.1, own: 1 });
+  assert.ok(loud(mixed, 400, 1, 4) > loud(mixed, 1500, 1, 4), 'the video is louder');
 });

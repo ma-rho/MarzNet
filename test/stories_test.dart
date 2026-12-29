@@ -10,6 +10,7 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/story_service.dart';
+import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/stories_row.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -63,6 +64,14 @@ class _Source {
               isVideo: story.id.startsWith('v'),
             ),
             caption: 'caption ${story.id}',
+            sound: story.id.startsWith('s')
+                ? const PostSound(
+                    id: 'tune',
+                    credit: 'Night drive by Lo Waves',
+                    length: Duration(seconds: 10),
+                    url: 'https://example.test/tune.m4a',
+                  )
+                : null,
           );
         },
         onSeen: (story) => seen.add(story.id),
@@ -272,6 +281,21 @@ void main() {
     expect(find.byType(StoryViewerPage), findsNothing);
   });
 
+  testWidgets('a photo with a sound plays it, and stays for as long', (tester) async {
+    await _open(tester, source, [[_story('s1', 'ann')]]);
+    const tune = 'https://example.test/tune.m4a';
+    expect(player.isPlaying(tune), isTrue);
+    expect(find.text('Night drive by Lo Waves'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+    await _settle(tester);
+    expect(find.byType(StoryViewerPage), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await _settle(tester);
+    expect(find.byType(StoryViewerPage), findsNothing);
+    expect(player.isPlaying(tune), isFalse);
+    tester.takeException();
+  });
+
   testWidgets('you can see who saw your story', (tester) async {
     source.viewers = 1;
     await _open(tester, source, [[_story('v1', 'me', audience: StoryAudience.followers)]]);
@@ -304,7 +328,7 @@ void main() {
       CreateStoryPage(
         image: _pixel,
         videoLength: const Duration(seconds: 12),
-        onShare: (caption, audience, onProgress) async {
+        onShare: (caption, audience, sound, onProgress) async {
           shared.add((caption, audience));
           onProgress('Uploading', 0.5);
           await Future<void>.delayed(const Duration(milliseconds: 200));

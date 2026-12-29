@@ -6,8 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/post_media.dart';
-import 'package:myapp/services/post_service.dart' show ChosenFile, ShareProgress;
+import 'package:myapp/services/post_service.dart' show ChosenFile, PostService, ShareProgress;
 import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/sounds/post_sound.dart';
 
 /// Who can watch a story. The names are what the database stores.
 enum StoryAudience {
@@ -89,7 +90,7 @@ class Story {
 }
 
 /// What a story shows.
-typedef StoryContent = ({PostMedia media, String caption});
+typedef StoryContent = ({PostMedia media, String caption, PostSound? sound});
 
 typedef StoryViewer = ({String uid, DateTime seenAt});
 
@@ -141,7 +142,11 @@ class StoryService {
     final media = data == null ? null : PostMedia.of(data).firstOrNull;
     if (media == null) return null;
     final caption = data!['caption'];
-    return (media: media, caption: caption is String ? caption.trim() : '');
+    return (
+      media: media,
+      caption: caption is String ? caption.trim() : '',
+      sound: PostSound.of(data),
+    );
   }
 
   Future<void> create(
@@ -150,6 +155,7 @@ class StoryService {
     required String caption,
     required StoryAudience audience,
     required ShareProgress onProgress,
+    SoundChoice? sound,
   }) async {
     final uploads = MediaUploadService();
     final PostMedia media;
@@ -177,9 +183,20 @@ class StoryService {
       'media': [media.toMap()],
     };
     try {
-      onProgress('Sharing', null);
       final record = _stories.doc(uid);
       final item = record.collection('items').doc();
+      if (sound != null) {
+        onProgress('Adding the sound', null);
+        await PostService.shareWithSound('shareStory', item, {
+          ...fields,
+          'audience': audience.name,
+          'caption': caption,
+          'sound': sound.toMap(),
+        });
+        unawaited(_clearExpired(uid));
+        return;
+      }
+      onProgress('Sharing', null);
       final batch = FirebaseFirestore.instance.batch()
         ..set(item, {
           ...fields,
