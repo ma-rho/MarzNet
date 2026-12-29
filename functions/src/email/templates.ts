@@ -110,7 +110,7 @@ export const designs = {
     body: [
       { text: 'We have sent your earnings to your bank account. Your bank decides when they show.' },
       { text: 'MarzNet takes no commission. The monthly payment charge is taken once, from your first payment in {{ params.month }}. Your other payments this month do not have it.', needs: 'month' },
-      { text: 'Each order is listed on the invoice in MarzNet: open Settings, then Earnings.' },
+      { text: 'Each order is listed on the invoice in MarzNet: open the menu on your profile, then Earnings.' },
     ],
     facts: [
       ['Invoice', 'invoice'], ['Orders paid', 'orderCount'], ['Your sales', 'ordersTotal'], ['Monthly payment charge', 'monthlyCharge'], ['Refund and dispute costs', 'costs'],
@@ -200,7 +200,7 @@ export const designs = {
   onTheWay: {
     subject: 'Your MarzNet order is on the way',
     heading: 'Your order is on the way',
-    body: [{ text: 'The seller has sent your order. You can follow it from the order in the app, in Settings under Orders.' }],
+    body: [{ text: 'The seller has sent your order. You can follow it from the order in the app: open the menu on your profile, then Orders.' }],
     item: true,
     facts: [order, ['Going to', 'locker'], ['Tracking number', 'trackingNumber']],
     button: 'Track order',

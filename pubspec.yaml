@@ -99,6 +99,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/google/
+    # The policies, also kept in the review document.
+    - assets/legal/
   # Colours photos in MarzNet Studio.
   shaders:
     - shaders/photo_look.frag

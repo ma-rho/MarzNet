@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/saved_page.dart';
 import 'package:myapp/settings/cases_page.dart';
+import 'package:myapp/settings/help_page.dart';
+import 'package:myapp/settings/legal_page.dart';
 import 'package:myapp/settings/settings_page.dart';
 import 'package:myapp/shop/delivery_settings_page.dart';
 import 'package:myapp/shop/earnings_page.dart';
 import 'package:myapp/shop/orders_page.dart';
 import 'package:myapp/shop/selling_page.dart';
 import 'package:myapp/sounds/sound_library_page.dart';
-import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
 /// Someone at the top of their own menu.
@@ -111,12 +112,22 @@ class _ProfileMenuState extends State<ProfileMenu> {
                     title: 'Sounds',
                     onTap: () => _open(const SoundLibraryPage()),
                   ),
-                  const MenuHeading('Support'),
+                  const MenuHeading('Support and legal'),
                   MenuEntry(
                     icon: Icons.help_outline,
                     title: 'Help',
                     onTap: () => _open(const HelpPage()),
                   ),
+                  for (final document in LegalDocument.values)
+                    MenuEntry(
+                      icon: switch (document) {
+                        LegalDocument.terms => Icons.description_outlined,
+                        LegalDocument.privacy => Icons.privacy_tip_outlined,
+                        LegalDocument.refunds => Icons.currency_pound,
+                      },
+                      title: document.title,
+                      onTap: () => _open(LegalPage(document: document)),
+                    ),
                   FutureBuilder(
                     future: _staff,
                     builder: (context, snapshot) => snapshot.data != true
@@ -129,6 +140,11 @@ class _ProfileMenuState extends State<ProfileMenu> {
                                 icon: Icons.gavel_outlined,
                                 title: 'Problems to settle',
                                 onTap: () => _open(const CasesPage()),
+                              ),
+                              MenuEntry(
+                                icon: Icons.campaign_outlined,
+                                title: 'Help page notices',
+                                onTap: () => _open(const HelpNoticesPage()),
                               ),
                             ],
                           ),
@@ -264,15 +280,4 @@ class MenuEntry extends StatelessWidget {
       onTap: onTap,
     );
   }
-}
-
-/// Answers to common questions.
-class HelpPage extends StatelessWidget {
-  const HelpPage({super.key});
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Help')),
-        body: const EmptyState(title: 'Nothing here yet', message: 'Help will be here soon.'),
-      );
 }

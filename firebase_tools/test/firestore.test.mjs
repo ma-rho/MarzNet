@@ -596,3 +596,13 @@ test('tags and comments: only the author chooses, and people can take themselves
   await assertFails(updateDoc(doc(ann, 'posts/lamp'), { commentsOff: true }));
   await assertSucceeds(say(ben, 'ben', 'lamp'));
 });
+
+test('help notices: everyone reads them, only staff change them', async () => {
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'staff/eve'), {}));
+  const notices = { support: 'help@x.test', notices: [{ title: 'Slow', body: '' }] };
+  await assertFails(setDoc(doc(ann, 'settings/help'), notices));
+  await assertFails(setDoc(doc(eve, 'settings/help'), { ...notices, percent: 0 }));
+  await assertSucceeds(setDoc(doc(eve, 'settings/help'), notices));
+  await assertSucceeds(getDoc(doc(guest, 'settings/help')));
+  await assertFails(setDoc(doc(eve, 'settings/fees'), { percent: 0 }));
+});

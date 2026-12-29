@@ -7,9 +7,13 @@ import 'package:myapp/pages/activity_page.dart';
 import 'package:myapp/services/account_details.dart';
 import 'package:myapp/services/activity_service.dart';
 import 'package:myapp/services/feed.dart' show blockedPeople;
+import 'package:myapp/services/help_notices.dart';
 import 'package:myapp/settings/account_pages.dart';
+import 'package:myapp/settings/help_page.dart';
+import 'package:myapp/settings/legal_page.dart';
 import 'package:myapp/settings/profile_menu.dart';
 import 'package:myapp/settings/settings_page.dart';
+import 'package:myapp/shop/orders_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/people_finder.dart';
 
@@ -52,6 +56,21 @@ class _Account extends AccountDetails {
 
   @override
   Future<void> changeEmail(String password, String email) async => emails.add(email);
+}
+
+class _Notices extends HelpNotices {
+  const _Notices([this.onSave]);
+
+  final void Function(HelpInfo info)? onSave;
+
+  @override
+  Future<HelpInfo> load() async => (
+        support: 'help@x.test',
+        notices: [(title: 'Royal Mail tracking is slow', body: 'Your parcel is still moving.')],
+      );
+
+  @override
+  Future<void> save(HelpInfo info) async => onSave!(info);
 }
 
 void main() {
@@ -191,6 +210,99 @@ void main() {
     await tester.pumpAndSettle();
     expect(signedOut, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  test('every policy is complete, with the fees filled in', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final document in LegalDocument.values) {
+      final words = await document.load(email: 'help@x.test');
+      expect(words, isNot(contains('{{')), reason: document.title);
+      expect(words, contains('help@x.test'), reason: document.title);
+      expect(plainWords(words).length, greaterThan(20));
+    }
+    final terms = await LegalDocument.terms.load(email: '');
+    expect(terms, contains('5% of the items, plus £0.49'));
+    expect(terms, contains('No commission'));
+    expect(terms, contains('dispute fee'));
+    expect(await LegalDocument.refunds.load(email: ''), isNot(contains('No commission')));
+  });
+
+  testWidgets('a policy reads as a page, and says that it is a draft', (tester) async {
+    await _pump(tester, const LegalPage(document: LegalDocument.refunds, notices: _Notices()));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This is a draft'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Help shows what is open, answers, and where to write', (tester) async {
+    final order = Order.read(const {
+      'number': 'AB12CD-1',
+      'items': [{'id': 'jacket', 'name': 'Green work jacket', 'pence': 2000, 'photo': null}],
+      'status': 'delivered',
+      'problem': {'open': true, 'by': 'buyer', 'words': 'It is torn.'},
+    });
+    final written = <Uri>[];
+    await _pump(
+      tester,
+      HelpPage(
+        notices: const _Notices(),
+        problems: () async => [(order: order, selling: false)],
+        open: (address) async {
+          written.add(address);
+          return true;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Royal Mail tracking is slow'), findsOneWidget);
+    expect(find.text('Green work jacket'), findsOneWidget);
+    expect(find.text('MarzNet is looking into it'), findsOneWidget);
+
+    final list = find.byType(Scrollable).first;
+    await tester.enterText(find.byType(TextField), 'tagged like');
+    await tester.pumpAndSettle();
+    expect(find.text('Green work jacket'), findsNothing);
+    await tester.tap(find.text('Someone tagged me and I do not like it'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Remove me from this post'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'xylophone');
+    await tester.pumpAndSettle();
+    expect(find.text('No answers match'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Write to us'), 80, scrollable: list);
+    await tester.ensureVisible(find.text('Write to us'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Write to us'));
+    await tester.pumpAndSettle();
+    expect(written.single.path, 'help@x.test');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('staff keep the notices', (tester) async {
+    final saved = <HelpInfo>[];
+    await _pump(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => HelpNoticesPage(notices: _Notices(saved.add))),
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(saved.single.support, 'help@x.test');
+    expect(saved.single.notices, isEmpty);
+    expect(HelpNotices.read(const {'notices': ['x', {'body': 'no title'}]}).notices, isEmpty);
   });
 
   testWidgets('people are found by what was typed, without you or anyone blocked', (tester) async {
