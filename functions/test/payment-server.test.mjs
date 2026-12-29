@@ -946,6 +946,8 @@ test('a seller covers what Stripe charged for an order they caused to fail', asy
     for (const one of (await db.collection(name).get()).docs) await one.ref.delete();
   }
   for (const one of (await db.collection('orders').where('money.state', '==', 'released').get()).docs) await one.ref.update({ 'money.state': 'paid' });
+  // As on the first payment of any month.
+  await db.doc(`users/${sue.uid}/private/seller`).update({ chargedMonth: FieldValue.delete() });
   const owed = async (one) => (await db.doc(`sellerCharges/${one.ref.id}`).get()).data();
 
   // A buyer who cancels gets it all back, and costs the seller nothing.
@@ -999,9 +1001,9 @@ test('a seller covers what Stripe charged for an order they caused to fail', asy
   await money.preparePayments();
   const last = async () => (await db.collection('payouts').where('sellerId', '==', sue.uid).orderBy('createdAt', 'desc').limit(1).get()).docs[0].data();
   let now = await last();
-  assert.deepEqual([now.ordersPence, now.feePence, now.chargesPence, now.totalPence], [800, 0, 700, 100]);
-  assert.deepEqual(now.charges.map((one) => [one.kind, one.pence]), [['refund', 57], ['dispute', 643]]);
-  assert.deepEqual([(await owed(jug)).state, (await owed(box)).state, (await owed(box)).left], ['taken', 'due', 1414]);
+  assert.deepEqual([now.ordersPence, now.feePence, now.chargesPence, now.totalPence], [800, 125, 575, 100]);
+  assert.deepEqual(now.charges.map((one) => [one.kind, one.pence]), [['refund', 57], ['dispute', 518]]);
+  assert.deepEqual([(await owed(jug)).state, (await owed(box)).state, (await owed(box)).left], ['taken', 'due', 1539]);
   bank.available = 800;
   await money.sendPayments();
   assert.equal(bank.payouts.at(-1).amount, 100);
@@ -1011,7 +1013,7 @@ test('a seller covers what Stripe charged for an order they caused to fail', asy
   await money.releaseDue(daysOn(3));
   await money.preparePayments();
   now = await last();
-  assert.deepEqual([now.chargesPence, now.totalPence, (await owed(box)).state], [1414, 2300 - 1414, 'taken']);
+  assert.deepEqual([now.chargesPence, now.totalPence, (await owed(box)).state], [1539, 2300 - 1539, 'taken']);
 
   // Someone who never agreed to the rules is not charged.
   const terms = db.doc(`users/${sue.uid}/private/seller`);
