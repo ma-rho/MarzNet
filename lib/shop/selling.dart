@@ -22,7 +22,8 @@ class SellerState {
   /// Whether they reached the end of Stripe's form.
   final bool submitted;
 
-  /// Whether people can buy from them.
+  /// Whether Stripe is happy with them. People can buy from them once they also
+  /// agreed to the rules.
   final bool checksPassed;
 
   /// Whether Stripe is waiting for something from them.

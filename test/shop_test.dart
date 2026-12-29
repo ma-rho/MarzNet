@@ -58,6 +58,13 @@ void main() {
     await _pump(tester, bar(isOwn: true));
     expect(find.text('£45.00'), findsOneWidget);
     expect(find.text('Buy now'), findsNothing);
+
+    // Its seller has not finished signing up.
+    await _pump(tester, BuyButtons(inCart: false, canBuy: false, onCart: () {}, onBuy: () {}), textScale: 1.6);
+    expect(find.text('Not available to buy yet'), findsOneWidget);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.byType(OutlinedButton), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the cart icon shows how many items there are', (tester) async {

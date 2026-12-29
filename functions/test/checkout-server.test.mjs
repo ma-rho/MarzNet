@@ -66,7 +66,10 @@ before(async () => {
   await new Promise((resolve) => postcodes.listen(5056, '127.0.0.1', resolve));
   await new Promise((resolve) => shipping.listen(5057, '127.0.0.1', resolve));
   [sam, tess, bea] = await Promise.all(['sam', 'tess', 'bea'].map(person));
-  for (const { uid } of [sam, tess]) await db.doc(`sellers/${uid}`).set({ canSell: true });
+  for (const { uid } of [sam, tess]) {
+    await db.doc(`sellers/${uid}`).set({ canSell: true });
+    await db.doc(`users/${uid}/private/seller`).set({ terms: { version: 1 } });
+  }
   const address = (postcode) => ({ name: 'Bea', line1: '1 High Street', line2: '', town: 'X', postcode, note: '' });
   await db.doc(`users/${bea.uid}/addresses/near`).set(address('SE5 8AB'));
   await db.doc(`users/${bea.uid}/addresses/far`).set(address('M1 1AE'));

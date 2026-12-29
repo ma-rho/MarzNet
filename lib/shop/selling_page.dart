@@ -83,7 +83,7 @@ class _SellingPageState extends State<SellingPage> {
     try {
       final page = await widget.start(born: born, agreed: _agrees);
       if (!await widget.open(page)) throw const ServerException('Your browser could not be opened.');
-      if (mounted) setState(() => _state = const SellerState(started: true));
+      if (mounted) setState(() => _state = SellerState(started: true, agreed: _agrees || _state!.agreed));
     } catch (e) {
       debugPrint('Could not start selling: $e');
       if (mounted) {
@@ -130,6 +130,12 @@ class _SellingPageState extends State<SellingPage> {
       );
     }
     final (title, words, button) = switch (state) {
+      SellerState(checksPassed: true, agreed: false) => (
+          'Agree to the rules to sell',
+          'Stripe has checked your details. Nobody can buy from you until you read the rules below '
+              'and agree to them.',
+          null,
+        ),
       SellerState(checksPassed: true, moreNeeded: true) => (
           'You can sell, but Stripe needs more',
           'People can buy from you now. Send Stripe what it asks for soon, so your payouts do not '
@@ -181,10 +187,7 @@ class _SellingPageState extends State<SellingPage> {
             const SellerRules(),
             const SizedBox(height: 16),
             if (state.started && !state.agreed) ...[
-              OutlinedButton(
-                onPressed: _busy ? null : _agree,
-                child: const Text('I agree to these rules'),
-              ),
+              PrimaryButton(label: 'I agree to these rules', busy: _busy, onPressed: _agree),
               const SizedBox(height: 16),
             ],
             if (!state.started) ...[
@@ -278,7 +281,7 @@ class SignUpToSellNote extends StatelessWidget {
               'Nobody can buy this until you finish signing up to sell.',
               style: TextStyle(fontSize: 16, height: 1.4, fontWeight: FontWeight.w600),
             ),
-            TextButton(onPressed: onOpen, child: const Text('Sign up to sell')),
+            TextButton(onPressed: onOpen, child: const Text('Finish signing up')),
           ],
         ),
       );

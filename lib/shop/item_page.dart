@@ -221,10 +221,14 @@ class _ItemPageState extends State<ItemPage> with PostActions {
               : ListenableBuilder(
                   listenable: PostList.cart,
                   builder: (context, _) => _item.isForSale && _item.stock > 0
-                      ? BuyButtons(
-                          inCart: PostList.cart.contains(postId),
-                          onCart: tapCart,
-                          onBuy: buy,
+                      ? FutureBuilder(
+                          future: _delivery,
+                          builder: (context, seller) => BuyButtons(
+                            inCart: PostList.cart.contains(postId),
+                            canBuy: seller.data?.canSell ?? true,
+                            onCart: tapCart,
+                            onBuy: buy,
+                          ),
                         )
                       : Text(
                           switch (status) {

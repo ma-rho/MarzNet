@@ -11,6 +11,7 @@ import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/share_service.dart';
 import 'package:myapp/shop/checkout_page.dart';
+import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/widgets/comment_section.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/report_sheet.dart';
@@ -148,12 +149,28 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
 
   Future<void> tapCart() async {
     if (PostList.cart.contains(postId)) return openCart(context);
+    if (me != null && !await _canBuy()) return;
     await changeList(() => PostList.cart.add(postId), signIn: _cartSignIn);
+  }
+
+  /// Asks before the cart or checkout, as lists do not know about each seller.
+  /// The server decides in the end, so a failed look-up stops nobody.
+  Future<bool> _canBuy() async {
+    var open = true;
+    try {
+      open = (await DeliverySummary.load(authorId)).canSell;
+    } catch (e) {
+      debugPrint('Could not check the seller: $e');
+    }
+    if (!mounted) return false;
+    if (!open) say('This is not available to buy yet. The seller is still signing up.');
+    return open;
   }
 
   /// Straight to the checkout with this item alone. The cart stays as it is.
   Future<void> buy() async {
     if (me == null) return say('Sign in to buy things.');
+    if (!await _canBuy() || !mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => CheckoutPage(postIds: [postId])),
     );

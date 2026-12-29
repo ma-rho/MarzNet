@@ -2,6 +2,7 @@ import { getFirestore, Timestamp, type DocumentReference } from 'firebase-admin/
 import { tell } from './notifications.js';
 import { whatOf } from './orders.js';
 import { stripe } from './stripe.js';
+import { hasAgreed } from './terms.js';
 
 /**
  * What Stripe charged MarzNet for an order that the seller caused to fail.
@@ -12,8 +13,6 @@ import { stripe } from './stripe.js';
  * amount is asked from Stripe afterwards, and tried again until it is known.
  */
 
-/** Changes with the rules on the Selling page, in lib/shop/earnings_page.dart. Only sellers who agreed are charged. */
-export const sellerTerms = 1;
 /** Stripe does not send very small payments, so this much is always left. */
 const leastLeft = 100;
 
@@ -40,7 +39,7 @@ export async function chargeSeller(ref: DocumentReference) {
   const order = (await ref.get()).data()!;
   if (order.cost !== 'due') return;
   const seller = (await db.doc(`users/${order.sellerId}/private/seller`).get()).data();
-  if (seller?.terms?.version !== sellerTerms) return void await ref.update({ cost: 'waived' });
+  if (!hasAgreed(seller)) return void await ref.update({ cost: 'waived' });
 
   const { paymentId } = (await db.doc(`checkouts/${order.checkoutId}`).get()).data()!;
   const { amount, latest_charge } = await stripe<{ amount: number; latest_charge?: { balance_transaction?: { fee: number } | null } | null }>(

@@ -287,7 +287,10 @@ void main() {
       height: 5000,
       SellingPage(
         check: () async => state,
-        agree: () async => asked.add('agreed'),
+        agree: () async {
+          asked.add('agreed');
+          state = const SellerState(started: true, submitted: true, checksPassed: true, agreed: true);
+        },
         start: ({born, agreed = false}) async {
           expect(agreed, isTrue);
           asked.add(born);
@@ -325,11 +328,14 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(change);
     }
     await _settle(tester);
-    expect(find.text('You can sell'), findsOneWidget);
-    // Someone who sold before the rules is asked once.
+    // Someone who sold before the rules cannot go on until they agree.
+    expect(find.text('Agree to the rules to sell'), findsOneWidget);
+    expect(find.text('You can sell'), findsNothing);
     await tester.tap(find.text('I agree to these rules'));
     await _settle(tester);
     expect(asked.last, 'agreed');
+    expect(find.text('You can sell'), findsOneWidget);
+    expect(find.text('I agree to these rules'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

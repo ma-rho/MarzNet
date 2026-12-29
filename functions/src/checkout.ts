@@ -12,6 +12,7 @@ import type { Listing } from './listing.js';
 import { pickupOf, type Pickup } from './pickup.js';
 import { findPostcode, type Place } from './postcodes.js';
 import { livePrice, lockersNear, shippingKey, type Area, type LiveMethod } from './shipping.js';
+import { hasAgreed } from './terms.js';
 
 const mostItems = 30;
 
@@ -155,12 +156,16 @@ export async function priceBasket(uid: string, input: Input): Promise<Basket> {
 
   const posts = await db.getAll(...ids.map((one) => db.doc(`posts/${one}`)));
   const sellerIds = [...new Set(posts.map((post) => post.data()?.authorId).filter((one): one is string => typeof one === 'string'))];
-  const [blocks, shops] = sellerIds.length === 0 ? [[], []] : await Promise.all([
+  const [blocks, shops, records] = sellerIds.length === 0 ? [[], [], []] : await Promise.all([
     db.getAll(...sellerIds.map((seller) => db.doc(`users/${seller}/blocked/${uid}`))),
     db.getAll(...sellerIds.map((seller) => db.doc(`sellers/${seller}`))),
+    db.getAll(...sellerIds.map((seller) => db.doc(`users/${seller}/private/seller`))),
   ]);
   const blockedBy = new Set<string>(sellerIds.filter((_, index) => blocks[index]!.exists));
-  const canSell = new Set<string>(sellerIds.filter((_, index) => shops[index]!.data()?.canSell === true));
+  const open = sellerIds.filter((_, index) => shops[index]!.data()?.canSell === true);
+  const canSell = new Set<string>(open.filter((seller) => hasAgreed(records[sellerIds.indexOf(seller)]!.data())));
+  // Those who sold before the rules changed. Their items then say so before anyone gets this far.
+  await Promise.all(open.filter((seller) => !canSell.has(seller)).map((seller) => shops[sellerIds.indexOf(seller)]!.ref.update({ canSell: false })));
 
   const unavailable: { id: string; reason: string }[] = [];
   const bySeller = new Map<string, (Listing & { id: string })[]>();

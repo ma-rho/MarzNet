@@ -1027,11 +1027,19 @@ test('a seller covers what Stripe charged for an order they caused to fail', asy
 
   // Someone who never agreed to the rules is not charged.
   const terms = db.doc(`users/${sue.uid}/private/seller`);
-  await terms.update({ terms: FieldValue.delete() });
-  assert.equal((await sue.call('checkSelling')).agreed, false);
   const old = await buy('old-one');
+  await terms.update({ terms: FieldValue.delete() });
+  // Nor can anyone buy from them. Their items then say so.
+  const canSell = async () => (await db.doc(`sellers/${sue.uid}`).get()).data().canSell;
+  assert.equal(await canSell(), true);
+  await db.doc('posts/old-two').set({ ...(await post('old-one')), status: 'active', stock: 1 });
+  await fails(bob.call('startCheckout', order('old-two')), 'failed-precondition', /signing up/);
+  assert.equal(await canSell(), false);
+  assert.equal((await sue.call('checkSelling')).agreed, false);
+  assert.equal(await canSell(), false, 'the checks alone are not enough');
   await sue.call('cancelOrder', { ...old.it, reason: 'I lost it.' });
   assert.deepEqual([(await old.now()).cost, await owed(old)], ['waived', undefined]);
   await sue.call('agreeToSell');
+  assert.equal(await canSell(), true);
   assert.equal((await sue.call('checkSelling')).agreed, true);
 });
