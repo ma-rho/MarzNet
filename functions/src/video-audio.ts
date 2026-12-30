@@ -267,7 +267,7 @@ export const soundFromVideo = endpoint(async (uid, input) => {
   const gone = () => new HttpsError('failed-precondition', 'This sound cannot be used in other posts.');
   const [post, check] = (await db().getAll(db().doc(`posts/${postId}`), db().doc(`videoChecks/${postId}`))).map((one) => one!.data());
   if (!post || !check || post.audio?.state !== 'clear') throw gone();
-  if (post.reuseOff === true && post.authorId !== uid) throw gone();
+  if ((post.reuseOff === true || post.audience === 'followers') && post.authorId !== uid) throw gone();
   if ((await db().doc(`users/${post.authorId}/blocked/${uid}`).get()).exists) throw gone();
   if (check.soundId) return { id: check.soundId };
   await countToday(uid, 'fromVideos', 50, 'You have opened a lot of sounds today. Please carry on tomorrow.');

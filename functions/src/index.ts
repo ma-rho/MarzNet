@@ -5,6 +5,7 @@ import { endpoint } from './endpoint.js';
 import { InputError, id } from './input.js';
 import { countToday } from './limits.js';
 import { listingFields, readListing, readPhotos, readStatus } from './listing.js';
+import { isPrivate } from './privacy.js';
 import { readReport, reportsADay } from './report.js';
 
 export { findLockers, getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
@@ -27,6 +28,7 @@ export { forgetPhone, savePhone, sendAlert } from './push.js';
 export { agreeToSell, checkSelling, sellerReturn, startSelling } from './selling.js';
 export { hearSound, judgeSound, staffSounds, sharePost, shareStory, soundChanged, storyGone, postGone } from './post-sound.js';
 export { askAboutVideo, judgeVideo, shareVideoSound, soundFromVideo, storyShared, videoShared } from './video-audio.js';
+export { answerFollow, followAsked, setPrivate } from './privacy.js';
 export { postShared } from './post-tags.js';
 export { canTag, commentAdded, profileChanged, takeMeOff } from './interactions.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
@@ -43,6 +45,8 @@ async function ownListing(uid: string, postId: string) {
   return { ref, post };
 }
 
+const hidden = () => new HttpsError('failed-precondition', 'Your account is private. Make it public to sell.');
+
 /** Puts something up for sale, or changes something that already is. */
 export const saveListing = endpoint(async (uid, input) => {
   const fields = listingFields(readListing(input));
@@ -55,6 +59,7 @@ export const saveListing = endpoint(async (uid, input) => {
     await ref.update({ ...fields, updatedAt: FieldValue.serverTimestamp() });
     return { id: ref.id };
   }
+  if (await isPrivate(uid)) throw hidden();
   const media = readPhotos(input.media, uid);
   const post = await db.collection('posts').add({
     type: 'product',
@@ -63,6 +68,7 @@ export const saveListing = endpoint(async (uid, input) => {
     likes: [],
     commentCount: 0,
     status: 'active',
+    audience: 'everyone',
     media,
     productImageUrl: media[0]!.url,
     ...fields,
@@ -74,6 +80,7 @@ export const saveListing = endpoint(async (uid, input) => {
 export const setListingStatus = endpoint(async (uid, input) => {
   const { id: postId, status } = readStatus(input);
   const { ref, post } = await ownListing(uid, postId);
+  if (status === 'active' && await isPrivate(uid)) throw hidden();
   // Selling another one, after the last was bought.
   if (status === 'sold' && post.status === 'active' && post.stock === 0) {
     throw new HttpsError('failed-precondition', 'Someone is buying this right now. Try again in a few minutes.');

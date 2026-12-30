@@ -49,7 +49,8 @@ class BlockService {
     for (final (from, to) in [(me, uid), (uid, me)]) {
       batch
         ..delete(users.doc(from).collection('following').doc(to))
-        ..delete(users.doc(to).collection('followers').doc(from));
+        ..delete(users.doc(to).collection('followers').doc(from))
+        ..delete(users.doc(to).collection('followRequests').doc(from));
     }
     await batch.commit();
   }

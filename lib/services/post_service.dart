@@ -7,6 +7,7 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/post_tags.dart';
+import 'package:myapp/services/profile_service.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/shop/listing.dart';
@@ -153,6 +154,8 @@ class PostService {
       onProgress('Sharing', null);
       await post.set({
         ...fields,
+        // The security rules check this against the account.
+        'audience': await ProfileService.isPrivate(uid) ? 'followers' : 'everyone',
         'authorId': uid,
         'timestamp': FieldValue.serverTimestamp(),
         'likes': <String>[],

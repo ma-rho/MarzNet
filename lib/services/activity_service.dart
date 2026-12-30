@@ -12,6 +12,7 @@ class AccountMessage {
     required this.sentAt,
     this.orderId,
     this.postId,
+    this.asksToFollow = false,
   });
 
   factory AccountMessage.read(Map<String, dynamic> data) => AccountMessage(
@@ -23,6 +24,7 @@ class AccountMessage {
         },
         orderId: data['orderId'] is String ? data['orderId'] as String : null,
         postId: data['postId'] is String ? data['postId'] as String : null,
+        asksToFollow: data['kind'] == 'follow',
       );
 
   final String title;
@@ -32,6 +34,9 @@ class AccountMessage {
   /// What it is about, if that is an order.
   final String? orderId;
   final String? postId;
+
+  /// Someone would like to follow this private account.
+  final bool asksToFollow;
 }
 
 typedef ActivityComment = ({FeedPost post, String authorId, String text, DateTime postedAt});
@@ -77,7 +82,7 @@ class ActivityService extends ChangeNotifier {
     notifyListeners();
     try {
       final (posts, people, told) = await (
-        MergedPager(postsBy([uid]), pageSize: 30, keep: (post) => !post.isStory).next(),
+        MergedPager(postsBy([uid], whole: {uid}), pageSize: 30, keep: (post) => !post.isStory).next(),
         FirebaseFirestore.instance
             .collection('users')
             .doc(uid)

@@ -82,7 +82,11 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
   late final _theirs = widget.following ??
       FeedController(() async {
         _followedInFeed = await FollowService.instance.load();
-        return MergedPager(postsBy(_followedInFeed), keep: (post) => post.isVideo, pageSize: 8);
+        return MergedPager(
+          postsBy(_followedInFeed, whole: await FollowService.privateAmong(_followedInFeed)),
+          keep: (post) => post.isVideo,
+          pageSize: 8,
+        );
       });
 
   /// Which of the two feeds is open. Each keeps its place.

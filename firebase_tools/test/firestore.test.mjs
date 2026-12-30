@@ -584,6 +584,85 @@ test('costs: a seller reads their own, and nobody changes one', async () => {
   }
 });
 
+test('private accounts: posts, comments and follows are for followers', async () => {
+  const outside = (work) => env.withSecurityRulesDisabled((admin) => work(admin.firestore()));
+  await outside(async (db) => {
+    await setDoc(doc(db, 'users/ann'), { uid: 'ann', name: 'Ann', username: 'Ann', private: true });
+    await setDoc(doc(db, 'users/ann/followers/ben'), {});
+    await setDoc(doc(db, 'users/ben/following/ann'), {});
+    await setDoc(doc(db, 'posts/hidden'), { ...post('ann'), audience: 'followers', taggedPeople: ['cat'] });
+    await setDoc(doc(db, 'posts/hidden/comments/c'), { text: 'x', authorId: 'ben', timestamp: Timestamp.now() });
+    await setDoc(doc(db, 'posts/open'), { ...post('dan'), audience: 'everyone' });
+    await setDoc(doc(db, 'posts/jacket'), { ...post('ann'), type: 'product', audience: 'everyone', status: 'paused' });
+  });
+  const cat = env.authenticatedContext('cat').firestore();
+  const one = (db, path) => getDoc(doc(db, path));
+  for (const db of [ann, ben, cat]) await assertSucceeds(one(db, 'posts/hidden'));
+  for (const db of [eve, guest]) {
+    await assertFails(one(db, 'posts/hidden'));
+    await assertFails(getDocs(collection(db, 'posts/hidden/comments')));
+  }
+  await assertSucceeds(getDocs(collection(ben, 'posts/hidden/comments')));
+
+  const posts = (db, ...parts) => getDocs(query(collection(db, 'posts'), ...parts));
+  const by = where('authorId', '==', 'ann'), open = where('audience', '==', 'everyone');
+  await assertSucceeds(posts(ann, by));
+  await assertSucceeds(posts(ben, by));
+  await assertFails(posts(eve, by));
+  await assertFails(posts(guest, by));
+  await assertSucceeds(posts(eve, by, open));
+  await assertSucceeds(posts(guest, open));
+  await assertFails(posts(eve));
+  await assertSucceeds(posts(guest, where('type', '==', 'product')));
+  await assertSucceeds(posts(cat, where('taggedPeople', 'array-contains', 'cat')));
+  await assertFails(posts(eve, where('taggedPeople', 'array-contains', 'cat')));
+  await assertSucceeds(posts(eve, where('taggedPeople', 'array-contains', 'cat'), open));
+  await assertFails(posts(eve, where('likes', 'array-contains', 'eve')));
+  await assertSucceeds(posts(eve, where('likes', 'array-contains', 'eve'), open));
+
+  // Liking and commenting need the same.
+  const like = (db, uid) => updateDoc(doc(db, 'posts/hidden'), { likes: arrayUnion(uid), likeCount: 1 });
+  await assertFails(like(eve, 'eve'));
+  await assertSucceeds(like(ben, 'ben'));
+
+  // Who follows whom.
+  await assertSucceeds(getDocs(collection(ben, 'users/ann/followers')));
+  await assertFails(getDocs(collection(eve, 'users/ann/followers')));
+  await assertFails(getDocs(collection(guest, 'users/ann/following')));
+  await assertSucceeds(getDocs(collection(eve, 'users/ben/following')));
+
+  // New posts say who they are for, and only what is true.
+  const add = (db, id, change) => setDoc(doc(db, `posts/${id}`), { ...post(change.authorId), ...change });
+  await assertFails(add(ann, 'n1', { authorId: 'ann' }));
+  await assertFails(add(ann, 'n1', { authorId: 'ann', audience: 'everyone' }));
+  await assertSucceeds(add(ann, 'n1', { authorId: 'ann', audience: 'followers' }));
+  await assertSucceeds(add(ben, 'n2', { authorId: 'ben', audience: 'everyone' }));
+  await assertFails(add(ben, 'n3', { authorId: 'ben', audience: 'followers' }));
+  await assertFails(updateDoc(doc(ann, 'posts/n1'), { audience: 'everyone' }));
+  await assertFails(updateDoc(doc(ann, 'users/ann'), { private: false }));
+
+  // Following has to be asked for.
+  const follow = (db, me, them) => writeBatch(db)
+    .set(doc(db, `users/${me}/following/${them}`), {}).set(doc(db, `users/${them}/followers/${me}`), {}).commit();
+  const ask = (db, me, them, change = {}) => setDoc(doc(db, `users/${them}/followRequests/${me}`), { from: me, askedAt: serverTimestamp(), ...change });
+  await assertFails(follow(eve, 'eve', 'ann'));
+  await assertSucceeds(follow(eve, 'eve', 'ben'));
+  await assertFails(ask(eve, 'eve', 'ben'));
+  await assertFails(ask(eve, 'eve', 'ann', { from: 'cat' }));
+  await assertSucceeds(ask(eve, 'eve', 'ann'));
+  await assertFails(ask(ben, 'ben', 'ann'));
+  await assertSucceeds(getDocs(collection(ann, 'users/ann/followRequests')));
+  await assertSucceeds(one(eve, 'users/ann/followRequests/eve'));
+  await assertFails(getDocs(collection(eve, 'users/ann/followRequests')));
+  await assertFails(deleteDoc(doc(ben, 'users/ann/followRequests/eve')));
+  await assertSucceeds(deleteDoc(doc(eve, 'users/ann/followRequests/eve')));
+  await setBlocked('ann', 'eve');
+  await assertFails(ask(eve, 'eve', 'ann'));
+  async function setBlocked(owner, person) {
+    await outside((db) => setDoc(doc(db, `users/${owner}/blocked/${person}`), {}));
+  }
+});
+
 test('who can tag and mention someone is theirs to choose, and their activity is private', async () => {
   const choice = (db, uid, value) => setDoc(doc(db, `users/${uid}/private/interactions`), value);
   await assertSucceeds(choice(ann, 'ann', { tag: 'followers', mention: 'nobody' }));

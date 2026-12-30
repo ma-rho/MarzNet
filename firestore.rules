@@ -20,6 +20,22 @@ service cloud.firestore {
     function blockedBy(owner) {
       return exists(/databases/$(database)/documents/users/$(owner)/blocked/$(request.auth.uid));
     }
+    // A private account shows its posts to followers only. The server sets it.
+    function isPrivate(userId) {
+      return exists(userPath(userId)) && get(userPath(userId)).data.get('private', false) == true;
+    }
+    function followsThem(userId) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid));
+    }
+    // Things for sale are for everyone. Whoever is tagged can always look.
+    function maySee(post) {
+      return post.type == 'product' ||
+        post.get('audience', 'everyone') == 'everyone' ||
+        (signedIn() && (post.authorId == request.auth.uid ||
+          request.auth.uid in post.get('taggedPeople', []) ||
+          followsThem(post.authorId)));
+    }
     function shortText(value, limit) {
       return value is string && value.size() <= limit;
     }
@@ -181,8 +197,10 @@ service cloud.firestore {
 
       // The two halves of a follow must be written, or removed, together.
       // Either person can end it, so blocking someone also stops them following.
+      // Who a private account follows, and is followed by, is for its followers.
       match /following/{targetId} {
-        allow read: if true;
+        allow get: if isUser(targetId);
+        allow read: if isUser(userId) || !isPrivate(userId) || followsThem(userId);
         allow create, update: if isUser(userId) && userId != targetId &&
           request.resource.data.size() == 0 &&
           existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(userId));
@@ -190,13 +208,27 @@ service cloud.firestore {
           !existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(userId));
       }
       match /followers/{followerId} {
-        allow read: if true;
+        allow get: if isUser(followerId);
+        allow read: if isUser(userId) || !isPrivate(userId) || followsThem(userId);
         allow create, update: if isUser(followerId) && userId != followerId &&
           request.resource.data.size() == 0 &&
           !blockedBy(userId) &&
+          // A private account has to be asked. The server follows once it agrees.
+          !isPrivate(userId) &&
           existsAfter(/databases/$(database)/documents/users/$(followerId)/following/$(userId));
         allow delete: if (isUser(followerId) || isUser(userId)) &&
           !existsAfter(/databases/$(database)/documents/users/$(followerId)/following/$(userId));
+      }
+      // Asking to follow a private account. Either person can take it back.
+      match /followRequests/{followerId} {
+        allow get: if isUser(followerId);
+        allow read: if isUser(userId);
+        allow create: if isUser(followerId) && userId != followerId &&
+          request.resource.data.keys().hasOnly(['from', 'askedAt']) &&
+          request.resource.data.from == followerId &&
+          request.resource.data.askedAt == request.time &&
+          isPrivate(userId) && !blockedBy(userId) && !followsThem(userId);
+        allow delete: if isUser(followerId) || isUser(userId);
       }
     }
 
@@ -295,9 +327,17 @@ service cloud.firestore {
           getAfter(post).data.commentCount == get(post).data.get('commentCount', 0) + step;
       }
 
-      allow read: if true;
+      allow get: if maySee(resource.data);
+      // Said out in full, as a search has to prove that it only finds these.
+      allow list: if resource.data.type == 'product' ||
+        resource.data.audience == 'everyone' ||
+        (signedIn() && (resource.data.authorId == request.auth.uid ||
+          request.auth.uid in resource.data.taggedPeople ||
+          followsThem(resource.data.authorId)));
       // Items for sale are saved by the server, which checks their price.
       allow create: if signedIn() &&
+        request.resource.data.get('audience', 'everyone') ==
+          (isPrivate(request.auth.uid) ? 'followers' : 'everyone') &&
         request.resource.data.authorId == request.auth.uid &&
         request.resource.data.type in ['main_post', 'music', 'video'] &&
         // Up to 10 photos, or one video, with their sizes and small copies.
@@ -310,17 +350,18 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly([
           'type', 'authorId', 'timestamp', 'likes', 'commentCount', 'caption',
           'media', 'mediaUrl', 'musicUrl', 'title', 'artist', 'productId',
-          'taggedPeople', 'taggedItems', 'spots', 'commentsOff',
+          'taggedPeople', 'taggedItems', 'spots', 'commentsOff', 'audience',
           'reuseOff'
         ]) &&
         validItem() && validTags();
-      allow update: if signedIn() && 
+      allow update: if signedIn() && maySee(resource.data) &&
         (togglesOwnLike() || countsOwnComment() || untagsMe() || switchesComments());
       allow delete: if signedIn() && request.auth.uid == resource.data.authorId;
 
       match /comments/{commentId} {
-        allow read: if true;
+        allow read: if maySee(get(/databases/$(database)/documents/posts/$(postId)).data);
         allow create: if signedIn() &&
+          maySee(get(/databases/$(database)/documents/posts/$(postId)).data) &&
           request.resource.data.keys().hasOnly(['text', 'authorId', 'timestamp', 'parentId']) &&
           request.resource.data.authorId == request.auth.uid &&
           request.resource.data.timestamp == request.time &&
@@ -429,8 +470,8 @@ service cloud.firestore {
       function canWatch(story) {
         return isUser(authorId) ||
           (story.postedAt + duration.value(24, 'h') > request.time &&
-           (story.audience == 'everyone' ||
-            (story.audience == 'followers' && signedIn() && follows(request.auth.uid))));
+           ((story.audience == 'everyone' && !isPrivate(authorId)) ||
+            (signedIn() && follows(request.auth.uid))));
       }
 
       allow read: if true;
@@ -447,7 +488,8 @@ service cloud.firestore {
         allow list: if isUser(authorId);
         allow create: if isUser(authorId) &&
           request.resource.data.keys().hasOnly(['audience', 'media', 'caption', 'postedAt']) &&
-          request.resource.data.audience in ['everyone', 'followers'] &&
+          (request.resource.data.audience == 'followers' ||
+           (request.resource.data.audience == 'everyone' && !isPrivate(authorId))) &&
           request.resource.data.media is list &&
           request.resource.data.media.size() == 1 &&
           shortText(request.resource.data.get('caption', ''), 500) &&

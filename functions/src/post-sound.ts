@@ -13,6 +13,7 @@ import { countToday } from './limits.js';
 import { ownUpload, readPhotos } from './listing.js';
 import { tell } from './notifications.js';
 import { readTags } from './post-tags.js';
+import { audienceOf, isPrivate } from './privacy.js';
 import { auddKey } from './sound-check.js';
 import { bucket, db, publicUrl } from './sound-endpoints.js';
 import { pathOf, refusal } from './sound-rules.js';
@@ -182,11 +183,12 @@ export const sharePost = endpoint(async (uid, input) => {
     if (item?.type !== 'product' || item.authorId !== uid) throw new InputError('You can only link an item that you sell.');
   }
   const tags = readTags(input, uid);
+  const audience = await audienceOf(uid);
   const target = db().doc(`posts/${postId}`);
   await share({
     uid, input, key: postId, media, target, sells: productId !== null || tags.taggedItems !== undefined,
     save: (transaction, { media: finished, sound }) => transaction.create(target, {
-      type, caption, media: finished, sound,
+      type, caption, media: finished, sound, audience,
       // Lists and older versions of the app show this picture.
       mediaUrl: type === 'video' ? finished[0]!.poster : finished[0]!.url,
       ...(productId && { productId }),
@@ -200,7 +202,8 @@ export const sharePost = endpoint(async (uid, input) => {
 /** Shares a story with a sound, in the same shape that the app writes. */
 export const shareStory = endpoint(async (uid, input) => {
   const storyId = id(input.id);
-  const audience = oneOf(input.audience, ['everyone', 'followers'], 'Choose who can see it.');
+  const chosen = oneOf(input.audience, ['everyone', 'followers'], 'Choose who can see it.');
+  const audience = await isPrivate(uid) ? 'followers' : chosen;
   const first = Array.isArray(input.media) ? input.media[0] as Input | undefined : undefined;
   const media = first?.kind === 'video' ? [readVideo(input.media, uid)] : readPhotos(input.media, uid).slice(0, 1);
   const caption = text(input.caption, 500, 'caption');

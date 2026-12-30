@@ -5,7 +5,9 @@ import 'package:myapp/services/email_choices.dart';
 import 'package:myapp/services/phone_alerts.dart';
 import 'package:myapp/settings/account_pages.dart';
 import 'package:myapp/settings/delete_account_page.dart';
+import 'package:myapp/settings/privacy_page.dart';
 import 'package:myapp/settings/profile_menu.dart';
+import 'package:myapp/settings/your_activity_page.dart';
 import 'package:myapp/shop/address_page.dart';
 
 /// The person's account, what MarzNet tells them, and where things are sent.
@@ -120,6 +122,17 @@ class _SettingsPageState extends State<SettingsPage> {
                           : const GoogleAccountPage(title: 'Password'),
                     )
                 : null,
+          ),
+          const MenuHeading('Privacy'),
+          MenuEntry(
+            icon: Icons.lock_person_outlined,
+            title: 'Private account',
+            onTap: () => _open(const PrivacyPage()),
+          ),
+          MenuEntry(
+            icon: Icons.tune,
+            title: 'How others can interact with you',
+            onTap: () => _open(const InteractionsPage()),
           ),
           const MenuHeading('Preferences'),
           MenuEntry(

@@ -183,13 +183,15 @@ class StoryService {
       'media': [media.toMap()],
     };
     try {
+      // A private account shows its stories to followers only.
+      final seenBy = await ProfileService.isPrivate(uid) ? StoryAudience.followers : audience;
       final record = _stories.doc(uid);
       final item = record.collection('items').doc();
       if (sound != null) {
         onProgress('Adding the sound', null);
         await PostService.shareWithSound('shareStory', item, {
           ...fields,
-          'audience': audience.name,
+          'audience': seenBy.name,
           'caption': caption,
           'sound': sound.toMap(),
         });
@@ -200,7 +202,7 @@ class StoryService {
       final batch = FirebaseFirestore.instance.batch()
         ..set(item, {
           ...fields,
-          'audience': audience.name,
+          'audience': seenBy.name,
           'caption': caption,
           'postedAt': FieldValue.serverTimestamp(),
         })
@@ -209,7 +211,7 @@ class StoryService {
           {
             'latestAt': FieldValue.serverTimestamp(),
             'items': {
-              item.id: {'at': FieldValue.serverTimestamp(), 'audience': audience.name},
+              item.id: {'at': FieldValue.serverTimestamp(), 'audience': seenBy.name},
             },
           },
           SetOptions(merge: true),

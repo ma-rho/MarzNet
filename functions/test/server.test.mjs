@@ -348,6 +348,64 @@ test('people choose who can tag and mention them, and can take themselves off', 
   assert.deepEqual([renamed.from, renamed.to], ['open', 'opened']);
 });
 
+test('an account can be private once nothing is being sold', async () => {
+  const kit = await visitor('kit'), lou = await visitor('lou');
+  try {
+    const at = new Date(), doc = (path) => db.doc(path), read = async (path) => (await doc(path).get()).data();
+    const plain = { type: 'main_post', authorId: kit.uid, caption: '', media: [], likes: [], commentCount: 0, timestamp: at };
+    await doc('posts/kit-old').set(plain);
+    // A post that does not say who it is for is for everyone.
+    await until('the audience', async () => (await read('posts/kit-old')).audience === 'everyone');
+    await doc(`stories/${kit.uid}`).set({ latestAt: at, items: { one: { at, audience: 'everyone' } } });
+    await doc(`stories/${kit.uid}/items/one`).set({ audience: 'everyone', media: [], postedAt: at });
+    const { id: jacket } = await kit.call('saveListing', item(kit.uid));
+    await fails(guest.call('setPrivate', { private: true }), 'unauthenticated');
+
+    // Not while someone waits for an order, whatever they say about the listing.
+    await doc('orders/kit-order').set({ sellerId: kit.uid, buyerId: lou.uid, status: 'sent' });
+    await fails(kit.call('setPrivate', { private: true, unlist: true }), 'failed-precondition', /still selling an order/);
+    await doc('orders/kit-order').update({ status: 'delivered', money: { state: 'paid' } });
+    assert.deepEqual(await kit.call('setPrivate', { private: true }), { private: false, forSale: 1 });
+    assert.equal((await read(`posts/${jacket}`)).status, 'active');
+
+    await doc(`users/${kit.uid}/private/seller`).set({ checksPassed: true, terms: { version: 1, at } });
+    assert.deepEqual(await kit.call('setPrivate', { private: true, unlist: true }), { private: true, forSale: 0 });
+    assert.equal((await read(`users/${kit.uid}`)).private, true);
+    assert.equal((await read(`sellers/${kit.uid}`)).canSell, false);
+    assert.equal((await read(`posts/${jacket}`)).status, 'paused');
+    assert.equal((await read('posts/kit-old')).audience, 'followers');
+    assert.deepEqual([(await read(`stories/${kit.uid}`)).items.one.audience, (await read(`stories/${kit.uid}/items/one`)).audience], ['followers', 'followers']);
+    await fails(kit.call('saveListing', item(kit.uid)), 'failed-precondition', /private/);
+    await fails(kit.call('setListingStatus', { id: jacket, status: 'active' }), 'failed-precondition', /private/);
+    await doc('posts/kit-new').set({ ...plain, audience: 'everyone' });
+    await until('the new post', async () => (await read('posts/kit-new')).audience === 'followers');
+
+    // Lou asks, and Kit says no and then yes.
+    const ask = doc(`users/${kit.uid}/followRequests/${lou.uid}`), told = doc(`users/${kit.uid}/notifications/ask-${lou.uid}`);
+    const follows = async () => (await doc(`users/${kit.uid}/followers/${lou.uid}`).get()).exists && (await doc(`users/${lou.uid}/following/${kit.uid}`).get()).exists;
+    for (const accept of [false, true]) {
+      await ask.set({ from: lou.uid, askedAt: at });
+      await until('the question', async () => (await told.get()).exists);
+      await lou.call('answerFollow', { from: lou.uid, accept: true });
+      assert.equal(await follows(), false);
+      await kit.call('answerFollow', { from: lou.uid, accept });
+      assert.deepEqual([(await ask.get()).exists, (await told.get()).exists, await follows()], [false, false, accept]);
+    }
+
+    // Public again: whoever still waits can follow, and nothing goes back on sale by itself.
+    const waiting = doc(`users/${kit.uid}/followRequests/${ben.uid}`);
+    await waiting.set({ from: ben.uid, askedAt: at });
+    await kit.call('setPrivate', { private: false });
+    await until('ben to follow', async () => (await doc(`users/${kit.uid}/followers/${ben.uid}`).get()).exists);
+    assert.deepEqual([(await read('posts/kit-old')).audience, (await read(`posts/${jacket}`)).status, (await waiting.get()).exists], ['everyone', 'paused', false]);
+    const changes = async () => (await db.collection(`users/${kit.uid}/history`).get()).docs.map((one) => one.data()).filter((one) => one.what === 'private');
+    await until('the history', async () => (await changes()).length === 2);
+    await doc('orders/kit-order').delete();
+  } finally {
+    await Promise.all([kit, lou].map(({ app }) => deleteApp(app)));
+  }
+});
+
 test('sounds that belong to someone else are held back, and removed ones stay away', async () => {
   const file = (name) => join(tmpdir(), name);
   const send = async (uid, name) => {

@@ -7,7 +7,7 @@ export interface Message {
   uid: string;
   /** What happened, such as "order1042-delivered". Each person is told once. */
   event: string;
-  kind: 'account' | 'order' | 'post';
+  kind: 'account' | 'order' | 'post' | 'follow';
   /** Opened from Activity, or from an alert on the phone. */
   orderId?: string;
   postId?: string;
