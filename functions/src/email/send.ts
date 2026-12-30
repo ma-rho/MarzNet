@@ -7,8 +7,8 @@ import { designs, type Design, type EmailName } from './templates.js';
 
 const giveUpAfter = 23 * 60 * 60 * 1000;
 
-/** An address that came with the email, because the account is gone, is not kept. */
-const forget = { to: FieldValue.delete() };
+/** An address that came with the email is not kept, and nor is a private link. */
+const forget = { to: FieldValue.delete(), 'params.link': FieldValue.delete() };
 
 /** The same for every try at one email, in the form Brevo asks for. */
 export function sendKey(id: string) {

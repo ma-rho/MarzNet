@@ -47,7 +47,7 @@ export function openThings(uid: string, bought: DocumentData[], sold: DocumentDa
   };
 }
 
-async function whatIsOpen(uid: string): Promise<Open> {
+export async function whatIsOpen(uid: string): Promise<Open> {
   const orders = db().collection('orders');
   const data = (query: Query) => query.get().then((found) => found.docs.map((one) => one.data()));
   const [bought, sold, paying, payouts] = await Promise.all([
@@ -71,6 +71,11 @@ export const closeAccount = endpoint(async (uid, _input, token) => {
   if (Date.now() - Number(token.auth_time) * 1000 > recent) {
     throw new HttpsError('failed-precondition', 'Prove that it is you first, then try again.');
   }
+  return closeNow(uid);
+});
+
+/** For someone who has proved who they are. */
+export async function closeNow(uid: string) {
   const ref = closingOf(uid);
   await db().runTransaction(async (transaction) => {
     if (!(await transaction.get(ref)).exists) transaction.create(ref, { state: 'waiting', askedAt: Timestamp.now() });
@@ -81,10 +86,15 @@ export const closeAccount = endpoint(async (uid, _input, token) => {
   const now = mayClose(open, Date.now(), Date.now());
   if (now) await start(ref);
   return { closed: now, open };
-});
+}
 
 /** They changed their mind in time. */
 export const keepAccount = endpoint(async (uid) => {
+  await keepNow(uid);
+  return {};
+});
+
+export async function keepNow(uid: string) {
   const ref = closingOf(uid);
   await db().runTransaction(async (transaction) => {
     const closing = (await transaction.get(ref)).data();
@@ -92,8 +102,7 @@ export const keepAccount = endpoint(async (uid) => {
     transaction.delete(ref);
   });
   await pauseSelling(uid, false);
-  return {};
-});
+}
 
 const start = (ref: DocumentReference) => db().runTransaction(async (transaction) => {
   if ((await transaction.get(ref)).data()?.state === 'waiting') transaction.update(ref, { state: 'erasing' });
@@ -110,6 +119,7 @@ export async function moveClosings(now = Date.now()) {
     if (open.pence > 0) await one.ref.update({ owedPence: open.pence });
     await start(one.ref);
   }
+  await each(db().collection('closingLinks').where('expiresAt', '<=', Timestamp.fromMillis(now)), ({ ref }) => ref.delete());
   const again = await closings.where('lookAgainAt', '<=', Timestamp.fromMillis(now)).get();
   for (const { ref, id } of again.docs) {
     await erase(id);
@@ -232,6 +242,7 @@ export async function erase(uid: string) {
   await each(db().collection('orders').where('buyerId', '==', uid).select(), ({ ref }) => ref.collection('private').doc('buyer').delete());
 
   await each(db().collection('phones').where('uid', '==', uid), remove);
+  await each(db().collection('closingLinks').where('uid', '==', uid), remove);
   await each(db().collection('outbox').where('uid', '==', uid).select(), async (one) => {
     if (one.id !== `closed-${uid}`) await one.ref.delete();
   });
