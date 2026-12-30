@@ -210,12 +210,12 @@ test('someone without the app can delete their account from an email', async () 
   // The answer is the same whether or not there is an account.
   const before = sent().length;
   assert.deepEqual(await ask({ ask: 'link', email: 'nobody@x.test' }), [200, { sent: true }]);
-  const fay = await person('fay', { verified: false });
-  assert.deepEqual(await ask({ ask: 'link', email: 'Fay@x.test' }), [200, { sent: true }]);
+  const gwen = await person('gwen', { verified: false });
+  assert.deepEqual(await ask({ ask: 'link', email: 'Gwen@x.test' }), [200, { sent: true }]);
   await until('the link', () => sent().length > before);
   assert.equal(sent().length, before + 1);
   const { to, params } = sent().at(-1).body;
-  assert.deepEqual(to, [{ email: 'fay@x.test' }]);
+  assert.deepEqual(to, [{ email: 'gwen@x.test' }]);
   const token = params.link.split('#')[1];
   await until('the link to be forgotten', async () => {
     const [mail] = (await db.collection('outbox').where('template', '==', 'deleteLink').get()).docs;
@@ -226,13 +226,13 @@ test('someone without the app can delete their account from an email', async () 
   assert.equal((await ask({ ask: 'look', token: 'x'.repeat(43) }))[0], 404);
   assert.equal((await ask({ ask: 'delete' }))[0], 404);
   assert.deepEqual(await ask({ ask: 'look', token }), [200, { state: 'open', open: [] }]);
-  await db.doc('orders/fay-order').set({ buyerId: fay.uid, sellerId: 'x', status: 'sent' });
+  await db.doc('orders/gwen-order').set({ buyerId: gwen.uid, sellerId: 'x', status: 'sent' });
   assert.deepEqual(await ask({ ask: 'delete', token }), [200, { state: 'waiting', open: ['An order you are waiting for'] }]);
   assert.deepEqual((await ask({ ask: 'keep', token }))[1].state, 'open');
-  await db.doc('orders/fay-order').update({ status: 'delivered' });
+  await db.doc('orders/gwen-order').update({ status: 'delivered' });
   assert.deepEqual(await ask({ ask: 'delete', token }), [200, { state: 'closed', open: [] }]);
-  await until('the account to go', async () => !(await db.doc(`users/${fay.uid}`).get()).exists);
-  await until('the sign-in to go', () => auth.getUser(fay.uid).then(() => false, () => true));
+  await until('the account to go', async () => !(await db.doc(`users/${gwen.uid}`).get()).exists);
+  await until('the sign-in to go', () => auth.getUser(gwen.uid).then(() => false, () => true));
   assert.equal((await ask({ ask: 'look', token }))[0], 404);
-  await db.doc('orders/fay-order').delete();
+  await db.doc('orders/gwen-order').delete();
 });
