@@ -332,12 +332,13 @@ class _YourBoostsPageState extends State<YourBoostsPage> {
         appBar: AppBar(
           title: const Text('Your boosts'),
           actions: [
-            TextButton(
+            IconButton(
+              tooltip: 'Boost your profile',
+              icon: const Icon(Icons.add),
               onPressed: () async {
                 await openBoost(context);
                 if (mounted) await _refresh();
               },
-              child: const Text('Boost profile'),
             ),
             const SizedBox(width: 8),
           ],

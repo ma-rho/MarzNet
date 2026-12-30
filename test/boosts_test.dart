@@ -91,6 +91,7 @@ void main() {
         );
     await _pump(tester, page(0));
     await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 2));
     expect(seen, isEmpty, reason: 'it went by too quickly');
     await tester.drag(find.byType(ListView), const Offset(0, 900));
