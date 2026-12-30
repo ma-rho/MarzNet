@@ -612,7 +612,7 @@ class AccountHistoryPage extends StatelessWidget {
             subtitle: Text(
               [
                 if (entry.note.isNotEmpty) entry.note,
-                DateFormat('d MMMM y, HH:mm', 'en_GB').format(entry.at),
+                DateFormat('d MMMM y, HH:mm').format(entry.at),
               ].join('\n'),
             ),
           ),

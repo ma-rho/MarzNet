@@ -207,19 +207,26 @@ class _StorefrontViewState extends State<StorefrontView> {
   /// How far each tab was scrolled.
   final Map<StorefrontTab, double> _places = {};
 
+  /// Where a filter with little in it had to stop, though the profile was
+  /// scrolled away.
+  double? _stoppedAt;
+
   void _select(StorefrontTab tab) {
     if (tab == _tab) return;
     HapticFeedback.selectionClick();
     final now = _scroll.hasClients ? _scroll.offset : 0.0;
     final header = _header.currentContext?.size?.height ?? 0;
+    final below = now >= header || now == _stoppedAt;
     _places[_tab] = now;
     setState(() => _tab = tab);
     // The profile itself stays where it is. Below it, each tab has its place.
-    final to = now < header ? now : math.max(header, _places[tab] ?? header);
+    final to = below ? math.max(header, _places[tab] ?? header) : now;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       final place = _scroll.position;
-      _scroll.jumpTo(to.clamp(place.minScrollExtent, place.maxScrollExtent).toDouble());
+      final at = to.clamp(place.minScrollExtent, place.maxScrollExtent).toDouble();
+      _stoppedAt = below && at < to ? at : null;
+      _scroll.jumpTo(at);
     });
   }
 

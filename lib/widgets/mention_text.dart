@@ -7,7 +7,7 @@ import 'package:myapp/widgets/creators.dart';
 /// Only names in the given map are links: the server leaves out people who do
 /// not let the writer mention them.
 mixin MentionLinks<T extends StatefulWidget> on State<T> {
-  static final _names = RegExp(r'@([a-zA-Z0-9][a-zA-Z0-9._]{0,19})');
+  static final _names = RegExp(r'(?<![\w.@])@([a-zA-Z0-9][a-zA-Z0-9._]{0,19})');
   final Map<String, TapGestureRecognizer> _taps = {};
 
   @override

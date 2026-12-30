@@ -202,6 +202,8 @@ void main() {
     await tester.tap(find.text('Tag 2'));
     await tester.pumpAndSettle();
     expect(find.text('You cannot tag Ben.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Tag 1'));
     await tester.pumpAndSettle();
     expect(chosen!.keys, ['ann']);
