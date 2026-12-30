@@ -13,13 +13,13 @@ import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// What comes with each kind of account. Selling music is not listed as part of
-/// Plus until people can really do it.
+/// What comes with each kind of account.
 const _table = [
   ('Posts, stories, Orbit and messages', true, true),
   ('Buying and selling physical things', true, true),
   ('Sharing your own music and sounds', true, true),
   ('Boosts bought one at a time', true, true),
+  ('Selling music and digital items, once it opens', false, true),
   ('Boosts every month', false, true),
   ('Links under your bio', false, true),
   ('No adverts from other companies', false, true),
@@ -179,7 +179,8 @@ class _PlusPageState extends State<PlusPage> {
         Text(
           'Plus comes with ${state.included} boosts a month. They do not carry over to the next '
           'month. Boosts you buy one at a time never run out. You still see posts that other '
-          'people on MarzNet promote. Selling music and sounds will be part of Plus once it opens.',
+          'people on MarzNet promote. Selling music and other digital items is not open yet. When it '
+          'is, you need Plus and the rights to what you sell.',
           style: quiet,
         ),
         if (boosts.isNotEmpty) ...[

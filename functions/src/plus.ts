@@ -46,11 +46,11 @@ export async function needPlus(uid: string) {
 }
 
 /**
- * Selling music and sounds waits for the web shop. Whoever builds it calls this
- * first: Plus opens the door, and the seller still has to say that the rights
+ * Selling music and other digital items is part of Plus. Buying them waits for
+ * the web shop, and whoever builds that calls this before anything is listed: Plus opens the door, and the seller still has to say that the rights
  * are theirs. Files that people bought are never taken away with a subscription.
  */
-export async function mayListMusic(uid: string, input: Input) {
+export async function mayListDigital(uid: string, input: Input) {
   await needPlus(uid);
   if (input.ownsRights !== true) throw new InputError('Confirm that you have the rights to sell this.');
 }
