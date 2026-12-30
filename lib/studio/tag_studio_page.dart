@@ -14,6 +14,7 @@ import 'package:myapp/studio/studio_shell.dart';
 import 'package:myapp/studio/video_timeline.dart' show clockOf;
 import 'package:myapp/widgets/linked_item.dart' show itemName;
 import 'package:myapp/widgets/marz_icon.dart';
+import 'package:myapp/widgets/people_finder.dart';
 import 'package:myapp/widgets/tag_layer.dart';
 import 'package:myapp/widgets/tag_pages.dart';
 import 'package:video_player/video_player.dart';
