@@ -48,6 +48,8 @@ service cloud.firestore {
 
       allow read: if true;
       allow create: if isUser(userId) &&
+        // A phone that was still signed in cannot bring a deleted account back.
+        !exists(/databases/$(database)/documents/closings/$(userId)) &&
         request.resource.data.keys().hasOnly(['name', 'username', 'uid', 'createdAt', 'profilePicUrl']) &&
         request.resource.data.uid == userId &&
         request.resource.data.createdAt == request.time &&
@@ -486,7 +488,7 @@ service cloud.firestore {
       }
     }
 
-    // Everything else is denied, including reports, limits, audioPrints, videoChecks, settings, soundUses, the email
+    // Everything else is denied, including reports, limits, audioPrints, videoChecks, closings, settings, soundUses, the email
     // outbox and emailBlocks, which only the server uses, the prints of known recordings, the unused "conversations"
     // collection and "ride_requests" (rides are not part of the product).
   }

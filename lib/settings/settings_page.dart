@@ -4,6 +4,7 @@ import 'package:myapp/services/account_details.dart';
 import 'package:myapp/services/email_choices.dart';
 import 'package:myapp/services/phone_alerts.dart';
 import 'package:myapp/settings/account_pages.dart';
+import 'package:myapp/settings/delete_account_page.dart';
 import 'package:myapp/settings/profile_menu.dart';
 import 'package:myapp/shop/address_page.dart';
 
@@ -132,6 +133,14 @@ class _SettingsPageState extends State<SettingsPage> {
             title: 'Addresses',
             note: 'Where you want things sent',
             onTap: () => _open(const AddressesPage()),
+          ),
+          const MenuHeading('Leaving'),
+          MenuEntry(
+            icon: Icons.delete_outline,
+            title: 'Delete account',
+            onTap: ready
+                ? () => _open(DeleteAccountPage(hasPassword: signsInHere, account: widget.account))
+                : null,
           ),
         ],
       ),

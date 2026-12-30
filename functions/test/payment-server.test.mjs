@@ -1043,3 +1043,57 @@ test('a seller covers what Stripe charged for an order they caused to fail', asy
   assert.equal(await canSell(), true);
   assert.equal((await sue.call('checkSelling')).agreed, true);
 });
+
+test('an account waits for its orders and money, and can be kept until then', async () => {
+  const money = await theServer();
+  const { moveClosings } = await import('../lib/closing.js');
+  const closing = async (uid) => (await db.doc(`closings/${uid}`).get()).data();
+  const until = async (uid, state) => {
+    for (let i = 0; i < 80 && (await closing(uid))?.state !== state; i++) await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal((await closing(uid))?.state, state);
+  };
+  const [zoe, yan] = await Promise.all(['zoe', 'yan'].map(person));
+
+  // Signed up to sell, and never sold: Stripe deletes its record too.
+  await zoe.call('startSelling', { born: '1990-05-17', agreed: true });
+  const { accountId } = (await db.doc(`users/${zoe.uid}/private/seller`).get()).data();
+  assert.equal((await zoe.call('closeAccount')).closed, true);
+  await until(zoe.uid, 'closed');
+  assert.ok(seen.some((one) => one.method === 'DELETE' && one.path === `/accounts/${accountId}`));
+  assert.equal((await closing(zoe.uid)).accountId, undefined);
+
+  // With a sale on its way, the account waits.
+  await db.doc(`users/${yan.uid}/private/seller`).set({ accountId: 'acct_yan', checksPassed: true });
+  await yan.call('agreeToSell');
+  const canSell = async () => (await db.doc(`sellers/${yan.uid}`).get()).data()?.canSell;
+  assert.equal(await canSell(), true);
+  const sale = db.doc('orders/yan-sale');
+  await sale.set({ buyerId: bob.uid, sellerId: yan.uid, number: 'MN-1', items: [{ id: 'x', name: 'Cup' }], sellerPence: 300, status: 'sent' });
+  const asked = await yan.call('closeAccount');
+  assert.deepEqual(asked, { closed: false, open: { buying: 0, selling: 1, pence: 0, refused: false } });
+  assert.equal(await canSell(), false);
+  await fails(yan.call('startCheckout', order('vase')), 'failed-precondition', /asked to delete/);
+  await fails(yan.call('startSelling', {}), 'failed-precondition', /asked to delete/);
+  await yan.call('keepAccount');
+  assert.deepEqual([await canSell(), await closing(yan.uid)], [true, undefined]);
+
+  await yan.call('closeAccount');
+  await sale.update({ status: 'delivered', money: { state: 'released', pence: 300, transferId: 'tr_1', releasedAt: new Date() } });
+  await moveClosings();
+  assert.equal((await closing(yan.uid)).state, 'waiting', 'they are still owed');
+  // The last of their money goes out, although it is little.
+  await money.preparePayments();
+  const paid = (await db.collection('payouts').where('sellerId', '==', yan.uid).get()).docs;
+  assert.deepEqual(paid.map((one) => [one.data().totalPence, one.data().feePence]), [[300, 0]]);
+  await Promise.all([paid[0].ref.update({ state: 'sent' }), sale.update({ 'money.state': 'paid' })]);
+  await moveClosings();
+  await until(yan.uid, 'closed');
+  assert.equal((await closing(yan.uid)).accountId, 'acct_yan');
+  assert.ok(!seen.some((one) => one.path === '/accounts/acct_yan'));
+  assert.ok((await sale.get()).exists && (await paid[0].ref.get()).exists);
+  // The second look, two hours later.
+  await db.doc(`users/${yan.uid}`).set({ username: 'back' });
+  await moveClosings(Date.now() + 3 * 3_600_000);
+  assert.equal((await db.doc(`users/${yan.uid}`).get()).exists, false);
+  assert.equal((await closing(yan.uid)).lookAgainAt, undefined);
+});

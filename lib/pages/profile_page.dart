@@ -1,8 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:myapp/services/location_share.dart';
-import 'package:myapp/services/phone_alerts.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/services/profile_service.dart';
 import 'package:myapp/settings/profile_menu.dart';
@@ -44,10 +42,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _signOut() async {
     // Close this page's menus first; AuthGate then shows sign-in.
     Navigator.of(context).popUntil((route) => route.isFirst);
-    // While they can still say so.
-    await LocationShare.instance.stop();
-    await PhoneAlerts.instance.signingOut();
-    await AuthService().signOut();
+    await signOutOfPhone();
   }
 
   @override

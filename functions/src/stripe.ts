@@ -44,7 +44,7 @@ function key() {
  * Asks Stripe. The same [once] never does the same thing twice, however often
  * it is tried. With [account] it acts inside that seller's own account.
  */
-export async function stripe<T>(method: 'GET' | 'POST', path: string, values: { [key: string]: Value } = {}, once?: string, account?: string): Promise<T> {
+export async function stripe<T>(method: 'GET' | 'POST' | 'DELETE', path: string, values: { [key: string]: Value } = {}, once?: string, account?: string): Promise<T> {
   const body = form(values);
   const response = await fetch(`${address}${path}${method === 'GET' && body.size ? `?${body}` : ''}`, {
     method,

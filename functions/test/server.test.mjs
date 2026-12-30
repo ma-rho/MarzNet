@@ -5,6 +5,7 @@ import { deleteApp, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth } from 'firebase/auth';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { initializeApp as initializeAdmin } from 'firebase-admin/app';
+import { getAuth as adminAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage as adminStorage } from 'firebase-admin/storage';
 import { execFileSync } from 'node:child_process';
@@ -16,6 +17,7 @@ import { createServer } from 'node:http';
 import { song, songRate } from './song.mjs';
 
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
+process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
 process.env.FIREBASE_STORAGE_EMULATOR_HOST ??= '127.0.0.1:9199';
 initializeAdmin({ projectId: 'demo-marznet', storageBucket: 'demo-marznet.appspot.com' });
 const db = getFirestore();
@@ -491,4 +493,87 @@ test('the sound in a video is checked, then kept, credited or silenced', async (
   assert.equal(await heard('v-theirs'), undefined);
   assert.ok(await stored(`user_uploads/${ann.uid}/mine.mp4`));
   await db.doc(`staff/${ben.uid}`).delete();
+});
+
+test('deleting an account takes everything of theirs, and nothing of anyone else\u2019s', async () => {
+  const [dee, pal] = await Promise.all(['dee', 'pal'].map(visitor));
+  try {
+    const at = new Date();
+    const doc = (path) => db.doc(path);
+    const there = async (path) => (await doc(path).get()).exists;
+    // What dee made.
+    const photo = await put(dee.uid, 'mine.jpg', 'photo', 'image/jpeg');
+    const kept = await put(pal.uid, 'theirs.jpg', 'photo', 'image/jpeg');
+    const { id: soundId } = await dee.call('createSound', beat(await record(dee.uid, 'deetune', 1810)));
+    await pal.call('sharePost', { id: 'pal-song', type: 'main_post', caption: '', media: [{ url: kept, width: 4, height: 5 }], sound: { id: soundId, startMs: 0, lengthMs: 10_000 } });
+    const { id: hidden } = await dee.call('createSound', beat(await record(dee.uid, 'deehid', 1910)));
+    await doc(`sounds/${hidden}`).update({ status: 'disputed' });
+    const plain = { type: 'main_post', caption: 'x', likes: [], likeCount: 0, commentCount: 0, timestamp: at };
+    await Promise.all([
+      doc('posts/dee-post').set({ ...plain, authorId: dee.uid, media: [{ kind: 'photo', url: photo }], taggedPeople: [pal.uid], commentCount: 1 }),
+      doc('posts/dee-post/comments/a').set({ authorId: pal.uid, text: 'Nice', timestamp: at }),
+      doc(`users/${pal.uid}/notifications/tagged-dee-post`).set({ title: 'dee tagged you' }),
+      doc('posts/pal-post').set({ ...plain, authorId: pal.uid, likes: [dee.uid, ben.uid], likeCount: 2, commentCount: 2, taggedPeople: [dee.uid] }),
+      doc('posts/pal-post/comments/mine').set({ authorId: dee.uid, text: 'Hi', timestamp: at }),
+      doc('posts/pal-post/comments/theirs').set({ authorId: pal.uid, text: 'Hello', timestamp: at, parentId: 'mine' }),
+      doc(`stories/${dee.uid}`).set({ latestAt: at, items: {} }),
+      doc(`stories/${dee.uid}/items/one`).set({ audience: 'everyone', media: [{ kind: 'photo', url: photo }], postedAt: at }),
+      doc(`usernames/dee`).set({ uid: dee.uid }), doc(`usernames/pal`).set({ uid: pal.uid }),
+      doc(`users/${dee.uid}/private/account`).set({ email: 'dee@x.test', phone: '07700900123' }),
+      doc(`users/${dee.uid}/addresses/home`).set({ line1: '1 High Street' }),
+      doc(`users/${dee.uid}/following/${pal.uid}`).set({}), doc(`users/${pal.uid}/followers/${dee.uid}`).set({}),
+      doc(`users/${dee.uid}/followers/${pal.uid}`).set({}), doc(`users/${pal.uid}/following/${dee.uid}`).set({}),
+      doc('phones/deephone').set({ uid: dee.uid, token: 'x' }),
+      doc('outbox/old-dee').set({ uid: dee.uid, status: 'sent' }),
+    ]);
+    // Two chats: one where pal wrote too, and one where only dee did.
+    const [both, alone] = [`${dee.uid}_${pal.uid}`, `${dee.uid}_${ben.uid}`];
+    await Promise.all([
+      doc(`chats/${both}`).set({ participants: [dee.uid, pal.uid], lastMessageText: 'Bye', lastMessageTimestamp: at }),
+      doc(`chats/${both}/messages/1`).set({ senderId: pal.uid, text: 'Is it still for sale?', timestamp: new Date(1000) }),
+      doc(`chats/${both}/messages/2`).set({ senderId: dee.uid, text: 'Bye', timestamp: at }),
+      doc(`chats/${alone}`).set({ participants: [dee.uid, ben.uid], lastMessageText: 'Hey', lastMessageTimestamp: at }),
+      doc(`chats/${alone}/messages/1`).set({ senderId: dee.uid, text: 'Hey', timestamp: at }),
+      // Something bought long ago.
+      doc('orders/dee-old').set({ buyerId: dee.uid, sellerId: ben.uid, checkoutId: 'dee-paid', status: 'delivered', totalPence: 2498 }),
+      doc('orders/dee-old/private/buyer').set({ pin: '1234' }),
+      doc('checkouts/dee-paid').set({ buyerId: dee.uid, status: 'paid', paymentId: 'pi_9', address: { line1: '1 High Street' }, mobile: '07700900123' }),
+      doc('checkouts/dee-shut').set({ buyerId: dee.uid, status: 'closed', address: { line1: '1 High Street' } }),
+      doc('reports/person_x').set({ reporterId: dee.uid, personId: 'x', status: 'open' }),
+    ]);
+
+    await fails(guest.call('closeAccount', {}), 'unauthenticated');
+    const none = { buying: 0, selling: 0, pence: 0, refused: false };
+    assert.deepEqual(await dee.call('accountClosing', {}), { asked: false, open: none });
+    assert.deepEqual(await dee.call('closeAccount', {}), { closed: true, open: none });
+    await until('closing', async () => (await doc(`closings/${dee.uid}`).get()).data()?.state === 'closed');
+
+    for (const path of [
+      `users/${dee.uid}`, `users/${dee.uid}/private/account`, `users/${dee.uid}/addresses/home`, `users/${dee.uid}/following/${pal.uid}`,
+      `users/${pal.uid}/followers/${dee.uid}`, `users/${pal.uid}/following/${dee.uid}`, `users/${pal.uid}/notifications/tagged-dee-post`,
+      'usernames/dee', 'posts/dee-post', 'posts/dee-post/comments/a', 'posts/pal-post/comments/mine', `stories/${dee.uid}`, `stories/${dee.uid}/items/one`,
+      `sounds/${soundId}`, `sounds/${hidden}/private/rights`, `chats/${alone}`, `chats/${alone}/messages/1`, `chats/${both}/messages/2`,
+      'phones/deephone', 'outbox/old-dee', 'orders/dee-old/private/buyer', 'checkouts/dee-shut',
+    ]) assert.equal(await there(path), false, path);
+    assert.equal(await stored(`user_uploads/${dee.uid}/mine.jpg`), false);
+    assert.equal((await adminStorage().bucket().getFiles({ prefix: `sound_uploads/${dee.uid}/` }))[0].length, 0);
+
+    // Other people keep what is theirs, and the law keeps the order.
+    const liked = await post('pal-post');
+    assert.deepEqual([liked.likes, liked.likeCount, liked.commentCount, liked.taggedPeople], [[ben.uid], 1, 1, []]);
+    const chat = (await doc(`chats/${both}`).get()).data();
+    assert.equal(chat.lastMessageText, 'Is it still for sale?');
+    for (const path of ['usernames/pal', 'posts/pal-post/comments/theirs', `chats/${both}/messages/1`, 'orders/dee-old', 'reports/person_x']) assert.ok(await there(path), path);
+    assert.ok(await stored(`user_uploads/${pal.uid}/theirs.jpg`));
+    const paid = (await doc('checkouts/dee-paid').get()).data();
+    assert.deepEqual([paid.address, paid.mobile, paid.paymentId], [null, null, 'pi_9']);
+    // A sound that staff hid keeps only what turns it away next time.
+    const print = (await doc(`sounds/${hidden}`).get()).data();
+    assert.deepEqual([print.status, print.creatorId, print.artist], ['removed', '', '']);
+    assert.ok(await there(`audioPrints/${hidden}`));
+    await until('silence', async () => (await post('pal-song')).sound.silent === true);
+    await assert.rejects(adminAuth().getUser(dee.uid), { code: 'auth/user-not-found' });
+  } finally {
+    await Promise.all([dee, pal].map(({ app }) => deleteApp(app)));
+  }
 });

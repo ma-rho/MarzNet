@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:myapp/services/location_share.dart';
 import 'package:myapp/settings/cases_page.dart' show Case;
+import 'package:myapp/settings/delete_account_page.dart' show AccountClosing;
 import 'package:myapp/settings/held_sounds_page.dart' show HeldSound;
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/label.dart';
@@ -271,6 +272,28 @@ class Server {
   /// Lets the server notice a device this account has not used before.
   static Future<void> registerDevice(String deviceId, String platform) =>
       _call('registerDevice', {'deviceId': deviceId, 'platform': platform});
+
+  /// Whether this account waits to be deleted, and for what.
+  static Future<AccountClosing> accountClosing() async {
+    final found = await _call('accountClosing', const {});
+    final open = found['open'];
+    int count(String name) => open is Map && open[name] is num ? (open[name] as num).toInt() : 0;
+    return (
+      asked: found['asked'] == true,
+      open: (
+        buying: count('buying'),
+        selling: count('selling'),
+        pence: count('pence'),
+        refused: open is Map && open['refused'] == true,
+      ),
+    );
+  }
+
+  /// Returns whether the account is being deleted now, instead of waiting.
+  static Future<bool> closeAccount() async =>
+      (await _call('closeAccount', const {}, wait: const Duration(minutes: 1)))['closed'] == true;
+
+  static Future<void> keepAccount() => _call('keepAccount', const {});
 
   static Future<void> deleteSound(String id) => _call('deleteSound', {'id': id});
 

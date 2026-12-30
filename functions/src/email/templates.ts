@@ -52,6 +52,16 @@ export const designs = {
     facts: [['Noticed', 'when']],
     why: 'account',
   },
+  accountClosed: {
+    subject: 'Your MarzNet account is deleted',
+    heading: 'Your account is deleted',
+    body: [
+      { text: 'Your profile, posts, comments, sounds and messages are gone, and you can no longer sign in.' },
+      { text: 'If you bought or sold anything, we keep the orders and invoices for as long as tax law asks. Our privacy policy says more.' },
+      { text: 'If you did not ask for this, reply to this email now.' },
+    ],
+    why: 'account',
+  },
   newDevice: {
     subject: 'New sign-in to your MarzNet account',
     heading: 'New sign-in to your account',

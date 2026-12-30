@@ -184,3 +184,12 @@ test('only Brevo can report, and an address that bounces is left alone', async (
   await queue('after', dan.uid);
   assert.equal((await outbox('after', 'skipped')).problem, 'addressRefusesEmail');
 });
+
+test('a goodbye goes to someone whose account is gone, and their address is then forgotten', async () => {
+  answer = () => null;
+  await db.doc('outbox/closed-gone').set({ uid: 'gone', to: 'cat@x.test', template: 'accountClosed', params: {}, status: 'queued', tries: 0 });
+  const email = await outbox('closed-gone', 'sent');
+  assert.equal(email.to, undefined);
+  assert.ok(!JSON.stringify(email).includes('cat@x.test'));
+  assert.deepEqual(sent().at(-1).body.to, [{ email: 'cat@x.test' }]);
+});

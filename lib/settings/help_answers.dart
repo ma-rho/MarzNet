@@ -215,8 +215,9 @@ List<({String title, List<HelpAnswer> answers})> helpAnswers(Fees fees) {
         ),
         (
           question: 'How do I delete my account?',
-          answer: 'Write to us from the email on your account. We finish open orders first, then '
-              'delete your account and posts. The law makes us keep invoices for 6 years.',
+          answer: 'Open the menu on your profile, then Settings, then Delete account. Open orders and '
+              'payments finish first, and you can change your mind until then. The law makes us keep '
+              'orders and invoices for 6 years.',
         ),
       ],
     ),

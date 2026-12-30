@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rm, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FieldValue, getFirestore, type DocumentData, type Transaction, type WriteBatch } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type DocumentData, type DocumentReference, type Transaction, type WriteBatch } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { HttpsError } from 'firebase-functions/https';
 import { makePreview, makeSocial, measure } from './audio.js';
@@ -191,6 +191,11 @@ export const deleteSound = endpoint(async (uid, input) => {
   if (!['live', 'withdrawn'].includes(sound.status)) {
     throw new InputError('This sound is being looked at, so it cannot be deleted yet.');
   }
+  await removeSound(ref, sound);
+  return {};
+});
+
+export async function removeSound(ref: DocumentReference, sound: DocumentData) {
   const files = (await ref.collection('private').doc('files').get()).data() ?? {};
   await Promise.all([files.original, files.social, files.preview]
     .filter((path) => typeof path === 'string')
@@ -204,5 +209,4 @@ export const deleteSound = endpoint(async (uid, input) => {
   batch.delete(ref);
   if (sound.fromPost) await letGo(batch, sound.fromPost);
   await batch.commit();
-  return {};
-});
+}

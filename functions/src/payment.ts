@@ -4,6 +4,7 @@ import { defineString } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { priceBasket, type SellerPart } from './checkout.js';
 import { live, plusWorkingDays, ukDay, type Method, type Option, type Packed } from './delivery.js';
+import { notClosing } from './closing-state.js';
 import { endpoint } from './endpoint.js';
 import { InputError, id, type Input } from './input.js';
 import { tell } from './notifications.js';
@@ -195,6 +196,7 @@ async function readLockerChoice(input: Input): Promise<{ locker: Locker; mobile:
 /** Holds the items, and answers with what the app needs to take the payment. */
 export const startCheckout = endpoint(async (uid, input) => {
   if (!publicKey.value()) throw new HttpsError('failed-precondition', 'Payments are not open yet.');
+  await notClosing(uid);
   const { sellers, unavailable, address, items } = await priceBasket(uid, input);
   if (unavailable.length > 0) throw new HttpsError('failed-precondition', unavailable[0]!.reason);
   const { parts, totalPence } = chosenParts(sellers, input.delivery, (one) => items.get(one)?.productImageUrl ?? null);

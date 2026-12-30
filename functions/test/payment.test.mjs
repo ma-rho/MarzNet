@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chosenParts } from '../lib/payment.js';
+import { openThings } from '../lib/closing.js';
 import { readAccount, readBirth } from '../lib/selling.js';
 import { shipmentFor } from '../lib/label.js';
 import { judge, readNextTry, readProof } from '../lib/local.js';
@@ -173,4 +174,20 @@ test('a seller covers only their own part of a cost, from what they can spare', 
   assert.equal(shareOf(100, 1000, 0), 0);
   assert.deepEqual(takeFrom(800, [{ id: 'a', left: 57 }, { id: 'b', left: 2057 }]), [{ id: 'a', left: 57 }, { id: 'b', left: 643 }]);
   assert.deepEqual(takeFrom(100, [{ id: 'a', left: 57 }]), []);
+});
+
+test('an account closes once nothing is on its way and nobody owes them', () => {
+  const none = { buying: 0, selling: 0, pence: 0, refused: false };
+  const open = (bought = [], sold = [], paying = [], payouts = []) => openThings('me', bought, sold, paying, payouts);
+  assert.deepEqual(open(), none);
+  assert.deepEqual(open([{ status: 'delivered' }, { status: 'cancelled' }]), none);
+  assert.equal(open([{ status: 'sent' }, { status: 'delivered', problem: { open: true } }]).buying, 2);
+  assert.equal(open([], [], [{ buyerId: 'me', parts: [] }, { buyerId: 'x', parts: [{ sellerId: 'me' }] }]).selling, 1);
+  const sold = (state, more = {}) => ({ status: 'delivered', sellerPence: 500, ...(state && { money: { state } }), ...more });
+  assert.deepEqual(open([], [sold('paid'), sold('returned'), sold(null, { refund: {} })]), none);
+  assert.deepEqual(open([], [sold(), sold('released')]), { ...none, pence: 1000 });
+  assert.equal(open([], [sold('paid', { dispute: { state: 'open' } })]).selling, 1);
+  // Only a bank that keeps saying no is in the way.
+  assert.equal(open([], [sold('paying')], [], [{ state: 'failed' }]).refused, true);
+  assert.equal(open([], [sold('paying')], [], [{ state: 'making' }]).refused, false);
 });

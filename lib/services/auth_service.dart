@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:myapp/app/session.dart';
 import 'package:myapp/services/account_service.dart';
+import 'package:myapp/services/location_share.dart';
+import 'package:myapp/services/phone_alerts.dart';
 
 /// Signing in, signing up and signing out. AuthGate reacts to the result, so
 /// pages do not navigate after calling these.
@@ -64,15 +66,30 @@ class AuthService {
   }
 
   /// Returns false when the person closes Google's window.
-  Future<bool> signInWithGoogle() async {
+  Future<bool> signInWithGoogle() => _askGoogle(
+        onWeb: _auth.signInWithPopup,
+        onPhone: _auth.signInWithCredential,
+      );
+
+  /// Asks someone who is signed in to prove it at Google once more. Returns
+  /// false when they close the window.
+  Future<bool> proveWithGoogle() => _askGoogle(
+        onWeb: _auth.currentUser!.reauthenticateWithPopup,
+        onPhone: _auth.currentUser!.reauthenticateWithCredential,
+      );
+
+  Future<bool> _askGoogle({
+    required Future<Object?> Function(AuthProvider provider) onWeb,
+    required Future<Object?> Function(AuthCredential credential) onPhone,
+  }) async {
     if (kIsWeb) {
-      await _auth.signInWithPopup(GoogleAuthProvider());
+      await onWeb(GoogleAuthProvider());
       return true;
     }
     await _initialiseGoogle();
     try {
       final account = await GoogleSignIn.instance.authenticate();
-      await _auth.signInWithCredential(
+      await onPhone(
         GoogleAuthProvider.credential(idToken: account.authentication.idToken),
       );
       return true;
@@ -98,4 +115,12 @@ class AuthService {
     }
     await _auth.signOut();
   }
+}
+
+/// Signs out, and stops what this phone does for the account.
+Future<void> signOutOfPhone() async {
+  // While they can still say so.
+  await LocationShare.instance.stop();
+  await PhoneAlerts.instance.signingOut();
+  await AuthService().signOut();
 }
