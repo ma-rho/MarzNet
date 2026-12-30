@@ -429,15 +429,19 @@ class _FeedChoice extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           child: Container(
             constraints: const BoxConstraints(minHeight: 44),
-            alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: chosen ? Colors.white : const Color(0xCCFFFFFF),
-                fontSize: 17,
-                fontWeight: chosen ? FontWeight.w700 : FontWeight.w500,
-                shadows: _shadow,
+            // No taller than it has to be, or it would cover the video.
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: chosen ? Colors.white : const Color(0xCCFFFFFF),
+                  fontSize: 17,
+                  fontWeight: chosen ? FontWeight.w700 : FontWeight.w500,
+                  shadows: _shadow,
+                ),
               ),
             ),
           ),
