@@ -4,7 +4,7 @@ const here = (name) => new URL(`../${name}`, import.meta.url);
 writeFileSync(here('.env.demo-marznet'), [
   'EMAIL_SENDER=hello@marznet.test',
   'EMAIL_SUPPORT=help@marznet.test',
-  'EMAIL_TEST_LIST=cat@x.test, Dan@x.test,eli@x.test',
+  'EMAIL_TEST_LIST=cat@x.test, Dan@x.test,eli@x.test,gwen@x.test',
   'BREVO_URL=http://127.0.0.1:5055',
   'AUDD_URL=http://127.0.0.1:5063',
   'POSTCODES_URL=http://127.0.0.1:5056',
