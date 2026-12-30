@@ -3,10 +3,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import 'package:myapp/services/feed.dart' show blockedPeople;
+import 'package:myapp/services/message_service.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/report_sheet.dart';
+import 'package:myapp/widgets/shared_card.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 class ChatPage extends StatefulWidget {
@@ -35,10 +37,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_about == null) _findItem();
   }
 
-  String _generateChatId() {
-    final List<String> userIds = [_currentUserId!, widget.otherUserId]..sort();
-    return userIds.join('_');
-  }
+  String _generateChatId() => MessageService.chatIdOf(_currentUserId!, widget.otherUserId);
 
   /// Once for each new message seen while the chat is open.
   void _markRead(String newestMessage) {
@@ -71,24 +70,10 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _send(String text) async {
-    final chatRef = FirebaseFirestore.instance.collection('chats').doc(_chatId);
-    final messagesRef = chatRef.collection('messages');
+  static const _messages = MessageService();
 
-    final batch = FirebaseFirestore.instance.batch();
-    batch.set(chatRef, {
-      'participants': [_currentUserId!, widget.otherUserId]..sort(),
-      'lastMessageText': text,
-      'lastMessageTimestamp': FieldValue.serverTimestamp(),
-      if (_about != null) 'about': _about,
-    }, SetOptions(merge: true));
-    batch.set(messagesRef.doc(), {
-      'senderId': _currentUserId,
-      'text': text,
-      'timestamp': FieldValue.serverTimestamp(),
-    });
-    await batch.commit();
-  }
+  Future<void> _send(String text) =>
+      _messages.send(to: widget.otherUserId, id: _messages.newId(), text: text, about: _about);
 
   /// The item the chat was last about, when it was not opened from one.
   Future<void> _findItem() async {
@@ -165,7 +150,11 @@ class _ChatPageState extends State<ChatPage> {
                   return const Center(child: OrbitLoader(size: 48));
                 }
                 if (snapshot.hasError) {
-                  return Center(child: Text('Error: ${snapshot.error}'));
+                  debugPrint('Could not load messages: ${snapshot.error}');
+                  return const EmptyState(
+                    title: 'Messages could not be loaded',
+                    message: 'Check your connection, then open this again.',
+                  );
                 }
                 if (snapshot.data!.docs.isEmpty) {
                   return const Center(child: Text('Start your conversation!'));
@@ -186,6 +175,9 @@ class _ChatPageState extends State<ChatPage> {
                       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
                       child: Container(
                         margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+                        ),
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: isMe
@@ -196,7 +188,13 @@ class _ChatPageState extends State<ChatPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(message['text']),
+                            if (SharedThing.of(message) case final thing?)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: SharedCard(key: ValueKey(messages[index].id), thing: thing),
+                              ),
+                            if (message['text'] case final String text when text.isNotEmpty)
+                              Text(text),
                             const SizedBox(height: 4),
                             Text(
                               timestamp,

@@ -263,7 +263,7 @@ async function leaveChat(chat: QueryDocumentSnapshot, uid: string) {
   ]);
   if (left.empty || !stays?.exists) return db().recursiveDelete(chat.ref);
   const { text, timestamp } = left.docs[0]!.data();
-  return chat.ref.update({ lastMessageText: text, lastMessageTimestamp: timestamp });
+  return chat.ref.update({ lastMessageText: text || 'Shared a post', lastMessageTimestamp: timestamp });
 }
 
 /**

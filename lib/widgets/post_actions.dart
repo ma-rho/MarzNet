@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:myapp/pages/cart_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/media_upload_service.dart';
+import 'package:myapp/services/message_service.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/post_tags.dart';
@@ -18,6 +19,7 @@ import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/comment_section.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/report_sheet.dart';
+import 'package:myapp/widgets/share_sheet.dart';
 
 /// Everything someone can do with a post: like, comment, share, save, buy and
 /// delete. Shared by the post card and the full-screen video feed.
@@ -120,7 +122,21 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     }
   }
 
+  /// To people on MarzNet, or outside it.
   Future<void> share(BuildContext button) async {
+    final sender = me;
+    if (sender == null) return _shareOutside(button);
+    await showShareSheet(
+      context,
+      thing: SharedThing.post(postId),
+      me: sender,
+      outside: () {
+        if (button.mounted) _shareOutside(button);
+      },
+    );
+  }
+
+  Future<void> _shareOutside(BuildContext button) async {
     if (sharing) return;
     setState(() => sharing = true);
     try {

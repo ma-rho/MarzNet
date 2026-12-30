@@ -138,6 +138,21 @@ test('chats: members can read and send as themselves', async () => {
   await assertFails(addDoc(collection(ben, 'chats/ann_ben/messages'), { senderId: 'ann', text: 'fake', timestamp: serverTimestamp() }));
   await assertSucceeds(setDoc(doc(eve, 'chats/ann_eve'), { participants: ['ann', 'eve'], lastMessage: '', lastMessageTimestamp: serverTimestamp() }));
 });
+test('chats: a shared post is only its ID, and must be real', async () => {
+  const share = (db, chat, id, data) => setDoc(doc(db, `chats/${chat}/messages/${id}`), { senderId: 'ben', text: '', timestamp: serverTimestamp(), ...data });
+  const post = { kind: 'post', id: 'p1' };
+  await assertSucceeds(share(ben, 'ann_ben', 's1', { shared: post }));
+  await assertSucceeds(share(ben, 'ann_ben', 's2', { shared: post, text: 'Look' }));
+  // Sending it again does not make a second one.
+  await assertFails(share(ben, 'ann_ben', 's1', { shared: post }));
+  await assertFails(share(ben, 'ann_ben', 's3', {}));
+  await assertFails(share(ben, 'ann_ben', 's3', { shared: { kind: 'post', id: 'gone' } }));
+  await assertFails(share(ben, 'ann_ben', 's3', { shared: { kind: 'order', id: 'p1' } }));
+  await assertFails(share(ben, 'ann_ben', 's3', { shared: { ...post, url: 'https://x.test' } }));
+  await assertFails(share(ben, 'ann_ben', 's3', { shared: 'p1' }));
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'users/ann/blocked/ben'), {}));
+  await assertFails(share(ben, 'ann_ben', 's4', { shared: post }));
+});
 test('everything else is denied', async () => {
   await assertFails(getDoc(doc(ann, 'conversations/x')));
   await assertFails(setDoc(doc(ann, 'ride_requests/x'), { userId: 'ann' }));
