@@ -9,8 +9,10 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/people.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_service.dart';
+import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/shop/listing_form.dart';
@@ -25,8 +27,8 @@ import 'package:myapp/studio/video_maker.dart';
 import 'package:myapp/studio/video_studio_page.dart';
 import 'package:myapp/studio/video_timeline.dart' show clockOf;
 import 'package:myapp/widgets/form_controls.dart';
-import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/marz_icon.dart';
+import 'package:myapp/widgets/tag_pages.dart';
 
 enum PostKind {
   photos('Photos', MarzIcons.photo),
@@ -72,7 +74,7 @@ class _PostPageState extends State<PostPage> {
   /// The track as it was chosen, so it can be trimmed again.
   ({String name, String path})? _wholeMusic;
   SoundPart? _musicPart;
-  FeedPost? _item;
+  PostTags _tags = const PostTags();
   late SoundChoice? _sound = widget.sound;
   String? _error;
   bool _picking = false;
@@ -243,7 +245,7 @@ class _PostPageState extends State<PostPage> {
   SoundUse get _soundUse => SoundUse(
         me: FirebaseAuth.instance.currentUser?.uid,
         video: _kind == PostKind.video ? _videoLook?.details.length : null,
-        sells: _item != null,
+        sells: _tags.items.isNotEmpty,
       );
 
   /// Finds a sound, or changes the part of the one that is chosen.
@@ -266,7 +268,7 @@ class _PostPageState extends State<PostPage> {
         if (_photos.isEmpty) {
           error = 'Choose at least one photo.';
         } else {
-          draft = PhotoDraft(photos: [for (final photo in _photos) photo.file], caption: caption, sound: _sound, itemId: _item?.id);
+          draft = PhotoDraft(photos: [for (final photo in _photos) photo.file], caption: caption, sound: _sound, tags: _tags);
         }
       case PostKind.video:
         if (_video == null) {
@@ -277,7 +279,7 @@ class _PostPageState extends State<PostPage> {
             cover: _video!.edit.coverInClip,
             caption: caption,
             sound: _sound,
-            itemId: _item?.id,
+            tags: _tags,
           );
         }
       case PostKind.music:
@@ -291,7 +293,7 @@ class _PostPageState extends State<PostPage> {
             title: _title.text.trim(),
             artist: _artist.text.trim(),
             caption: caption,
-            itemId: _item?.id,
+            tags: _tags,
           );
         }
       case PostKind.product:
@@ -311,7 +313,7 @@ class _PostPageState extends State<PostPage> {
         when error == null &&
             (_kind == PostKind.photos || _kind == PostKind.video) &&
             !_soundUse.allows(chosen.sound)) {
-      error = 'This sound cannot be used in posts that sell something. Remove the sound or the item.';
+      error = 'This sound cannot be used in posts that sell something. Remove the sound or the items.';
       draft = null;
     }
     setState(() => _error = error);
@@ -369,6 +371,7 @@ class _PostPageState extends State<PostPage> {
       _video != null ||
       _music != null ||
       _sound != null ||
+      !_tags.isEmpty ||
       [_caption, _title, _artist]
           .any((field) => field.text.trim().isNotEmpty) ||
       _listing.started;
@@ -407,7 +410,7 @@ class _PostPageState extends State<PostPage> {
     _music = null;
     _wholeMusic = null;
     _musicPart = null;
-    _item = null;
+    _tags = const PostTags();
     _sound = null;
   }
 
@@ -598,31 +601,33 @@ class _PostPageState extends State<PostPage> {
         const SizedBox(height: 16),
         WordsField(label: 'Caption', controller: _caption, limit: 2200, lines: 3),
         const SizedBox(height: 14),
-        if (_item case final item?)
-          ItemCard(
-            item: item,
-            onTap: _linkItem,
-            trailing: IconButton(
-              tooltip: 'Remove the linked item',
-              icon: const MarzIcon(MarzIcons.close, size: 20),
-              onPressed: () => setState(() => _item = null),
-            ),
-          )
-        else
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _linkItem,
-              icon: const MarzIcon(MarzIcons.tag, size: 22),
-              label: const Text('Link an item you sell'),
-            ),
-          ),
+        TagTiles(
+          tags: _tags,
+          onChanged: (tags) => setState(() => _tags = tags),
+          onPeople: _tagPeople,
+          onItems: _tagItems,
+        ),
       ];
 
-  Future<void> _linkItem() async {
+  Future<void> _tagPeople() async {
     FocusScope.of(context).unfocus();
-    final item = await chooseItem(context);
-    if (item != null && mounted) setState(() => _item = item);
+    final people = await Navigator.of(context).push<Map<String, Person>>(
+      MaterialPageRoute(
+        builder: (_) => TagPeoplePage(
+          chosen: _tags.people,
+          me: FirebaseAuth.instance.currentUser?.uid,
+        ),
+      ),
+    );
+    if (people != null && mounted) setState(() => _tags = _tags.copyWith(people: people));
+  }
+
+  Future<void> _tagItems() async {
+    FocusScope.of(context).unfocus();
+    final items = await Navigator.of(context).push<List<FeedPost>>(
+      MaterialPageRoute(builder: (_) => TagItemsPage(chosen: _tags.items)),
+    );
+    if (items != null && mounted) setState(() => _tags = _tags.copyWith(items: items));
   }
 
   List<Widget> _musicFields() => [

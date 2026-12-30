@@ -1,12 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
-import 'package:myapp/widgets/orbit.dart';
 
 /// Listings that other posts point to. Each is read once while the app is
 /// open; the cart always reads the current price again.
@@ -162,79 +160,4 @@ class ItemCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Asks which of your own listings a post should point to.
-Future<FeedPost?> chooseItem(BuildContext context) {
-  final uid = FirebaseAuth.instance.currentUser?.uid;
-  if (uid == null) return Future.value();
-  final items = MergedPager(postsBy([uid]), pageSize: 50, keep: (post) => post.isForSale).next();
-  return showModalBottomSheet<FeedPost>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => ItemPicker(items: items),
-  );
-}
-
-class ItemPicker extends StatelessWidget {
-  const ItemPicker({super.key, required this.items});
-
-  final Future<List<FeedPost>> items;
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-          child: FutureBuilder(
-            future: items,
-            builder: (context, snapshot) {
-              final found = snapshot.data;
-              final Widget body;
-              if (found != null && found.isNotEmpty) {
-                body = ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  itemCount: found.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) => ItemCard(
-                    item: found[index],
-                    onTap: () => Navigator.pop(context, found[index]),
-                  ),
-                );
-              } else {
-                body = Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                  child: Center(
-                    heightFactor: 1,
-                    child: snapshot.connectionState != ConnectionState.done
-                        ? const OrbitLoader()
-                        : Text(
-                            snapshot.hasError
-                                ? 'Your items could not be loaded. Please try again.'
-                                : 'You have nothing for sale yet. List an item with Sell first.',
-                            textAlign: TextAlign.center,
-                          ),
-                  ),
-                );
-              }
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Text(
-                      'Link one of your items',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  Flexible(child: body),
-                ],
-              );
-            },
-          ),
-        ),
-      );
 }

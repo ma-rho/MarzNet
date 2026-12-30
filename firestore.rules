@@ -240,6 +240,31 @@ service cloud.firestore {
            get(listing).data.type == 'product' &&
            get(listing).data.authorId == request.auth.uid);
       }
+      // Up to ten people and five items. The server takes off anyone who
+      // blocked the author, and anything that is not for sale.
+      function validTags() {
+        let people = request.resource.data.get('taggedPeople', []);
+        let items = request.resource.data.get('taggedItems', []);
+        return people is list && people.size() <= 10 && !(request.auth.uid in people) &&
+          items is list && items.size() <= 5 &&
+          request.resource.data.get('commentsOff', false) is bool;
+      }
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      // Anyone can take themselves off a post, and nobody else.
+      function untagsMe() {
+        return changed().hasOnly(['taggedPeople']) &&
+          request.auth.uid in resource.data.get('taggedPeople', []) &&
+          request.resource.data.taggedPeople == resource.data.taggedPeople.removeAll([request.auth.uid]);
+      }
+      // Items for sale always take comments.
+      function switchesComments() {
+        return changed().hasOnly(['commentsOff']) &&
+          request.auth.uid == resource.data.authorId &&
+          resource.data.type != 'product' &&
+          request.resource.data.commentsOff is bool;
+      }
       function movesCount(commentId, step) {
         let post = /databases/$(database)/documents/posts/$(postId);
         return getAfter(post).data.lastCommentId == commentId &&
@@ -260,10 +285,12 @@ service cloud.firestore {
         shortText(request.resource.data.get('caption', ''), 2200) &&
         request.resource.data.keys().hasOnly([
           'type', 'authorId', 'timestamp', 'likes', 'commentCount', 'caption',
-          'media', 'mediaUrl', 'musicUrl', 'title', 'artist', 'productId'
+          'media', 'mediaUrl', 'musicUrl', 'title', 'artist', 'productId',
+          'taggedPeople', 'taggedItems', 'commentsOff'
         ]) &&
-        validItem();
-      allow update: if signedIn() && (togglesOwnLike() || countsOwnComment());
+        validItem() && validTags();
+      allow update: if signedIn() && 
+        (togglesOwnLike() || countsOwnComment() || untagsMe() || switchesComments());
       allow delete: if signedIn() && request.auth.uid == resource.data.authorId;
 
       match /comments/{commentId} {
@@ -275,6 +302,7 @@ service cloud.firestore {
           shortText(request.resource.data.text, 2000) &&
           request.resource.data.text.size() > 0 &&
           !blockedBy(get(/databases/$(database)/documents/posts/$(postId)).data.authorId) &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.get('commentsOff', false) != true &&
           validParent() &&
           movesCount(commentId, 1);
         allow update: if false;

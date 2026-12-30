@@ -4,7 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
   Timestamp, addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, increment,
-  query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
+  arrayRemove, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
 let env;
@@ -559,4 +559,40 @@ test('costs: a seller reads their own, and nobody changes one', async () => {
     await assertFails(setDoc(doc(db, 'sellerCharges/c1'), { sellerId: 'ann', state: 'taken', left: 0 }));
     await assertFails(deleteDoc(doc(db, 'sellerCharges/c1')));
   }
+});
+
+test('tags and comments: only the author chooses, and people can take themselves off', async () => {
+  const add = (id, change) => setDoc(doc(ann, `posts/${id}`), { ...post('ann'), ...change });
+  const many = (count) => Array.from({ length: count }, (_, i) => `person${i}`);
+  await assertSucceeds(add('tagged', { taggedPeople: ['ben', 'eve'], taggedItems: ['x'], commentsOff: true }));
+  await assertFails(add('t2', { taggedPeople: many(11) }));
+  await assertFails(add('t2', { taggedPeople: ['ann'] }));
+  await assertFails(add('t2', { taggedItems: many(6) }));
+  await assertFails(add('t2', { commentsOff: 'yes' }));
+
+  const tagged = (db) => doc(db, 'posts/tagged');
+  await assertFails(updateDoc(tagged(ben), { taggedPeople: [] }));
+  await assertFails(updateDoc(tagged(ben), { taggedPeople: ['ben'] }));
+  await assertFails(updateDoc(tagged(guest), { taggedPeople: ['eve'] }));
+  await assertSucceeds(updateDoc(tagged(ben), { taggedPeople: arrayRemove('ben') }));
+  await assertFails(updateDoc(tagged(ben), { taggedPeople: ['eve', 'ben'] }));
+
+  const say = (db, uid, postId) => {
+    const ref = doc(collection(db, `posts/${postId}/comments`));
+    return writeBatch(db)
+      .set(ref, { text: 'nice', authorId: uid, timestamp: serverTimestamp() })
+      .update(doc(db, `posts/${postId}`), { commentCount: increment(1), lastCommentId: ref.id })
+      .commit();
+  };
+  await assertFails(say(ben, 'ben', 'tagged'));
+  await assertFails(updateDoc(tagged(ben), { commentsOff: false }));
+  await assertSucceeds(updateDoc(tagged(ann), { commentsOff: false }));
+  await assertSucceeds(say(ben, 'ben', 'tagged'));
+  await assertSucceeds(updateDoc(tagged(ann), { commentsOff: true }));
+
+  // A seller cannot switch off comments on something for sale.
+  await env.withSecurityRulesDisabled((admin) =>
+    setDoc(doc(admin.firestore(), 'posts/lamp'), { type: 'product', authorId: 'ann', likes: [], commentCount: 0 }));
+  await assertFails(updateDoc(doc(ann, 'posts/lamp'), { commentsOff: true }));
+  await assertSucceeds(say(ben, 'ben', 'lamp'));
 });

@@ -11,6 +11,7 @@ class AccountMessage {
     required this.body,
     required this.sentAt,
     this.orderId,
+    this.postId,
   });
 
   factory AccountMessage.read(Map<String, dynamic> data) => AccountMessage(
@@ -21,6 +22,7 @@ class AccountMessage {
           _ => DateTime.now(),
         },
         orderId: data['orderId'] is String ? data['orderId'] as String : null,
+        postId: data['postId'] is String ? data['postId'] as String : null,
       );
 
   final String title;
@@ -29,6 +31,7 @@ class AccountMessage {
 
   /// What it is about, if that is an order.
   final String? orderId;
+  final String? postId;
 }
 
 typedef ActivityComment = ({FeedPost post, String authorId, String text, DateTime postedAt});

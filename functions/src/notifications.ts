@@ -7,9 +7,10 @@ export interface Message {
   uid: string;
   /** What happened, such as "order1042-delivered". Each person is told once. */
   event: string;
-  kind: 'account' | 'order';
+  kind: 'account' | 'order' | 'post';
   /** Opened from Activity, or from an alert on the phone. */
   orderId?: string;
+  postId?: string;
   /** Shown under Activity in the app. */
   inApp?: { title: string; body: string };
   email?: { template: EmailName; params?: Record<string, string | number> };
@@ -22,11 +23,11 @@ export interface Message {
  *
  * Check first that it has not happened before: writing a message twice fails.
  */
-export function tell(transaction: Transaction, { uid, event, kind, orderId, inApp, email }: Message) {
+export function tell(transaction: Transaction, { uid, event, kind, orderId, postId, inApp, email }: Message) {
   const db = getFirestore();
   if (inApp) {
     transaction.create(db.doc(`users/${uid}/notifications/${event}`), {
-      kind, ...inApp, ...(orderId && { orderId }), createdAt: FieldValue.serverTimestamp(),
+      kind, ...inApp, ...(orderId && { orderId }), ...(postId && { postId }), createdAt: FieldValue.serverTimestamp(),
     });
   }
   if (email) {
