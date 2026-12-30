@@ -83,7 +83,11 @@ void main() {
     );
     await tester.tap(find.byTooltip('Accept').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Accept').first);
+    final again = find.descendant(
+      of: find.byTooltip('Accept').first,
+      matching: find.byType(InkResponse),
+    );
+    expect(tester.widgetList<InkResponse>(again).every((one) => one.onTap == null), isTrue);
     await tester.tap(find.byTooltip('Decline').last);
     await tester.pumpAndSettle();
     expect(answers, [('ann', true), ('ben', false)]);
