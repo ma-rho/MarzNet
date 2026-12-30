@@ -3,12 +3,13 @@ This policy says what {{company}} ("MarzNet", "we") does with your personal info
 ## The short version
 - We use your information to run your account, deliver your orders and keep people safe.
 - We do not sell it, and MarzNet has no adverts from other companies.
-- Your profile, posts, comments, likes and who you follow are public. Your email, phone number, addresses, orders and messages are not.
+- Your profile, posts, comments, likes, reviews and who you follow are public. With a private account, only your followers see your posts, stories and who you follow. Your email, phone number, addresses, orders and messages are not.
 
 ## What we collect
 - Your account: name, username, email, how you sign in, and your photo and bio if you add them. Your password is kept by Google's sign-in service in a form that we cannot read.
 - Your mobile number, if you add it.
-- What you share: posts, stories, sounds, comments, likes, follows, tags and saved things.
+- What you share: posts, stories, sounds, comments, likes, follows, tags, mentions, reviews and saved things.
+- What you changed on your profile, and when, so that you can see it under Your Activity.
 - Messages between you and other people.
 - Orders: what was bought and sold, prices, the delivery address, tracking, delivery photos and what was said about any problem.
 - Payments: Stripe takes your card. We see the amount, whether it worked and the last digits where Stripe shares them, never the full card number.
@@ -36,6 +37,7 @@ Accounts, messages and orders are stored in London. Photos, videos and sounds ar
 ## How long we keep it
 - Your account, posts and messages: until you delete them or your account. Deleting your account also takes your messages from the people you wrote to. If you sold anything, Stripe keeps what it needs to by law, and we keep the number of your account there.
 - That you deleted an account, and when: up to 6 years, without your name or email.
+- Reviews: as long as the person you reviewed has an account. If you delete yours, your stars stay without your name or words.
 - Stories: people can see them for 24 hours. They are deleted after that, when you next share one.
 - Live location: only the latest position, and only until the delivery ends.
 - Delivery photos: 90 days, or until a problem is settled.

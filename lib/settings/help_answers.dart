@@ -186,13 +186,37 @@ List<({String title, List<HelpAnswer> answers})> helpAnswers(Fees fees) {
         (
           question: 'Someone tagged me and I do not like it',
           answer: 'Open the menu on the post, then Remove me from this post. Blocking someone stops '
-              'them tagging you again.',
+              'them tagging you again. You can also choose who tags and mentions you, under '
+              'Settings, How others can interact with you.',
+        ),
+        (
+          question: 'How do I put a post at the top of my profile?',
+          answer: 'Open the menu on your post, then Pin to your profile. You can pin three. Unpin '
+              'is in the same place.',
+        ),
+        (
+          question: 'Where did the buttons go in Orbit?',
+          answer: 'They make way while a video plays. Tap the video to pause it, and For you, '
+              'Following, the sound button and the bar to move through it come back.',
         ),
       ],
     ),
     (
       title: 'Account and safety',
       answers: [
+        (
+          question: 'How do I make my account private?',
+          answer: 'Open Settings, then Private account. New people then have to ask to follow you. '
+              'You cannot sell from a private account: orders have to finish, and things for sale '
+              'come off sale first.',
+        ),
+        (
+          question: 'How do reviews work?',
+          answer: 'After an order is delivered, you and the other person can each leave 1 to 5 '
+              'stars, once, within 90 days. Open the order to do it. The average shows on the '
+              'profile, and a tap on it shows every review. Reviews cannot be changed, and one '
+              'that breaks the rules can be reported from its menu.',
+        ),
         (
           question: 'How do I change my email, password or username?',
           answer: 'Open the menu on your profile, then Settings. If you sign in with Google, change '
