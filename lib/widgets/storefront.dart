@@ -10,6 +10,7 @@ import 'package:myapp/pages/saved_page.dart';
 import 'package:myapp/plus/links_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
+import 'package:myapp/services/pins.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/profile_service.dart';
 import 'package:myapp/services/reviews.dart';
@@ -90,7 +91,10 @@ class _StorefrontState extends State<Storefront> {
     super.initState();
     _count();
     FollowService.instance.addListener(_followChanged);
-    if (widget.isOwn) postAdded.addListener(_refresh);
+    if (widget.isOwn) {
+      postAdded.addListener(_refresh);
+      Pins.changed.addListener(_refresh);
+    }
     postRemoved.addListener(_count);
   }
 
@@ -98,6 +102,7 @@ class _StorefrontState extends State<Storefront> {
   void dispose() {
     FollowService.instance.removeListener(_followChanged);
     postAdded.removeListener(_refresh);
+    Pins.changed.removeListener(_refresh);
     postRemoved.removeListener(_count);
     _refreshed.dispose();
     super.dispose();
@@ -127,8 +132,14 @@ class _StorefrontState extends State<Storefront> {
     return _count();
   }
 
-  FeedController _feed(StorefrontTab tab) => FeedController(
-        () async => MergedPager(
+  FeedController _feed(StorefrontTab tab) {
+    final pinned = tab == StorefrontTab.posts
+        ? PinnedFirst(() => Pins.of(widget.uid, isOwn: widget.isOwn))
+        : null;
+    return FeedController(
+      () async {
+        await pinned?.start();
+        return MergedPager(
           switch (tab) {
             StorefrontTab.tagged => tagging(widget.uid, all: widget.isOwn),
             _ when tab.type == null =>
@@ -138,8 +149,11 @@ class _StorefrontState extends State<Storefront> {
           pageSize: 24,
           showPaused: widget.isOwn,
           keep: (post) => !post.isStory,
-        ),
-      );
+        );
+      },
+      arrange: pinned?.into,
+    );
+  }
 
   void _openPeople(String list) => Navigator.of(context).push(
         MaterialPageRoute<void>(
