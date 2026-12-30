@@ -82,31 +82,49 @@ class ShopBar extends StatelessWidget {
 
 /// The two ways to buy.
 class BuyButtons extends StatelessWidget {
-  const BuyButtons({super.key, required this.inCart, required this.onCart, required this.onBuy});
+  const BuyButtons({
+    super.key,
+    required this.inCart,
+    required this.onCart,
+    required this.onBuy,
+    this.canBuy = true,
+  });
 
   final bool inCart;
+
+  /// Whether the seller finished signing up to sell.
+  final bool canBuy;
   final VoidCallback onCart;
   final VoidCallback onBuy;
 
   @override
-  Widget build(BuildContext context) => Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: onCart,
-              icon: MarzIcon(inCart ? MarzIcons.bagged : MarzIcons.bag, size: 22),
-              label: FittedBox(child: Text(inCart ? 'In cart' : 'Add to cart')),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: FilledButton(
-              onPressed: onBuy,
-              child: const FittedBox(child: Text('Buy now')),
-            ),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    if (!canBuy) {
+      return const Text(
+        'Not available to buy yet',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       );
+    }
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: onCart,
+            icon: MarzIcon(inCart ? MarzIcons.bagged : MarzIcons.bag, size: 22),
+            label: FittedBox(child: Text(inCart ? 'In cart' : 'Add to cart')),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: FilledButton(
+            onPressed: onBuy,
+            child: const FittedBox(child: Text('Buy now')),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Says that an item is sold or paused.

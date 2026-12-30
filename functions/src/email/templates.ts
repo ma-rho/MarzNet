@@ -18,7 +18,15 @@ export interface Design {
   button?: string;
   /** Why this person is getting it. */
   why: 'account' | 'order' | 'sale';
+  /**
+   * The switch that turns it off, under Settings, Notifications. Without one it
+   * is always sent: receipts, refunds, decisions and anything about safety.
+   */
+  choice?: Choice;
 }
+
+export const choices = ['deliveries', 'sales', 'payments'] as const;
+export type Choice = (typeof choices)[number];
 
 const order: [string, string] = ['Order', 'orderNumber'];
 
@@ -94,21 +102,23 @@ export const designs = {
     facts: [order, ['Delivery', 'deliveryMethod'], ['You receive', 'sellerTotal']],
     button: 'Prepare order',
     why: 'sale',
+    choice: 'sales',
   },
   payoutSent: {
     subject: 'Your MarzNet payment and invoice',
     heading: 'Your payment is on its way',
     body: [
       { text: 'We have sent your earnings to your bank account. Your bank decides when they show.' },
-      { text: 'MarzNet takes no commission. The monthly payment charge is taken once, from your first payment in {{ params.month }}. Nothing more is taken from other payments this month.', needs: 'month' },
+      { text: 'MarzNet takes no commission. The monthly payment charge is taken once, from your first payment in {{ params.month }}. Your other payments this month do not have it.', needs: 'month' },
       { text: 'Each order is listed on the invoice in MarzNet: open Settings, then Earnings.' },
     ],
     facts: [
-      ['Invoice', 'invoice'], ['Orders paid', 'orderCount'], ['Your sales', 'ordersTotal'], ['Monthly payment charge', 'monthlyCharge'],
+      ['Invoice', 'invoice'], ['Orders paid', 'orderCount'], ['Your sales', 'ordersTotal'], ['Monthly payment charge', 'monthlyCharge'], ['Refund and dispute costs', 'costs'],
       ['Sent to your bank', 'total'], ['Bank account ending', 'bankEnding'], ['Expected by', 'expected'],
     ],
     button: 'View earnings',
     why: 'sale',
+    choice: 'payments',
   },
   refunded: {
     subject: 'Your MarzNet refund',
@@ -162,6 +172,7 @@ export const designs = {
     facts: [order, ['Expected', 'expected']],
     button: 'Track order',
     why: 'order',
+    choice: 'deliveries',
   },
   scheduled: {
     subject: 'Your MarzNet delivery is booked',
@@ -171,6 +182,7 @@ export const designs = {
     facts: [order, ['Expected', 'expected'], ['Delivered by', 'courier']],
     button: 'Track order',
     why: 'order',
+    choice: 'deliveries',
   },
   outForDelivery: {
     subject: 'Your MarzNet order is out for delivery',
@@ -183,6 +195,7 @@ export const designs = {
     facts: [order, ['Expected', 'expected'], ['Delivered by', 'courier'], ['Tracking number', 'trackingNumber']],
     button: 'Track order',
     why: 'order',
+    choice: 'deliveries',
   },
   onTheWay: {
     subject: 'Your MarzNet order is on the way',
@@ -192,6 +205,7 @@ export const designs = {
     facts: [order, ['Going to', 'locker'], ['Tracking number', 'trackingNumber']],
     button: 'Track order',
     why: 'order',
+    choice: 'deliveries',
   },
   atLocker: {
     subject: 'Your MarzNet order is in your locker',
@@ -201,6 +215,7 @@ export const designs = {
     facts: [order, ['Locker', 'locker']],
     button: 'View order',
     why: 'order',
+    choice: 'deliveries',
   },
   saleCancelled: {
     subject: 'A MarzNet sale was cancelled',
@@ -225,6 +240,7 @@ export const designs = {
     facts: [order, ['New estimate', 'expected']],
     button: 'Track order',
     why: 'order',
+    choice: 'deliveries',
   },
   attempted: {
     subject: 'We missed you: your MarzNet delivery',
@@ -238,6 +254,7 @@ export const designs = {
     facts: [order, ['Attempted', 'when']],
     button: 'Choose another day',
     why: 'order',
+    choice: 'deliveries',
   },
   delivered: {
     subject: 'Your MarzNet order was delivered',
@@ -250,6 +267,7 @@ export const designs = {
     facts: [order, ['Delivered', 'when']],
     button: 'View order',
     why: 'order',
+    choice: 'deliveries',
   },
   readyToCollect: {
     subject: 'Your MarzNet order is ready to collect',
@@ -259,6 +277,7 @@ export const designs = {
     facts: [order, ['Collect', 'expected']],
     button: 'See where to collect',
     why: 'order',
+    choice: 'deliveries',
   },
   cancelled: {
     subject: 'Your MarzNet order was cancelled',
@@ -338,7 +357,7 @@ ${facts}
 ${button}
 </td></tr>
 <tr><td class="quiet" style="padding:20px 4px 0;font-size:13px;line-height:20px;color:#5c6b68;">
-${reasons[design.why]}${when('support', '<br>Need help? Write to <a href="mailto:{{ params.support }}" class="quiet" style="color:#5c6b68;">{{ params.support }}</a>.')}
+${reasons[design.why]}${design.choice ? ' You can turn these emails off in MarzNet, under Settings, Notifications.' : ''}${when('support', '<br>Need help? Write to <a href="mailto:{{ params.support }}" class="quiet" style="color:#5c6b68;">{{ params.support }}</a>.')}
 </td></tr>
 </table>
 </td></tr></table>

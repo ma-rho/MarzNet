@@ -1,6 +1,7 @@
 import { FieldValue, getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/https';
 import { projectID } from 'firebase-functions/params';
+import { chargeSeller } from './charges.js';
 import { endpoint } from './endpoint.js';
 import { InputError, id, oneOf, text } from './input.js';
 import { stopSharing } from './live.js';
@@ -39,18 +40,24 @@ const when = (value: unknown) => (value instanceof Timestamp ? value.toDate().to
 export const staffCases = endpoint(async (uid) => {
   await staffOnly(uid);
   const db = getFirestore();
-  const open = await db.collection('orders').where('problem.open', '==', true).limit(50).get();
-  const people = [...new Set(open.docs.flatMap((one) => [one.data().buyerId as string, one.data().sellerId as string]))];
+  const [problems, disputes] = await Promise.all([
+    db.collection('orders').where('problem.open', '==', true).limit(50).get(),
+    db.collection('orders').where('dispute.state', '==', 'open').limit(50).get(),
+  ]);
+  const open = [...new Map([...problems.docs, ...disputes.docs].map((one) => [one.id, one])).values()];
+  const people = [...new Set(open.flatMap((one) => [one.data().buyerId as string, one.data().sellerId as string]))];
   const names = new Map((people.length === 0 ? [] : await db.getAll(...people.map((one) => db.doc(`users/${one}`))))
     .map((one) => [one.id, String(one.data()?.username ?? 'Someone who left')]));
-  const cases = await Promise.all(open.docs.map(async (one) => {
+  const cases = await Promise.all(open.map(async (one) => {
     const order = one.data();
     const events = await one.ref.collection('events').orderBy('at').limit(100).get();
     return {
       orderId: one.id, number: order.number, name: whatOf(order).name, status: order.status, method: order.delivery.method,
       buyer: names.get(order.buyerId), seller: names.get(order.sellerId),
       totalPence: order.totalPence, sellerPence: order.sellerPence, money: order.money?.state ?? null,
-      by: order.problem.by, words: order.problem.words, at: when(order.problem.at), answer: order.problem.answer?.words ?? null,
+      by: order.problem?.by ?? null, words: order.problem?.words ?? null, at: when(order.problem?.at ?? order.dispute?.at), answer: order.problem?.answer?.words ?? null,
+      canDecide: order.problem?.open === true,
+      bank: order.dispute?.state === 'open' ? { reason: order.dispute.reason, answerBy: when(order.dispute.answerBy) } : null,
       photos: ((order.photos ?? []) as { id: string }[]).map((photo) => photo.id),
       events: events.docs.map((event) => ({ what: event.data().what, by: event.data().by, more: event.data().more, at: when(event.data().at) })),
     };
@@ -64,6 +71,8 @@ const pounds = (pence: number) => `\u00a3${(pence / 100).toFixed(2)}`;
 export const decideCase = endpoint(async (uid, input) => {
   await staffOnly(uid);
   const outcome = oneOf(input.outcome, ['refund', 'pay', 'go_on'] as const, 'Choose what happens.');
+  // Not when a carrier lost it, for example.
+  const sellerPays = outcome === 'refund' && input.sellerPays !== false;
   const words = text(input.words, 500, 'reason');
   if (words.length < 10) throw new InputError('Give a reason, in a few words. The buyer and seller both see it.');
   const db = getFirestore();
@@ -75,6 +84,9 @@ export const decideCase = endpoint(async (uid, input) => {
     if (projectID.value() === 'marznet-live' && [order.buyerId, order.sellerId].includes(uid)) {
       throw new HttpsError('permission-denied', 'This is your own order, so somebody else has to decide.');
     }
+    if (order.dispute?.state === 'open' && outcome === 'refund') {
+      throw new HttpsError('failed-precondition', 'The buyer\u2019s bank is already deciding about this payment. A refund now would pay them twice.');
+    }
     const money = order.money?.state as string | undefined;
     const change: DocumentData = { 'problem.open': false, 'problem.decision': { outcome, words, at: Timestamp.now() } };
     if (outcome === 'refund') {
@@ -82,7 +94,7 @@ export const decideCase = endpoint(async (uid, input) => {
       if (money && money !== 'released') throw new HttpsError('failed-precondition', 'The seller has already been paid. Refund this in Stripe instead.');
       Object.assign(change, {
         ...neverPaid(), status: 'cancelled', cancelled: { by: 'marznet', reason: words, at: Timestamp.now() },
-        refund: { status: 'pending', pence: order.totalPence }, ...(money && { 'money.state': 'returning' }),
+        refund: { status: 'pending', pence: order.totalPence }, ...(money && { 'money.state': 'returning' }), ...(sellerPays && { cost: 'due' }),
       });
       forget(transaction, ref);
     } else if (outcome === 'pay') {
@@ -105,7 +117,7 @@ export const decideCase = endpoint(async (uid, input) => {
     const { name, photo } = whatOf(order);
     const shown = { orderNumber: order.number, itemName: name, ...(photo && { itemPhoto: photo }) };
     const said = {
-      refund: ['The buyer gets a full refund', `${pounds(order.totalPence)} is going back to the way you paid.`, 'You are not paid for this order.'],
+      refund: ['The buyer gets a full refund', `${pounds(order.totalPence)} is going back to the way you paid.`, `You are not paid for this order.${sellerPays ? ' You also cover what Stripe charged for the payment, which comes off your next one.' : ''}`],
       pay: ['The seller is paid', 'The order counts as delivered.', `${pounds(order.sellerPence)} joins your next weekly payment.`],
       go_on: ['The order goes on', 'Nothing else changes.', 'Nothing else changes.'],
     }[outcome];
@@ -119,7 +131,7 @@ export const decideCase = endpoint(async (uid, input) => {
     }
   });
   if (outcome === 'refund') {
-    for (const work of [payBack, bringBack]) {
+    for (const work of [payBack, bringBack, chargeSeller]) {
       await work(ref).catch((error) => console.error(`Order ${ref.id} is still to be finished:`, error instanceof Error ? error.message : 'unknown'));
     }
   }

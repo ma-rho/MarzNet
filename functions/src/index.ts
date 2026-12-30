@@ -22,7 +22,7 @@ export { moveMoney, paySellers } from './money.js';
 export { cancelOrder, haveIt, markCollected, markSent, sendcloudWebhook, trackOrder } from './orders.js';
 export { savePickup } from './pickup.js';
 export { forgetPhone, savePhone, sendAlert } from './push.js';
-export { checkSelling, sellerReturn, startSelling } from './selling.js';
+export { agreeToSell, checkSelling, sellerReturn, startSelling } from './selling.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
 
 const db = getFirestore();

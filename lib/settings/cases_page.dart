@@ -39,12 +39,16 @@ class Case {
     this.answer,
     this.at,
     this.photos = const [],
+    this.canDecide = true,
+    this.bankReason,
+    this.answerBy,
   });
 
   factory Case.read(Map<Object?, Object?> data) {
     DateTime? date(Object? value) => DateTime.tryParse('$value')?.toLocal();
     final events = data['events'];
     final photos = data['photos'];
+    final bank = data['bank'];
     return Case(
       orderId: '${data['orderId']}',
       number: '${data['number']}',
@@ -53,7 +57,10 @@ class Case {
       buyer: '${data['buyer']}',
       seller: '${data['seller']}',
       byBuyer: data['by'] == 'buyer',
-      words: '${data['words']}',
+      words: data['words'] is String ? data['words']! as String : '',
+      canDecide: data['canDecide'] != false,
+      bankReason: bank is Map ? '${bank['reason'] ?? 'not given'}'.replaceAll('_', ' ') : null,
+      answerBy: bank is Map ? date(bank['answerBy']) : null,
       answer: data['answer'] is String ? data['answer']! as String : null,
       totalPence: (data['totalPence'] as num?)?.toInt() ?? 0,
       sellerPence: (data['sellerPence'] as num?)?.toInt() ?? 0,
@@ -82,15 +89,29 @@ class Case {
   final int sellerPence;
   final DateTime? at;
   final List<String> photos;
+
+  /// Whether staff can settle it here, rather than the buyer's bank.
+  final bool canDecide;
+
+  /// Why the bank is checking the payment, or null when it is not.
+  final String? bankReason;
+  final DateTime? answerBy;
   final List<({String what, String by, DateTime? at})> events;
 }
+
+typedef Decide = Future<void> Function(
+  String orderId,
+  String outcome,
+  String words, {
+  bool sellerPays,
+});
 
 /// Problems that wait for MarzNet's staff, oldest first.
 class CasesPage extends StatefulWidget {
   const CasesPage({super.key, this.load = Server.staffCases, this.decide = Server.decideCase});
 
   final Future<List<Case>> Function() load;
-  final Future<void> Function(String orderId, String outcome, String words) decide;
+  final Decide decide;
 
   @override
   State<CasesPage> createState() => _CasesPageState();
@@ -145,7 +166,9 @@ class _CasesPageState extends State<CasesPage> {
                     ListTile(
                       title: Text(one.name),
                       subtitle: Text(
-                        '${one.byBuyer ? 'Buyer' : 'Seller'}: ${one.words}',
+                        one.canDecide
+                            ? '${one.byBuyer ? 'Buyer' : 'Seller'}: ${one.words}'
+                            : 'Bank dispute: ${one.bankReason}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -164,7 +187,7 @@ class CasePage extends StatefulWidget {
   const CasePage({super.key, required this.one, required this.decide});
 
   final Case one;
-  final Future<void> Function(String orderId, String outcome, String words) decide;
+  final Decide decide;
 
   @override
   State<CasePage> createState() => _CasePageState();
@@ -173,6 +196,7 @@ class CasePage extends StatefulWidget {
 class _CasePageState extends State<CasePage> {
   final _reason = TextEditingController();
   bool _busy = false;
+  bool _sellerPays = true;
   String? _error;
 
   Case get one => widget.one;
@@ -206,7 +230,12 @@ class _CasePageState extends State<CasePage> {
       _error = null;
     });
     try {
-      await widget.decide(one.orderId, outcome, _reason.text.trim());
+      await widget.decide(
+        one.orderId,
+        outcome,
+        _reason.text.trim(),
+        sellerPays: _sellerPays,
+      );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       debugPrint('Could not settle a problem: $e');
@@ -258,8 +287,19 @@ class _CasePageState extends State<CasePage> {
           Text(one.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           Text('Status: ${one.status}. The buyer paid $total.', style: quiet),
           const SizedBox(height: 16),
-          side(one.byBuyer ? buyer : seller, one.words),
-          side(one.byBuyer ? seller : buyer, one.answer),
+          if (one.bankReason case final reason?)
+            side(
+              'The buyer\u2019s bank is checking this payment',
+              'Reason: $reason. Answer it in Stripe, under Disputes'
+              '${one.answerBy == null ? '' : ', by ${DateFormat('d MMMM').format(one.answerBy!)}'}. '
+              'Use the photos and dates below. The seller\u2019s money stays on hold until then.\n\n'
+              'Fighting it costs another \u00a320, which you get back only if you win.'
+              '${one.totalPence < 2000 ? ' For a payment this small, accepting it is usually cheaper.' : ''}',
+            ),
+          if (one.canDecide) ...[
+            side(one.byBuyer ? buyer : seller, one.words),
+            side(one.byBuyer ? seller : buyer, one.answer),
+          ],
           if (one.photos.isNotEmpty) DeliveryPhotos(orderId: one.orderId, photos: one.photos),
           heading('What happened'),
           for (final event in one.events)
@@ -270,6 +310,7 @@ class _CasePageState extends State<CasePage> {
               ].join('  '),
               style: quiet,
             ),
+          if (one.canDecide) ...[
           heading('Your decision'),
           WordsField(
             label: 'Reason, which both of them see',
@@ -285,7 +326,18 @@ class _CasePageState extends State<CasePage> {
                 child: Text(error, style: quiet.copyWith(color: scheme.error)),
               ),
             ),
-          const SizedBox(height: 16),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('The seller caused this'),
+            subtitle: const Text(
+              'After a refund, they cover Stripe\u2019s card fee. Untick it if a carrier lost the '
+              'parcel, for example.',
+            ),
+            value: _sellerPays,
+            onChanged: _busy ? null : (now) => setState(() => _sellerPays = now ?? true),
+          ),
+          const SizedBox(height: 8),
           for (final (outcome, label, title, words) in [
             ('refund', 'Refund the buyer $total', 'Refund the buyer?',
               'The buyer gets $total back and the seller is not paid. This cannot be undone.'),
@@ -301,6 +353,7 @@ class _CasePageState extends State<CasePage> {
                 child: Text(label, textAlign: TextAlign.center),
               ),
             ),
+          ],
         ],
       ),
     );

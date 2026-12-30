@@ -79,6 +79,8 @@ class Order {
     this.problemWords = '',
     this.problemAnswer,
     this.cancelledByMarzNet = false,
+    this.cancelledByBank = false,
+    this.bankIsChecking = false,
     this.at,
   });
 
@@ -139,6 +141,8 @@ class Order {
       smallPence: pence(data['smallPence']),
       money: money is Map ? '${money['state']}' : null,
       cancelledByMarzNet: cancelled is Map && cancelled['by'] == 'marznet',
+      cancelledByBank: cancelled is Map && cancelled['by'] == 'bank',
+      bankIsChecking: data['dispute'] is Map && (data['dispute'] as Map)['state'] == 'open',
       refunded: refund is Map && refund['status'] == 'done',
       trackingUrl: link != null && link.isScheme('https') ? link : null,
       at: at is Timestamp ? at.toDate() : null,
@@ -199,6 +203,15 @@ class Order {
   final String problemWords;
   final String? problemAnswer;
   final bool cancelledByMarzNet;
+
+  /// The buyer asked their bank for the money back, and got it.
+  final bool cancelledByBank;
+
+  /// Their bank has not decided yet.
+  final bool bankIsChecking;
+
+  /// Whether the seller's money has to wait.
+  bool get onHold => hasProblem || bankIsChecking;
   final DateTime? at;
 
   int get totalPence => itemsPence + feePence + deliveryPence;
@@ -219,7 +232,13 @@ class Order {
       delivery?.method == DeliveryMethod.courier || delivery?.method == DeliveryMethod.collection;
   bool get isToLocker => delivery?.method == DeliveryMethod.inpost;
 
+  /// Nothing may be sent while the buyer's bank could take the money back. The
+  /// server refuses it too. What is already on its way carries on.
+  bool get waitsForBank =>
+      bankIsChecking && step != OrderStep.cancelled && step.rank < OrderStep.onTheWay.rank;
+
   String status({required bool selling}) => switch (step) {
+        _ when waitsForBank => selling ? 'On hold. Do not send it' : 'On hold while your bank checks',
         OrderStep.paid when isCollected =>
           selling ? 'Agree a time with the buyer' : 'Agree a time with the seller',
         OrderStep.paid => selling ? 'Ready for you to send' : 'Waiting for the seller to send it',
@@ -437,6 +456,7 @@ class _OrderPageState extends State<OrderPage> {
   bool get selling => widget.selling;
 
   bool get _canCancel => switch (order.step) {
+        _ when order.bankIsChecking => false,
         OrderStep.paid || OrderStep.ready => true,
         OrderStep.onTheWay ||
         OrderStep.atLocker ||
@@ -448,6 +468,11 @@ class _OrderPageState extends State<OrderPage> {
 
   String get _explained {
     final step = order.step;
+    if (step == OrderStep.cancelled && order.cancelledByBank) {
+      return selling
+          ? 'The buyer\u2019s bank gave them their money back. Do not send this.'
+          : 'Your bank gave you your money back.';
+    }
     if (step == OrderStep.cancelled) {
       final who = order.cancelledByMarzNet
           ? 'MarzNet settled this with a refund.'
@@ -468,6 +493,13 @@ class _OrderPageState extends State<OrderPage> {
     }
     if (order.hasProblem) {
       return 'A problem was reported. The money for this order is on hold until it is settled.';
+    }
+    if (order.bankIsChecking) {
+      return selling
+          ? 'The buyer asked their bank about this payment. Your money is on hold while MarzNet '
+              'answers the bank, which can take up to three months.'
+              '${order.waitsForBank ? ' You can send this only if the bank agrees with you.' : ''}'
+          : 'Your bank is checking this payment. It will tell you what it decides.';
     }
     if (step == OrderStep.attempted) {
       final again = order.nextTry;
@@ -633,7 +665,30 @@ class _OrderPageState extends State<OrderPage> {
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          Text(_explained, style: quiet),
+          if (order.bankIsChecking && step != OrderStep.cancelled)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: scheme.errorContainer,
+                borderRadius: BorderRadius.circular(AppRadius.control),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ExcludeSemantics(child: Icon(Icons.pause_circle_outline, color: scheme.onErrorContainer)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      _explained,
+                      style: TextStyle(fontSize: 16, height: 1.45, color: scheme.onErrorContainer),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Text(_explained, style: quiet),
           if (order.hasProblem) ...[
             const SizedBox(height: 12),
             Text(
@@ -664,7 +719,7 @@ class _OrderPageState extends State<OrderPage> {
               padding: const EdgeInsets.only(top: 16),
               child: PrimaryButton(label: 'I have it', busy: _busy, onPressed: _haveIt),
             ),
-          if (selling && order.isCollected && step == OrderStep.paid) ...[
+          if (selling && order.isCollected && step == OrderStep.paid && !order.waitsForBank) ...[
             const SizedBox(height: 16),
             OutlinedButton(
               onPressed: _busy ? null : () => _do(() => widget.step('markCollected', order.id)),
@@ -740,10 +795,15 @@ class _OrderPageState extends State<OrderPage> {
               ),
             ),
           if (order.photos.isNotEmpty) DeliveryPhotos(orderId: order.id, photos: order.photos),
-          if (order.isLocal && selling && step.rank >= 0 && step != OrderStep.delivered)
+          if (order.isLocal &&
+              selling &&
+              step.rank >= 0 &&
+              step != OrderStep.delivered &&
+              !order.waitsForBank)
             DeliverOrder(order: order, step: widget.step),
           if (selling &&
               step == OrderStep.paid &&
+              !order.waitsForBank &&
               delivery != null &&
               !order.isLocal &&
               !order.isCollected) ...[
@@ -865,6 +925,14 @@ class _CancelDialogState extends State<_CancelDialog> {
                     : 'You have already sent this. The buyer gets $money back and you are not paid, '
                         'even if the parcel still reaches them.',
           ),
+          if (widget.selling)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Text(
+                'You cover what Stripe charged for the payment, about 1.5% plus 20p. It comes off '
+                'your next payment.',
+              ),
+            ),
           const SizedBox(height: 16),
           WordsField(
             label: widget.selling ? 'Tell the buyer why' : 'Tell the seller why, if you like',

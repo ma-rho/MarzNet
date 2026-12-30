@@ -124,6 +124,22 @@ test('nobody is written to without a checked address, or off the test list', asy
 const queue = (id, uid, template = 'delivered', params = { orderNumber: '1042' }) =>
   db.doc(`outbox/${id}`).set({ uid, template, params, status: 'queued', tries: 0 });
 
+test('an email that someone turned off is not sent, and the rest are', async () => {
+  const choices = db.doc(`users/${cat.uid}/private/emails`);
+  await choices.set({ deliveries: false });
+  const before = sent().length;
+  await queue('off', cat.uid);
+  assert.equal((await outbox('off', 'skipped')).problem, 'turnedOff');
+  await queue('sale', cat.uid, 'itemSold');
+  await outbox('sale', 'sent');
+  // There is no switch for these, whatever is stored.
+  await choices.set({ deliveries: false, refunded: false });
+  await queue('refund', cat.uid, 'refunded');
+  await outbox('refund', 'sent');
+  assert.equal(sent().length, before + 2);
+  await choices.delete();
+});
+
 test('a fault at Brevo keeps the email, and a refusal ends it', async () => {
   answer = (ask) => (ask.path === '/smtp/email' ? [503, { code: 'down', message: 'cat@x.test' }] : null);
   await queue('later', cat.uid);

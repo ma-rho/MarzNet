@@ -12,7 +12,7 @@ import { id, InputError, text, type Input } from './input.js';
 import { hide, liveOf, routesKey, share } from './live.js';
 import { arrive, attempt, confirm, mine, readProof, setOff } from './local.js';
 import { tell } from './notifications.js';
-import { theirs, whatOf } from './orders.js';
+import { mayStart, theirs, whatOf } from './orders.js';
 import { tidyPostcode } from './postcodes.js';
 import { functionUrl } from './stripe.js';
 
@@ -42,6 +42,7 @@ export const makeDriverLink = endpoint(async (uid, input) => {
   if (!['paid', 'ready', 'attempted', 'on_the_way', 'arrived'].includes(order.status)) {
     throw new HttpsError('failed-precondition', 'This order is not waiting to be delivered.');
   }
+  if (!['on_the_way', 'arrived'].includes(order.status)) mayStart(order);
   await stopLinks(ref.id);
   const token = randomBytes(32).toString('base64url');
   const expiresAt = Timestamp.fromMillis(Date.now() + linkLasts);

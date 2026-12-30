@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { FieldValue, getFirestore, Timestamp, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { projectID } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/scheduler';
+import { takeFrom } from './charges.js';
 import { currentFees, type Fees } from './fees.js';
 import { tell } from './notifications.js';
 import { note, whatOf } from './orders.js';
@@ -24,7 +25,7 @@ const day = 24 * hour;
 /** How long a buyer has to report a problem. */
 export const reportFor = 48 * hour;
 /** On the test project the wait is short, so that it can be tried in one sitting. */
-const tried = () => projectID.value() !== 'marznet-live' && process.env.FUNCTIONS_EMULATOR !== 'true';
+export const tried = () => projectID.value() !== 'marznet-live' && process.env.FUNCTIONS_EMULATOR !== 'true';
 const holdFor = () => (tried() ? 5 * 60_000 : reportFor);
 
 /** Without a PIN or a carrier's word, the buyer says that they have it. After this long, silence is a yes. */
@@ -42,6 +43,9 @@ const pounds = (pence: number) => `\u00a3${(pence / 100).toFixed(2)}`;
 const soon = () => Math.floor(Date.now() / 600_000);
 const sellerOf = (uid: string) => getFirestore().doc(`users/${uid}/private/seller`);
 const london = (date: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'Europe/London' }).format(date);
+
+/** Nothing moves while MarzNet settles a problem, or a bank checks the payment. */
+const onHold = (order: DocumentData) => order.problem?.open === true || order.dispute?.state === 'open';
 
 /** What every order gets when it reaches the buyer, however that is known. */
 export const nowDelivered = (now = Date.now()) => ({
@@ -107,7 +111,7 @@ interface Payout extends Made { arrival_date?: number; destination?: { last4?: s
 async function release(ref: DocumentReference, now: number) {
   const order = await getFirestore().runTransaction(async (transaction) => {
     const found = (await transaction.get(ref)).data()!;
-    if (found.status !== 'delivered' || found.problem?.open || found.refund || !['moving', undefined].includes(found.money?.state)) {
+    if (found.status !== 'delivered' || onHold(found) || found.refund || !['moving', undefined].includes(found.money?.state)) {
       transaction.update(ref, { releaseAt: FieldValue.delete() });
       return null;
     }
@@ -185,19 +189,25 @@ export async function preparePayments(now = Date.now()) {
   const released = await db.collection('orders').where('money.state', '==', 'released').limit(1000).get();
   const bySeller = new Map<string, DocumentReference[]>();
   for (const { ref, ...one } of released.docs.map((found) => ({ ref: found.ref, data: found.data() }))) {
-    if (one.data.problem?.open) continue;
+    if (onHold(one.data)) continue;
     bySeller.set(one.data.sellerId, [...bySeller.get(one.data.sellerId) ?? [], ref]);
   }
   const month = london(now, { year: 'numeric', month: 'long' });
   for (const [sellerId, refs] of bySeller) {
     await db.runTransaction(async (transaction) => {
       const [seller, ...orders] = await transaction.getAll(sellerOf(sellerId), ...refs.slice(0, mostOrders));
-      const ready = orders.filter((one) => one.data()?.money?.state === 'released' && !one.data()?.problem?.open);
+      const ready = orders.filter((one) => one.data()?.money?.state === 'released' && !onHold(one.data()!));
       if (ready.length === 0) return;
       const ordersPence = ready.reduce((sum, one) => sum + one.data()!.money.pence, 0);
       const oldest = Math.min(...ready.map((one) => one.data()!.money.releasedAt.toMillis()));
       const terms = readyToPay(ordersPence, now - oldest, seller!.data()?.chargedMonth === month, fees);
       if (!terms) return;
+      // Costs that this seller covers. A tiny payment is left alone.
+      const owed = ordersPence < leastPayment ? [] : (await transaction.get(
+        db.collection('sellerCharges').where('sellerId', '==', sellerId).where('state', '==', 'due').limit(50),
+      )).docs.sort((a, b) => a.data().at.toMillis() - b.data().at.toMillis());
+      const taken = takeFrom(ordersPence - terms.feePence, owed.map((one) => ({ id: one.id, left: one.data().left })));
+      const chargesPence = taken.reduce((sum, one) => sum + one.left, 0);
       const payout = db.collection('payouts').doc();
       const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now).replaceAll('-', '');
       transaction.create(payout, {
@@ -207,10 +217,19 @@ export async function preparePayments(now = Date.now()) {
         lines: ready.map((one) => ({
           orderId: one.id, number: one.data()!.number, name: whatOf(one.data()!).name, pence: one.data()!.money.pence, transferId: one.data()!.money.transferId,
         })),
-        ordersPence, feePence: terms.feePence, totalPence: ordersPence - terms.feePence, month,
+        charges: taken.map(({ id, left }) => {
+          const { orderId, number, name, kind } = owed.find((one) => one.id === id)!.data();
+          return { orderId, number, name, kind, pence: left };
+        }),
+        ordersPence, feePence: terms.feePence, chargesPence, totalPence: ordersPence - terms.feePence - chargesPence, month,
         state: 'making', createdAt: Timestamp.fromMillis(now),
       });
       for (const one of ready) transaction.update(one.ref, { 'money.state': 'paying', 'money.payoutId': payout.id });
+      for (const { id, left } of taken) {
+        const one = owed.find((found) => found.id === id)!;
+        const rest = one.data().left - left;
+        transaction.update(one.ref, { left: rest, ...(rest === 0 && { state: 'taken' }), payoutId: payout.id });
+      }
       if (terms.feePence > 0) transaction.update(seller!.ref, { chargedMonth: month });
     });
   }
@@ -218,9 +237,9 @@ export async function preparePayments(now = Date.now()) {
 
 const billOf = (payout: DocumentData) => payout.lines as { orderId: string; pence: number; transferId: string }[];
 
-/** Takes the monthly charge out of the seller's share, a part from each order if it must. */
+/** Takes the monthly charge, and any costs, out of the seller's share, a part from each order if it must. */
 async function takeFee(id: string, payout: DocumentData) {
-  let left = payout.feePence as number;
+  let left = payout.feePence + (payout.chargesPence ?? 0) as number;
   for (const { transferId, pence } of billOf(payout)) {
     if (left <= 0) return;
     const path = `/transfers/${transferId}/reversals`;
@@ -277,6 +296,7 @@ async function pay(ref: DocumentReference) {
       email: { template: 'payoutSent', params: {
         invoice: payout.number, orderCount: String(billOf(payout).length), ordersTotal: pounds(payout.ordersPence),
         ...(payout.feePence > 0 && { monthlyCharge: `-${pounds(payout.feePence)}`, month: payout.month }),
+        ...(payout.chargesPence > 0 && { costs: `-${pounds(payout.chargesPence)}` }),
         total: pounds(payout.totalPence), ...(bankEnding && { bankEnding }), ...(expected && { expected }),
       } },
     });

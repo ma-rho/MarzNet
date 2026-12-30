@@ -1,9 +1,10 @@
-import { FieldValue, getFirestore, Timestamp, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError, onRequest } from 'firebase-functions/https';
 import { live, ukDay } from './delivery.js';
 import { endpoint } from './endpoint.js';
 import type { EmailName } from './email/templates.js';
 import { InputError, id, text, type Input } from './input.js';
+import { chargeSeller } from './charges.js';
 import { stopSharing } from './live.js';
 import { askTheBuyer, bringBack, finish, neverPaid, nowDelivered } from './money.js';
 import { tell } from './notifications.js';
@@ -168,11 +169,20 @@ export const markSent = endpoint(async (uid, input) => {
   if (order.delivery.method === 'local') throw new HttpsError('failed-precondition', 'Update the app, then press Start delivery.');
   if (isLive(order) && !order.label?.parcelId) throw new HttpsError('failed-precondition', 'Get the label first.');
   await getFirestore().runTransaction(async (transaction) => {
-    if ((await transaction.get(ref)).data()!.status === 'cancelled') throw new HttpsError('failed-precondition', 'This order was cancelled. Do not send it.');
+    const now = (await transaction.get(ref)).data()!;
+    if (now.status === 'cancelled') throw new HttpsError('failed-precondition', 'This order was cancelled. Do not send it.');
+    mayStart(now);
     await moveOn(transaction, ref, 'on_the_way', 'seller', link ? { 'tracking.url': link } : {});
   });
   return {};
 });
+
+/** Nothing is sent while the buyer's bank may take the money back. What is already on its way carries on. */
+export function mayStart(order: DocumentData) {
+  if (order.dispute?.state === 'open') {
+    throw new HttpsError('failed-precondition', 'The buyer\u2019s bank is checking this payment. Do not send anything until it is settled.');
+  }
+}
 
 /** The seller says that the buyer came for it. The buyer still has to agree. */
 export const markCollected = endpoint(async (uid, input) => {
@@ -181,6 +191,7 @@ export const markCollected = endpoint(async (uid, input) => {
   await getFirestore().runTransaction(async (transaction) => {
     const order = (await transaction.get(ref)).data()!;
     if (order.delivery.method !== 'collection' || order.status !== 'paid') throw new HttpsError('failed-precondition', 'This order is not waiting to be collected.');
+    mayStart(order);
     transaction.update(ref, { status: 'arrived', ...askTheBuyer() });
     note(transaction, ref, 'collected', 'seller');
     tell(transaction, {
@@ -234,6 +245,7 @@ export const cancelOrder = endpoint(async (uid, input) => {
     // Pressed twice.
     if (now.status === 'cancelled') return;
     if (now.status === 'delivered') throw new HttpsError('failed-precondition', 'This order has already arrived.');
+    if (now.dispute?.state === 'open') throw new HttpsError('failed-precondition', 'The buyer\u2019s bank is checking this payment, so it cannot be refunded a second time.');
     if (by === 'buyer' && !['paid', 'ready'].includes(now.status)) {
       throw new HttpsError('failed-precondition', 'This is already on its way, so it can no longer be cancelled. Message the seller.');
     }
@@ -251,6 +263,8 @@ export const cancelOrder = endpoint(async (uid, input) => {
       status: 'cancelled',
       cancelled: { by, reason, at: FieldValue.serverTimestamp() },
       refund: { status: 'pending', pence: now.totalPence },
+      // The buyer gets everything back, so whoever cancels bears what it cost.
+      ...(by === 'seller' && { cost: 'due' }),
     });
     // A PIN for a cancelled order opens nothing.
     transaction.delete(ref.collection('private').doc('buyer'));
@@ -273,6 +287,7 @@ export const cancelOrder = endpoint(async (uid, input) => {
     }
   });
   await payBack(ref).catch((error) => console.error(`Order ${ref.id} is still to be refunded:`, why(error)));
+  await chargeSeller(ref).catch((error) => console.error(`The cost of order ${ref.id} is not known yet:`, why(error)));
   if (order.label?.shipmentId) await cancelLabel(order.label.shipmentId).catch((error) => console.error('Label not cancelled:', why(error)));
   return {};
 }, { secrets: [stripeKey, shippingKey], timeoutSeconds: 60 });
@@ -297,6 +312,10 @@ export async function payBackRest() {
   const returning = await getFirestore().collection('orders').where('money.state', '==', 'returning').limit(20).get();
   for (const order of returning.docs) {
     await bringBack(order.ref).catch((error) => console.error(`The seller still has the money for order ${order.id}:`, why(error)));
+  }
+  const costs = await getFirestore().collection('orders').where('cost', '==', 'due').limit(20).get();
+  for (const order of costs.docs) {
+    await chargeSeller(order.ref).catch((error) => console.error(`The cost of order ${order.id} is not known yet:`, why(error)));
   }
   const waiting = await getFirestore().collection('orders').where('refund.status', '==', 'pending').limit(20).get();
   for (const order of waiting.docs) {

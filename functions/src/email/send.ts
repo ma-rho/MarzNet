@@ -3,7 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { onDocumentCreated } from 'firebase-functions/firestore';
 import { brevo, BrevoError, brevoKey } from './brevo.js';
 import { mayWriteTo, prepare, sender, sha, support } from './setup.js';
-import { designs, type EmailName } from './templates.js';
+import { designs, type Design, type EmailName } from './templates.js';
 
 const giveUpAfter = 23 * 60 * 60 * 1000;
 
@@ -11,6 +11,14 @@ const giveUpAfter = 23 * 60 * 60 * 1000;
 export function sendKey(id: string) {
   const hash = sha(id);
   return [hash.slice(0, 8), hash.slice(8, 12), `4${hash.slice(13, 16)}`, `8${hash.slice(17, 20)}`, hash.slice(20, 32)].join('-');
+}
+
+/** Whether they left this kind of email on. It is on until they say otherwise. */
+async function wants(uid: string, name: EmailName) {
+  const { choice } = designs[name] as Design;
+  if (!choice) return true;
+  const stored = await getFirestore().doc(`users/${uid}/private/emails`).get();
+  return stored.data()?.[choice] !== false;
 }
 
 /** Why an email is not sent, or the address to send it to. */
@@ -52,6 +60,10 @@ export const sendEmail = onDocumentCreated({
   const name = email.template as EmailName;
   if (!Object.hasOwn(designs, name)) {
     await ref.update({ status: 'failed', problem: 'noTemplate' });
+    return;
+  }
+  if (!(await wants(String(email.uid), name))) {
+    await ref.update({ status: 'skipped', problem: 'turnedOff' });
     return;
   }
   const to = await recipient(String(email.uid));

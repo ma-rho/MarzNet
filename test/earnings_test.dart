@@ -58,6 +58,9 @@ void main() {
           _order('courier', 'delivered', {'money': {'state': 'paid'}}),
         ]),
         payments: () => Stream.value([_payment]),
+        owed: () => Stream.value([
+          (orderId: 'o9', number: 'ZZ', name: 'Jug', isDispute: false, pence: 57),
+        ]),
       ),
     );
     await tester.pump();
@@ -66,6 +69,8 @@ void main() {
     expect(find.text('Goes to your bank on Friday 1 January.'), findsOneWidget);
     expect(find.textContaining('one £1.25 charge in any month'), findsOneWidget);
 
+    expect(find.textContaining('Refund cost: Jug'), findsOneWidget);
+    expect(find.text('£0.57'), findsOneWidget);
     await tester.tap(find.text('£27.75'));
     await tester.pumpAndSettle();
     expect(find.text('MN-20261228-12345'), findsOneWidget);
@@ -140,7 +145,8 @@ void main() {
               'events': [{'what': 'on_the_way', 'by': 'seller', 'at': '2026-12-28T10:00:00Z'}],
             }),
         ],
-        decide: (id, outcome, words) async => said.add('$id $outcome $words'),
+        decide: (id, outcome, words, {sellerPays = true}) async =>
+            said.add('$id $outcome $words $sellerPays'),
       ),
     );
     await tester.pumpAndSettle();
@@ -151,13 +157,81 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Give a reason first, in a few words.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'The photo shows a chip.');
+    await tester.tap(find.text('The seller caused this'));
+    await tester.pump();
     await tester.tap(find.text('Refund the buyer £7.43'));
     await tester.pumpAndSettle();
     expect(said, isEmpty, reason: 'it asks first');
     await tester.tap(find.text('Yes, do it'));
     await tester.pumpAndSettle();
-    expect(said, ['o1 refund The photo shows a chip.']);
+    expect(said, ['o1 refund The photo shows a chip. false']);
     expect(find.text('Nothing to settle'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a bank dispute shows to the seller, and staff answer it in Stripe', (tester) async {
+    await _show(
+      tester,
+      OrderPage(
+        order: _order('courier', 'paid', {'dispute': {'state': 'open'}}),
+        selling: true,
+        watch: (_) => const Stream.empty(),
+        track: (_) async {},
+        watchLive: (_) => const Stream<LivePosition?>.empty(),
+      ),
+    );
+    expect(find.text('On hold. Do not send it'), findsOneWidget);
+    expect(find.text('Cancel this order'), findsNothing);
+    expect(find.text('Mark as on the way'), findsNothing);
+    // No way to start, however it is delivered. One on its way can be finished.
+    for (final (method, status, start) in [
+      ('local', 'paid', 'Start delivery'),
+      ('local', 'ready', 'Send a driver instead'),
+      ('local', 'on_the_way', 'I have arrived'),
+      ('collection', 'paid', 'The buyer has collected it'),
+    ]) {
+      for (final held in [true, false]) {
+        await _show(
+          tester,
+          OrderPage(
+            order: _order(method, status, {if (held) 'dispute': {'state': 'open'}}),
+            selling: true,
+            watch: (_) => const Stream.empty(),
+            track: (_) async {},
+            watchLive: (_) => const Stream<LivePosition?>.empty(),
+          ),
+        );
+        final open = !held || status == 'on_the_way';
+        expect(find.text(start), open ? findsOneWidget : findsNothing, reason: '$method $status $held');
+      }
+    }
+    await _show(
+      tester,
+      CasePage(
+        decide: (_, __, ___, {sellerPays = true}) async {},
+        one: Case.read(const {
+          'orderId': 'o1', 'number': 'AB12CD-1', 'name': 'Tin mug', 'status': 'delivered',
+          'buyer': 'bea', 'seller': 'sam', 'by': null, 'words': null, 'canDecide': false,
+          'bank': {'reason': 'product_not_received', 'answerBy': '2027-01-10T12:00:00Z'},
+        }),
+      ),
+    );
+    expect(find.textContaining('product not received. Answer it in Stripe'), findsOneWidget);
+    expect(find.textContaining('by 10 January'), findsOneWidget);
+    expect(find.textContaining('Refund the buyer'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an invoice lists what a failed order cost', (tester) async {
+    final payment = Payment.read({
+      'number': 'MN-1', 'lines': <Object>[], 'ordersPence': 2300, 'feePence': 0, 'totalPence': 243,
+      'charges': [{'orderId': 'o9', 'number': 'ZZ-1', 'name': 'Jug', 'kind': 'dispute', 'pence': 2057}],
+      'month': 'December 2026', 'state': 'arrived', 'createdAt': Timestamp.now(),
+    });
+    await _show(tester, InvoicePage(payment: payment));
+    expect(find.text('Lost bank dispute'), findsOneWidget);
+    expect(find.text('-£20.57'), findsOneWidget);
+    expect(payment.asText, contains('Lost bank dispute, order ZZ-1: -£20.57'));
     expect(tester.takeException(), isNull);
   });
 }

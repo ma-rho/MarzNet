@@ -60,7 +60,7 @@ export async function stripe<T>(method: 'GET' | 'POST', path: string, values: { 
 export const functionUrl = (name: string) => `https://europe-west2-${projectID.value()}.cloudfunctions.net/${name}`;
 
 const heard = {
-  platform: ['payment_intent.succeeded', 'payment_intent.canceled'],
+  platform: ['payment_intent.succeeded', 'payment_intent.canceled', 'charge.dispute.created', 'charge.dispute.closed'],
   sellers: ['account.updated', 'payout.paid', 'payout.failed'],
 };
 let connected: Promise<void> | undefined;

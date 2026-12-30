@@ -79,6 +79,16 @@ service cloud.firestore {
         allow get: if isUser(userId);
       }
 
+      // Which emails they turned off. Receipts and safety have no switch.
+      match /private/emails {
+        allow get: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(['deliveries', 'sales', 'payments']) &&
+          request.resource.data.get('deliveries', true) is bool &&
+          request.resource.data.get('sales', true) is bool &&
+          request.resource.data.get('payments', true) is bool;
+      }
+
       // Which chats and activity this person has seen, for unread badges.
       match /private/reads {
         allow read, delete: if isUser(userId);
@@ -322,6 +332,10 @@ service cloud.firestore {
     }
     // What a seller was paid, and for which orders. It is their invoice.
     match /payouts/{payoutId} {
+      allow read: if request.auth != null && resource.data.sellerId == request.auth.uid;
+    }
+    // Stripe's costs that a seller covers, for an order they caused to fail.
+    match /sellerCharges/{chargeId} {
       allow read: if request.auth != null && resource.data.sellerId == request.auth.uid;
     }
     // What staff decided about problems, and why. Nobody can change it.
