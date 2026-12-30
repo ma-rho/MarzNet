@@ -362,6 +362,15 @@ service cloud.firestore {
     match /settings/fees {
       allow get: if true;
     }
+    // Where to write for help, and notices about anything that is broken.
+    match /settings/help {
+      allow get: if true;
+      allow create, update: if signedIn() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+        request.resource.data.keys().hasOnly(['support', 'notices']) &&
+        shortText(request.resource.data.support, 100) &&
+        request.resource.data.notices is list && request.resource.data.notices.size() <= 5;
+    }
     // What a seller was paid, and for which orders. It is their invoice.
     match /payouts/{payoutId} {
       allow read: if request.auth != null && resource.data.sellerId == request.auth.uid;

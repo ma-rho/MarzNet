@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/app/theme.dart';
+import 'package:myapp/pages/login_page.dart' show AgreeLine;
 import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -111,6 +112,8 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
                   Text(_error!, style: TextStyle(fontSize: 15, color: scheme.error)),
                 ],
                 const SizedBox(height: 24),
+                const AgreeLine(),
+                const SizedBox(height: 16),
                 PrimaryButton(label: 'Continue', busy: _saving, onPressed: _save),
               ],
             ),

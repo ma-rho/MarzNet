@@ -305,7 +305,7 @@ async function pay(ref: DocumentReference) {
 
 const refused = (transaction: Transaction, id: string, payout: DocumentData, once: string) => tell(transaction, {
   uid: payout.sellerId, event: `${id}-refused-${once}`, kind: 'account',
-  inApp: { title: 'Your payment did not go through', body: `${pounds(payout.totalPence)} could not reach your bank. Open Settings, then Selling, to check your details with Stripe. We try again next week.` },
+  inApp: { title: 'Your payment did not go through', body: `${pounds(payout.totalPence)} could not reach your bank. Open the menu on your profile, then Sell on MarzNet, to check your details with Stripe. We try again next week.` },
 });
 
 export async function sendPayments() {

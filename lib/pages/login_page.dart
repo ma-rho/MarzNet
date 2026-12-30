@@ -5,6 +5,7 @@ import 'package:myapp/app/session.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/auth_service.dart';
+import 'package:myapp/settings/legal_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/main_logo_widget.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -263,7 +264,9 @@ class _LoginPageState extends State<LoginPage> {
         _emailField(),
         const SizedBox(height: 14),
         _passwordField(hint: AutofillHints.newPassword, onSubmitted: _signUp),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
+        const AgreeLine(),
+        const SizedBox(height: 16),
         PrimaryButton(label: 'Create account', busy: _busy, onPressed: _signUp),
         const SizedBox(height: 12),
         GoogleButton(onPressed: _busy ? null : _signInWithGoogle),
@@ -332,6 +335,42 @@ String authErrorMessage(String code, String? fallback) => switch (code) {
       'network-request-failed' => 'No connection. Check your internet and try again.',
       _ => fallback ?? 'Something went wrong. Please try again.',
     };
+
+/// What creating an account means, with links to read it.
+class AgreeLine extends StatelessWidget {
+  const AgreeLine({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final quiet = TextStyle(fontSize: 14, height: 1.4, color: scheme.onSurfaceVariant);
+    Widget link(LegalDocument document, String text) => TextButton(
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            minimumSize: const Size(0, 44),
+            textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+          onPressed: () => openLegal(context, document),
+          child: Text(text),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'You must be ${LegalDetails.minimumAge} or over. By creating an account you agree to our '
+          'terms, and to how we use your information.',
+          style: quiet,
+        ),
+        Wrap(
+          children: [
+            link(LegalDocument.terms, 'Terms of use'),
+            link(LegalDocument.privacy, 'Privacy policy'),
+          ],
+        ),
+      ],
+    );
+  }
+}
 
 class _Title extends StatelessWidget {
   const _Title(this.text);

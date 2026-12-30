@@ -449,7 +449,7 @@ class InvoicePage extends StatelessWidget {
           ),
           if (payment.state == 'failed')
             Text(
-              'Open Settings, then Selling, to check your bank details with Stripe. MarzNet tries '
+              'Open Sell on MarzNet in your menu to check your bank details with Stripe. MarzNet tries '
               'again on Friday.',
               style: quiet,
             ),
