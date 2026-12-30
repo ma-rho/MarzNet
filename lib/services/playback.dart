@@ -24,9 +24,9 @@ abstract final class Playback {
 
 /// Plays one video or piece of music, from the internet or a file on the phone.
 ///
-/// It plays only while [active], which is whether someone can see it, and
-/// stops for good after [maxPlays], so a phone left on a video does not keep
-/// downloading it.
+/// It plays only while [active], which is whether someone can see it. After
+/// [maxPlays] it stops, so a phone left on a video does not keep downloading
+/// it, and tells [onEnded], so a feed can move on.
 class ClipController extends ChangeNotifier {
   ClipController(this.url, {this.maxPlays = 3, this.isMusic = false, bool playWhenReady = true})
       : _wanted = playWhenReady {
@@ -64,6 +64,12 @@ class ClipController extends ChangeNotifier {
   Duration get position => _player?.value.position ?? Duration.zero;
   Duration get length => _player?.value.duration ?? Duration.zero;
   bool get _audible => isMusic || !Playback.muted.value;
+
+  /// Told each time it stops after its last play.
+  VoidCallback? onEnded;
+
+  /// Someone is busy with it, so its plays are counted from the start again.
+  void keepGoing() => _plays = 0;
 
   /// Gets the start of the clip ready without playing it.
   Future<void> load() => _loading ??= _load();
@@ -151,6 +157,7 @@ class ClipController extends ChangeNotifier {
 
   void _follow() {
     final value = _player!.value;
+    var justEnded = false;
     if (value.hasError && !_failed) {
       _failed = true;
       Playback._release(this);
@@ -160,13 +167,14 @@ class ClipController extends ChangeNotifier {
           maxPlays > 1 && _lastPosition - value.position > value.duration * 0.5;
       if (restarted) _plays++;
       if (value.isCompleted || _plays >= maxPlays) {
-        _ended = true;
+        justEnded = _ended = true;
         _player!.pause();
         Playback._release(this);
       }
     }
     _lastPosition = value.position;
     _notify();
+    if (justEnded && _active) onEnded?.call();
   }
 
   void _notify() {

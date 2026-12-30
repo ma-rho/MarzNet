@@ -4,6 +4,7 @@ import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
+import 'package:myapp/widgets/swipe_away.dart';
 
 /// Opens [photos] full screen at [start]. Gives back the one last looked at.
 Future<int> openPhotos(BuildContext context, List<PostMedia> photos, {int start = 0}) async {
@@ -21,7 +22,8 @@ Future<int> openPhotos(BuildContext context, List<PostMedia> photos, {int start 
 }
 
 /// Photos on their own. Pinch or double-tap to zoom, drag to look around,
-/// swipe sideways for the next and down to close.
+/// swipe sideways for the next and down to close. One photo on its own also
+/// closes with a swipe to the left.
 class PhotoViewerPage extends StatefulWidget {
   const PhotoViewerPage({super.key, required this.photos, this.start = 0});
 
@@ -53,6 +55,15 @@ class _PhotoViewerPageState extends State<PhotoViewerPage> {
     if ((before > 1) != (_fingers > 1)) setState(() {});
   }
 
+  Widget _photo(int index) => _ZoomablePhoto(
+        key: ValueKey(index),
+        photo: widget.photos[index],
+        label: widget.photos.length > 1 ? 'Photo ${index + 1} of ${widget.photos.length}' : 'Photo',
+        onZoomed: (zoomed) {
+          if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     final several = widget.photos.length > 1;
@@ -80,19 +91,18 @@ class _PhotoViewerPageState extends State<PhotoViewerPage> {
                   onPointerDown: (_) => _count(1),
                   onPointerUp: (_) => _count(-1),
                   onPointerCancel: (_) => _count(-1),
-                  child: PageView.builder(
+                  child: !several
+                      ? SwipeAway(
+                          enabled: !_zoomed && _fingers < 2,
+                          onClose: _close,
+                          child: _photo(0),
+                        )
+                      : PageView.builder(
                     controller: _pages,
                     physics: _zoomed || _fingers > 1 ? const NeverScrollableScrollPhysics() : null,
                     itemCount: widget.photos.length,
                     onPageChanged: (index) => setState(() => _index = index),
-                    itemBuilder: (context, index) => _ZoomablePhoto(
-                      key: ValueKey(index),
-                      photo: widget.photos[index],
-                      label: several ? 'Photo ${index + 1} of ${widget.photos.length}' : 'Photo',
-                      onZoomed: (zoomed) {
-                        if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-                      },
-                    ),
+                    itemBuilder: (context, index) => _photo(index),
                   ),
                 ),
               ),

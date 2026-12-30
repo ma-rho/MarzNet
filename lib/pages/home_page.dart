@@ -13,6 +13,7 @@ import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/creators.dart';
+import 'package:myapp/widgets/feed_video.dart' show MediaFinished;
 import 'package:myapp/widgets/main_logo_widget.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -34,6 +35,8 @@ class _HomePageState extends State<HomePage> {
   final _scroll = ScrollController();
   bool _following = false;
   Set<String> _followedInFeed = const {};
+  final _tabs = GlobalKey();
+  DateTime _touchedAt = DateTime.now();
 
   late Stream<Map<String, Map<String, dynamic>>> _storyRecords = StoryService.watch();
 
@@ -81,6 +84,34 @@ class _HomePageState extends State<HomePage> {
     if (_followingFeed.isFresh || changed) _followingFeed.refresh();
   }
 
+  /// Goes on to the next post once a video, or a sound with photos, has played
+  /// three times. Only when nobody touched anything meanwhile.
+  bool _moveOn(MediaFinished finished, BuildContext post) {
+    final box = post.findRenderObject();
+    final top = _tabs.currentContext?.findRenderObject() as RenderBox? ??
+        context.findRenderObject() as RenderBox?;
+    if (box is! RenderBox ||
+        top == null ||
+        !_scroll.hasClients ||
+        _scroll.position.isScrollingNotifier.value ||
+        DateTime.now().difference(_touchedAt) < finished.lasted ||
+        !(ModalRoute.of(context)?.isCurrent ?? true) ||
+        !TickerMode.valuesOf(context).enabled ||
+        // A screen reader would lose its place.
+        MediaQuery.accessibleNavigationOf(context)) {
+      return true;
+    }
+    final header = top.localToGlobal(Offset(0, _tabs.currentContext == null ? 0 : top.size.height)).dy;
+    final next = _scroll.offset + box.localToGlobal(Offset(0, box.size.height)).dy - header;
+    final to = next.clamp(_scroll.offset, _scroll.position.maxScrollExtent).toDouble();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(to);
+    } else {
+      _scroll.animateTo(to, duration: const Duration(milliseconds: 420), curve: Curves.easeInOut);
+    }
+    return true;
+  }
+
   void _addStory() {
     final me = _me;
     if (me == null) {
@@ -118,7 +149,9 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(width: 4),
         ],
       ),
-      body: RefreshIndicator(
+      body: Listener(
+        onPointerDown: (_) => _touchedAt = DateTime.now(),
+        child: RefreshIndicator(
         onRefresh: () {
           HapticFeedback.lightImpact();
           // Starts the last 24 hours again from now.
@@ -133,6 +166,7 @@ class _HomePageState extends State<HomePage> {
             if (_me != null)
               PinnedHeaderSliver(
                 child: FeedTabs(
+                  key: _tabs,
                   labels: const ['For you', 'Following'],
                   selected: _following ? 1 : 0,
                   onSelected: (index) => _show(following: index == 1),
@@ -140,6 +174,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ListenableBuilder(listenable: _feed, builder: (context, _) => _posts()),
           ],
+        ),
         ),
       ),
     );
@@ -187,11 +222,16 @@ class _HomePageState extends State<HomePage> {
           return FeedEnd(feed: feed, message: 'You\u2019re all caught up.');
         }
         final post = feed.posts[position];
-        return PostWidget(
+        return Builder(
           key: ValueKey(post.id),
-          post: post.data,
-          postId: post.id,
-          showFollow: !_following,
+          builder: (context) => NotificationListener<MediaFinished>(
+            onNotification: (finished) => _moveOn(finished, context),
+            child: PostWidget(
+              post: post.data,
+              postId: post.id,
+              showFollow: !_following,
+            ),
+          ),
         );
       },
     );

@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/follow_service.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_list.dart';
@@ -20,6 +23,7 @@ import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
+import 'package:myapp/widgets/swipe_away.dart';
 import 'package:myapp/widgets/tag_pages.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 import 'package:myapp/widgets/when_watched.dart';
@@ -41,10 +45,10 @@ Future<void> openVideos(BuildContext context, FeedPost post, {FeedController? mo
 
 /// Orbit: videos one at a time, full screen. Swipe up for the next.
 class VideoFeedPage extends StatefulWidget {
-  const VideoFeedPage({super.key, required FeedPost this.first, this.more});
+  const VideoFeedPage({super.key, required FeedPost this.first, this.more}) : following = null;
 
   /// The Orbit tab: everyone's, newest first, with no way to close it.
-  const VideoFeedPage.tab({super.key, this.more}) : first = null;
+  const VideoFeedPage.tab({super.key, this.more, this.following}) : first = null;
 
   /// The video that was tapped. Null in the Orbit tab.
   final FeedPost? first;
@@ -53,18 +57,51 @@ class VideoFeedPage extends StatefulWidget {
   /// unless given.
   final FeedController? more;
 
+  /// Videos by people someone follows, for the Orbit tab.
+  final FeedController? following;
+
   @override
   State<VideoFeedPage> createState() => _VideoFeedPageState();
 }
 
 class _VideoFeedPageState extends State<VideoFeedPage> {
-  late final _more = widget.more ??
-      FeedController(() async => MergedPager(ofType('video'), pageSize: 8));
+  final String? _me = _signedIn();
+  late final _forYou = widget.more ??
+      FeedController(
+        () async => MergedPager(ofType('video'), pageSize: 8),
+        arrange: (page) => rankForYou(
+          page,
+          following: FollowService.instance.ids,
+          now: DateTime.now(),
+        ),
+      );
+  Set<String> _followedInFeed = const {};
+  late final _theirs = widget.following ??
+      FeedController(() async {
+        _followedInFeed = await FollowService.instance.load();
+        return MergedPager(postsBy(_followedInFeed), keep: (post) => post.isVideo, pageSize: 8);
+      });
+
+  /// Which of the two feeds is open. Each keeps its place.
+  bool _following = false;
+  final _pages = {false: PageController(), true: PageController()};
+  final _places = {false: 0, true: 0};
+  FeedController get _more => _following ? _theirs : _forYou;
+  int get _index => _places[_following]!;
+  set _index(int index) => _places[_following] = index;
+
+  static String? _signedIn() {
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      // Without Firebase, as when a test draws this.
+      return null;
+    }
+  }
 
   /// The video on screen and the ones either side of it. Nothing else is
   /// downloaded or kept in memory.
   final Map<String, ClipController> _clips = {};
-  int _index = 0;
   bool _watched = false;
 
   // The tab has sound, but the feeds it leaves behind stay as they were.
@@ -87,10 +124,13 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
   @override
   void initState() {
     super.initState();
-    _more
+    _forYou
       ..addListener(_changed)
       ..loadMore();
-    if (_isTab) postAdded.addListener(_more.refresh);
+    if (_isTab) {
+      _theirs.addListener(_changed);
+      postAdded.addListener(_forYou.refresh);
+    }
     _tend();
   }
 
@@ -113,13 +153,18 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
 
   @override
   void dispose() {
-    _more.removeListener(_changed);
+    _forYou.removeListener(_changed);
     if (_isTab) {
-      postAdded.removeListener(_more.refresh);
+      _theirs.removeListener(_changed);
+      if (widget.following == null) _theirs.dispose();
+      postAdded.removeListener(_forYou.refresh);
       final muted = _mutedElsewhere;
       if (_watched) scheduleMicrotask(() => Playback.muted.value = muted);
     }
-    if (widget.more == null) _more.dispose();
+    if (widget.more == null) _forYou.dispose();
+    for (final pages in _pages.values) {
+      pages.dispose();
+    }
     for (final clip in _clips.values) {
       clip.dispose();
     }
@@ -137,8 +182,50 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
     if (_posts.isEmpty && !_more.done && !_more.loading && !_more.failed) _more.loadMore();
   }
 
-  ClipController _clip(FeedPost post) =>
-      _clips.putIfAbsent(post.id, () => ClipController(_video(post)!.url));
+  ClipController _clip(FeedPost post) => _clips.putIfAbsent(
+        post.id,
+        () => ClipController(_video(post)!.url)..onEnded = _next,
+      );
+
+  /// Goes on once a video has played three times, unless something is open
+  /// above it or a finger is already moving the page.
+  void _next() {
+    final pages = _pages[_following]!;
+    if (!mounted ||
+        !_watched ||
+        !pages.hasClients ||
+        pages.position.isScrollingNotifier.value ||
+        _index + 1 >= _posts.length ||
+        !(ModalRoute.of(context)?.isCurrent ?? true) ||
+        // A screen reader would lose its place.
+        MediaQuery.accessibleNavigationOf(context)) {
+      return;
+    }
+    if (MediaQuery.disableAnimationsOf(context)) return pages.jumpToPage(_index + 1);
+    pages.nextPage(duration: const Duration(milliseconds: 380), curve: Curves.easeInOut);
+  }
+
+  /// Any touch counts as watching on purpose, so the three plays start again.
+  void _touched() {
+    final posts = _posts;
+    if (posts.isNotEmpty) _clips[posts[_index.clamp(0, posts.length - 1)].id]?.keepGoing();
+  }
+
+  void _show({required bool following}) {
+    if (_following == following) return;
+    HapticFeedback.selectionClick();
+    for (final clip in _clips.values) {
+      clip.active = false;
+    }
+    setState(() {
+      _following = following;
+      _tend();
+    });
+    if (!following) return;
+    final changed =
+        widget.following == null && !setEquals(_followedInFeed, FollowService.instance.ids);
+    if (_theirs.isFresh || changed) _theirs.refresh();
+  }
 
   /// Plays the video on screen, readies the next and lets go of the rest.
   void _tend() {
@@ -195,7 +282,9 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
           backgroundColor: Colors.black,
           body: WhenWatched(
             onChanged: _setWatched,
-            child: Stack(
+            child: Listener(
+              onPointerDown: (_) => _touched(),
+              child: _closable(Stack(
               // Full size while still loading, or it would not count as seen.
               fit: StackFit.expand,
               children: [
@@ -203,6 +292,8 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
                   Positioned.fill(child: _nothing())
                 else
                   PageView.builder(
+                    key: PageStorageKey<bool>(_following),
+                    controller: _pages[_following],
                     scrollDirection: Axis.vertical,
                     itemCount: posts.length,
                     onPageChanged: _turned,
@@ -225,8 +316,7 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
                             icon: const MarzIcon(MarzIcons.close, size: 22, shadow: true),
                             onPressed: () => Navigator.of(context).maybePop(),
                           ),
-                        const Spacer(),
-                        if (posts.isNotEmpty) const MuteButton(size: 22),
+                        Expanded(child: _whilePaused(posts)),
                         if (_isTab) const CreateButton(overVideo: true),
                         const SizedBox(width: 8),
                       ],
@@ -234,10 +324,64 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
                   ),
                 ),
               ],
+              )),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// A video that was opened from somewhere else closes with a swipe.
+  Widget _closable(Widget child) => _isTab
+      ? child
+      : SwipeAway(onClose: () => Navigator.of(context).maybePop(), child: child);
+
+  /// The two feeds and the sound, which make way while a video plays. Someone
+  /// who uses a screen reader always has them.
+  Widget _whilePaused(List<FeedPost> posts) {
+    final clip = posts.isEmpty ? null : _clip(posts[_index.clamp(0, posts.length - 1)]);
+    final controls = Row(
+      children: [
+        if (_isTab && (_me != null || widget.following != null))
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(left: 8),
+              child: Row(
+                children: [
+                  for (final (following, label) in [(false, 'For you'), (true, 'Following')])
+                    _FeedChoice(
+                      label: label,
+                      chosen: _following == following,
+                      onTap: () => _show(following: following),
+                    ),
+                ],
+              ),
+            ),
+          )
+        else
+          const Spacer(),
+        if (clip != null) const MuteButton(size: 22),
+      ],
+    );
+    if (clip == null) return controls;
+    return ListenableBuilder(
+      listenable: clip,
+      builder: (context, _) {
+        final shown = !clip.wanted || clip.ended || MediaQuery.accessibleNavigationOf(context);
+        return IgnorePointer(
+          ignoring: !shown,
+          child: ExcludeSemantics(
+            excluding: !shown,
+            child: AnimatedOpacity(
+              opacity: shown ? 1 : 0,
+              duration: const Duration(milliseconds: 150),
+              child: controls,
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -251,11 +395,52 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
       );
     }
     if (!_more.done) return const Center(child: OrbitLoader(size: 48, color: Colors.white));
+    if (_following) {
+      return EmptyState(
+        title: 'Nothing from people you follow',
+        message: 'Videos by people you follow show up here.',
+        actionLabel: 'Go to For you',
+        onAction: () => _show(following: false),
+      );
+    }
     return const EmptyState(
       title: 'Nothing in Orbit yet',
       message: 'Tap + to share the first video.',
     );
   }
+}
+
+/// One of Orbit's two feeds.
+class _FeedChoice extends StatelessWidget {
+  const _FeedChoice({required this.label, required this.chosen, required this.onTap});
+
+  final String label;
+  final bool chosen;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: chosen,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: chosen ? Colors.white : const Color(0xCCFFFFFF),
+                fontSize: 17,
+                fontWeight: chosen ? FontWeight.w700 : FontWeight.w500,
+                shadows: _shadow,
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 const _shadow = [Shadow(blurRadius: 8, color: Color(0x99000000))];
@@ -312,6 +497,10 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
           button: true,
           label: 'Video${caption.isEmpty ? '' : ', $caption'}. Tap to play or pause.',
           onTap: widget.clip.toggle,
+          customSemanticsActions: {
+            const CustomSemanticsAction(label: 'Turn sound on or off'): () =>
+                Playback.muted.value = !Playback.muted.value,
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.clip.toggle,
@@ -347,8 +536,9 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
           SafeArea(
             child: Align(
               alignment: Alignment.bottomCenter,
+              // Clear of the bar that can be dragged while it is paused.
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 4, 10),
+                padding: const EdgeInsets.fromLTRB(16, 0, 4, 34),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -528,24 +718,72 @@ class _Action extends StatelessWidget {
       );
 }
 
+/// How far the video is: a thin line while it plays, and something to drag
+/// while it is paused.
 class _Progress extends StatelessWidget {
   const _Progress({required this.clip});
 
   final ClipController clip;
 
+  static String _time(Duration time) =>
+      '${time.inMinutes}:${(time.inSeconds % 60).toString().padLeft(2, '0')}';
+
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-        child: ListenableBuilder(
-          listenable: clip,
-          builder: (context, _) {
-            final length = clip.length.inMilliseconds;
-            return LinearProgressIndicator(
-              minHeight: 2,
-              value: length == 0 ? 0 : (clip.position.inMilliseconds / length).clamp(0, 1),
-              color: Colors.white,
-              backgroundColor: const Color(0x40FFFFFF),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: clip,
+        builder: (context, _) {
+          final length = clip.length.inMilliseconds;
+          final done = length == 0 ? 0.0 : (clip.position.inMilliseconds / length).clamp(0.0, 1.0);
+          if (length == 0 || (clip.wanted && !clip.ended)) {
+            return ExcludeSemantics(
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                value: done,
+                color: Colors.white,
+                backgroundColor: const Color(0x40FFFFFF),
+              ),
             );
-          },
-        ),
+          }
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SliderTheme(
+                    data: const SliderThemeData(
+                      trackHeight: 3,
+                      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7),
+                      overlayShape: RoundSliderOverlayShape(overlayRadius: 16),
+                      activeTrackColor: Colors.white,
+                      inactiveTrackColor: Color(0x59FFFFFF),
+                      thumbColor: Colors.white,
+                      overlayColor: Color(0x33FFFFFF),
+                    ),
+                    child: Slider(
+                      value: done,
+                      semanticFormatterCallback: (value) =>
+                          '${_time(clip.length * value)} of ${_time(clip.length)}',
+                      onChanged: (value) => clip.seek(clip.length * value),
+                    ),
+                  ),
+                ),
+                ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Text(
+                      '${_time(clip.position)} / ${_time(clip.length)}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        shadows: _shadow,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       );
 }
