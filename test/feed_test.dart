@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/app_shell.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/discover_page.dart';
+import 'package:myapp/widgets/people_finder.dart';
 import 'package:myapp/pages/home_page.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_list.dart';
+import 'package:myapp/services/account_details.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/address_page.dart';
@@ -24,6 +25,7 @@ class CheckoutPage extends StatefulWidget {
     this.till = const Till(),
     this.onBought = _emptyCart,
     this.lockers = Server.findLockers,
+    this.mobile = _savedMobile,
   });
 
   final List<String> postIds;
@@ -32,6 +34,11 @@ class CheckoutPage extends StatefulWidget {
   final Future<String> Function(String uid) sellerName;
   final Till till;
   final Future<List<Locker>> Function(String addressId) lockers;
+
+  /// The number on this person's account, to start with.
+  final Future<String> Function() mobile;
+
+  static Future<String> _savedMobile() => const AccountDetails().phone();
 
   /// Told which items were paid for.
   final Future<void> Function(List<String> postIds) onBought;
@@ -121,9 +128,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
   }
 
   Future<void> _chooseLocker() async {
+    final mobile = _locker == null ? await widget.mobile() : null;
+    if (!mounted) return;
     final choice = await Navigator.of(context).push<LockerChoice>(
       MaterialPageRoute(
-        builder: (_) => LockerPage(find: () => widget.lockers(_addressId!), chosen: _locker),
+        builder: (_) => LockerPage(
+          find: () => widget.lockers(_addressId!),
+          chosen: _locker,
+          mobile: mobile,
+        ),
       ),
     );
     if (choice != null && mounted) setState(() => _locker = choice);

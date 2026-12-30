@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +12,7 @@ import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
+import 'package:myapp/widgets/people_finder.dart';
 import 'package:myapp/widgets/post_tile.dart';
 
 enum DiscoverCategory {
@@ -56,15 +56,6 @@ List<FeedPost> discoverResults(
       for (final post in posts)
         if (category.includes(post) && post.matches(query)) post,
     ];
-
-/// Usernames keep their capitals in the database and it only matches exact
-/// starts, so look for the likely spellings of what was typed.
-Set<String> usernameSpellings(String query) {
-  final typed = query.trim();
-  if (typed.isEmpty) return const {};
-  final lower = typed.toLowerCase();
-  return {typed, lower, typed.toUpperCase(), lower[0].toUpperCase() + lower.substring(1)};
-}
 
 /// Search, and everything people have shared, by kind.
 class DiscoverPage extends StatefulWidget {
@@ -143,20 +134,9 @@ class _DiscoverPageState extends State<DiscoverPage> {
     if (query.isEmpty) return;
     if (_category != DiscoverCategory.shop) unawaited(_feed.loadUpTo(_searchDepth));
     try {
-      final users = FirebaseFirestore.instance.collection('users');
-      final results = await Future.wait([
-        for (final spelling in usernameSpellings(query))
-          users
-              .where('username', isGreaterThanOrEqualTo: spelling)
-              .where('username', isLessThanOrEqualTo: '$spelling\uf8ff')
-              .limit(10)
-              .get(),
-      ]);
+      final people = await findPeople(query);
       if (!mounted || _query != query) return;
-      setState(() => _people = {
-            for (final result in results)
-              for (final user in result.docs) user.id: People.fromUser(user.data()),
-          });
+      setState(() => _people = people);
     } catch (e) {
       debugPrint('Could not search people: $e');
     }

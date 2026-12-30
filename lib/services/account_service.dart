@@ -85,6 +85,19 @@ class AccountService {
     });
   }
 
+  /// Changes the username alone.
+  Future<void> changeUsername({required String uid, required String username}) async {
+    final user = (await _user(uid).get()).data() ?? const {};
+    String saved(String field) => user[field] is String ? user[field] as String : '';
+    await updateProfile(
+      uid: uid,
+      name: saved('name'),
+      username: username,
+      profilePicUrl: saved('profilePicUrl'),
+      bio: saved('bio'),
+    );
+  }
+
   Future<void> updateProfile({
     required String uid,
     required String name,

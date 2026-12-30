@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:myapp/pages/chat_page.dart';
 import 'package:myapp/pages/cart_page.dart';
 import 'package:myapp/services/feed.dart' show blockedPeople;
+import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/report_sheet.dart';
 import 'package:myapp/widgets/storefront.dart';
@@ -38,6 +39,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       appBar: AppBar(
         title: const Text('Profile'),
         actions: [
+          const CreateButton(),
           const CartButton(),
           if (!isOwn)
             ValueListenableBuilder(

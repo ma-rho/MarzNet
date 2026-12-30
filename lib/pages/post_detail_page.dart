@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/shop/item_page.dart';
+import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_widget.dart';
 
@@ -37,7 +38,10 @@ class _PostDetailPageState extends State<PostDetailPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Post')),
+        appBar: AppBar(
+          title: const Text('Post'),
+          actions: const [CreateButton(), SizedBox(width: 4)],
+        ),
         body: ListenableBuilder(
           listenable: _more,
           builder: (context, _) => ListView.builder(
