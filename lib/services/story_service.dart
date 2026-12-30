@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:myapp/services/media_upload_service.dart';
+import 'package:myapp/services/profile_service.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/post_service.dart' show ChosenFile, PostService, ShareProgress;
 import 'package:myapp/services/video_prep.dart';
