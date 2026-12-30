@@ -27,7 +27,7 @@ class _Billing implements Billing {
   @override
   Future<Map<String, StoreProduct>> products(Set<String> ids) async => {
         if (sells)
-          for (final id in ids) id: (id: id, price: id == 'plus' ? '£5.49' : '£1.99'),
+          for (final id in ids) id: (id: id, price: id == 'plus' ? '£5.49' : id == 'one' ? '£1.99' : '£7.99'),
       };
   @override
   Future<void> buy(String id, {required String token, required bool once}) async =>
