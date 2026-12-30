@@ -352,3 +352,143 @@ test('sounds that belong to someone else are held back, and removed ones stay aw
   audd.broken = false;
   await db.doc(`staff/${ann.uid}`).delete();
 });
+
+test('a short sound needs no questions, and songs are turned away', async () => {
+  await db.doc(`limits/${ben.uid}`).delete();
+  const casual = (upload, change = {}) => ({ upload, lane: 'casual', title: 'Kettle', ...change });
+  const { id } = await ben.call('createSound', casual(await record(ben.uid, 'kettle', 1210)));
+  const sound = (await db.doc(`sounds/${id}`).get()).data();
+  assert.deepEqual([sound.lane, sound.artist, sound.allowReuse, sound.allowCommercial, sound.maxClipSeconds], ['casual', 'ben', true, false, 60]);
+  await fails(ben.call('changeSound', { id, allowCommercial: true }), 'invalid-argument', /do not sell/);
+
+  const long = join(tmpdir(), 'long.wav');
+  execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=f=1310:d=63', long]);
+  const path = `sound_uploads/${ben.uid}/long.wav`;
+  await adminStorage().bucket().file(path).save(readFileSync(long), { contentType: 'audio/wav' });
+  await fails(ben.call('createSound', casual(path)), 'invalid-argument', /60 seconds/);
+  audd.result = { title: 'Big Hit', artist: 'Famous' };
+  await fails(ben.call('createSound', casual(await record(ben.uid, 'sung', 1410))), 'invalid-argument', /Big Hit by Famous/);
+  audd.result = null;
+  assert.equal((await db.collection('sounds').where('creatorId', '==', ben.uid).where('title', '==', 'Kettle').get()).size, 1);
+});
+
+test('the sound in a video is checked, then kept, credited or silenced', async () => {
+  await Promise.all([ann, ben].map(({ uid }) => db.doc(`limits/${uid}`).delete()));
+  const at = (name) => join(tmpdir(), name);
+  /** A video with a tune of its own, where the app would put it. */
+  const film = async (uid, name, seed, seconds = 14) => {
+    writeFileSync(at(`${name}.raw`), song(seed, seconds));
+    execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc=s=180x320:d=${seconds}`,
+      '-f', 's16le', '-ar', String(songRate), '-ac', '1', '-i', at(`${name}.raw`), '-pix_fmt', 'yuv420p', '-c:a', 'aac', at(`${name}.mp4`)]);
+    return put(uid, `${name}.mp4`, readFileSync(at(`${name}.mp4`)), 'video/mp4');
+  };
+  const poster = 'https://example.com/p.jpg';
+  const video = (uid, url, change = {}) => ({
+    type: 'video', authorId: uid, caption: '', likes: [], commentCount: 0, mediaUrl: poster,
+    media: [{ kind: 'video', url, poster, width: 180, height: 320, seconds: 14 }], ...change,
+  });
+  const heard = (id) => db.doc(`videoChecks/${id}`).get().then((one) => one.data());
+  const share = async (uid, id, url, change) => {
+    await db.doc(`posts/${id}`).set(video(uid, url, change));
+    await until(`hearing ${id}`, () => heard(id));
+    return post(id);
+  };
+
+  // Someone's own talk or tune. Others can use it, and it is made once.
+  const mine = await film(ann.uid, 'mine', 81_001);
+  assert.deepEqual((await share(ann.uid, 'v-mine', mine)).audio, { state: 'clear' });
+  await fails(guest.call('soundFromVideo', { id: 'v-mine' }), 'unauthenticated');
+  await fails(ben.call('shareVideoSound', { id: 'v-mine', on: false }), 'not-found');
+  await ann.call('shareVideoSound', { id: 'v-mine', on: false });
+  await fails(ben.call('soundFromVideo', { id: 'v-mine' }), 'failed-precondition', /cannot be used/);
+  await ann.call('shareVideoSound', { id: 'v-mine', on: true });
+  const [one, two] = await Promise.all([ben, ann].map((who) => who.call('soundFromVideo', { id: 'v-mine' })));
+  assert.equal(one.id, two.id);
+  const made = (await db.doc(`sounds/${one.id}`).get()).data();
+  assert.deepEqual([made.creatorId, made.artist, made.status, made.allowReuse, made.allowCommercial, made.fromPost],
+    [ann.uid, 'ann', 'live', true, false, 'v-mine']);
+  assert.equal((await db.collection('sounds').where('fromPost', '==', 'v-mine').get()).size, 1);
+  assert.deepEqual([(await post('v-mine')).sound.id, (await post('v-mine')).media[0].url], [one.id, mine]);
+  // Each switch moves the other.
+  await ann.call('changeSound', { id: one.id, allowReuse: false });
+  assert.equal((await post('v-mine')).reuseOff, true);
+  await ann.call('shareVideoSound', { id: 'v-mine', on: true });
+  assert.equal((await db.doc(`sounds/${one.id}`).get()).data().allowReuse, true);
+
+  // The same tune in someone else's video names its creator.
+  const again = await film(ben.uid, 'again', 81_001);
+  assert.equal((await share(ben.uid, 'v-again', again)).sound.id, one.id);
+  // Until it is reported. Then every video with it goes quiet, the first one too.
+  await db.doc(`staff/${ben.uid}`).set({});
+  await ben.call('judgeSound', { id: one.id, status: 'disputed' });
+  await until('silence', async () => (await post('v-mine')).sound.silent && (await post('v-again')).sound.silent);
+  const quiet = (await post('v-again')).media[0].url;
+  assert.notEqual(quiet, again);
+  assert.equal((await fetch(quiet)).status, 200);
+  await ben.call('judgeSound', { id: one.id, status: 'live' });
+  await until('its return', async () => !(await post('v-mine')).sound.silent && (await post('v-again')).media[0].url === again);
+
+  // Deleting it from the library silences others, but not the video it came from.
+  await ann.call('deleteSound', { id: one.id });
+  await until('removal', async () => (await post('v-again')).sound.silent);
+  const left = await post('v-mine');
+  assert.deepEqual([left.sound, left.reuseOff, left.media[0].url], [undefined, true, mine]);
+
+  // A released song is silenced, and its poster can ask.
+  audd.result = { title: 'Big Hit', artist: 'Famous' };
+  const hit = await film(ben.uid, 'hit', 81_501);
+  const muted = await share(ben.uid, 'v-hit', hit);
+  assert.deepEqual(muted.audio, { state: 'muted' });
+  assert.notEqual(muted.media[0].url, hit);
+  assert.equal((await fetch(muted.media[0].url)).status, 200);
+  assert.match((await db.doc(`users/${ben.uid}/notifications/video-v-hit`).get()).data().body, /Big Hit by Famous/);
+  await fails(ann.call('soundFromVideo', { id: 'v-hit' }), 'failed-precondition');
+  await fails(ann.call('askAboutVideo', { id: 'v-hit', words: 'Mine' }), 'not-found');
+  await ben.call('askAboutVideo', { id: 'v-hit', words: 'I wrote it' });
+  await fails(ann.call('judgeVideo', { id: 'v-hit', answer: 'allow' }), 'permission-denied');
+  assert.deepEqual((await ben.call('staffSounds', {})).videos, [{ id: 'v-hit', like: 'Big Hit by Famous', words: 'I wrote it' }]);
+  await ben.call('judgeVideo', { id: 'v-hit', answer: 'allow' });
+  assert.deepEqual([(await post('v-hit')).audio, (await post('v-hit')).media[0].url], [{ state: 'allowed' }, hit]);
+  await fails(ann.call('soundFromVideo', { id: 'v-hit' }), 'failed-precondition');
+
+  // Stories too.
+  const tale = db.doc(`stories/${ben.uid}/items/sung`);
+  await tale.set({ audience: 'everyone', caption: '', media: video(ben.uid, await film(ben.uid, 'tale', 81_701)).media });
+  await until('hearing a story', async () => (await tale.get()).data().audio?.state === 'muted');
+
+  // A song in the background is left out when a library sound is added.
+  audd.result = null;
+  const { id: beatId } = await ann.call('createSound', beat(await record(ann.uid, 'over', 1510)));
+  audd.result = { title: 'Big Hit', artist: 'Famous' };
+  const photo = await put(ben.uid, 'p2.jpg', 'photo', 'image/jpeg');
+  await ben.call('sharePost', {
+    id: 'v-over', type: 'video', caption: '', sound: { id: beatId, startMs: 0, lengthMs: 10_000, volume: 100, ownVolume: 35 },
+    media: [{ kind: 'video', url: await film(ben.uid, 'over', 81_901), poster: photo, thumb: photo, width: 180, height: 320, seconds: 14 }],
+  });
+  assert.match((await db.doc(`users/${ben.uid}/notifications/video-v-over`).get()).data().title, /own sound is off/);
+
+  // Whole tracks shared as posts are checked too.
+  const track = await film(ben.uid, 'track', 82_301);
+  await db.doc('posts/v-track').set({ type: 'music', authorId: ben.uid, musicUrl: track, title: 'x', artist: '', caption: '', likes: [], commentCount: 0 });
+  await until('hearing a track', async () => (await post('v-track')).audio?.state === 'muted');
+  assert.equal((await post('v-track')).musicUrl, undefined);
+  await ben.call('askAboutVideo', { id: 'v-track', words: 'I made it' });
+  await ben.call('judgeVideo', { id: 'v-track', answer: 'allow' });
+  assert.equal((await post('v-track')).musicUrl, track);
+
+  // When AudD cannot answer, the video stays as it is, but nobody else gets its sound.
+  Object.assign(audd, { result: null, broken: true });
+  const unsure = await share(ann.uid, 'v-unsure', await film(ann.uid, 'unsure', 82_101));
+  assert.deepEqual([unsure.audio, (await heard('v-unsure')).state], [undefined, 'unknown']);
+  audd.broken = false;
+
+  // Files that belong to someone else are not touched.
+  await db.doc('posts/v-theirs').set(video(ben.uid, mine));
+  const { mutedPath } = await heard('v-hit');
+  assert.ok(await stored(mutedPath));
+  await db.doc('posts/v-hit').delete();
+  await until('tidying', async () => !(await heard('v-hit')) && !(await stored(mutedPath)));
+  assert.equal(await heard('v-theirs'), undefined);
+  assert.ok(await stored(`user_uploads/${ann.uid}/mine.mp4`));
+  await db.doc(`staff/${ben.uid}`).delete();
+});

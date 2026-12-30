@@ -414,13 +414,14 @@ class SoundControls extends StatelessWidget {
               value: sound.allowReuse,
               onChanged: busy ? null : (on) => onChange({'allowReuse': on}),
             ),
-            SwitchListTile(
-              title: const Text('Including posts that sell something'),
-              value: sound.allowCommercial,
-              onChanged: busy || !sound.allowReuse
-                  ? null
-                  : (on) => onChange({'allowCommercial': on}),
-            ),
+            if (!sound.isShort)
+              SwitchListTile(
+                title: const Text('Including posts that sell something'),
+                value: sound.allowCommercial,
+                onChanged: busy || !sound.allowReuse
+                    ? null
+                    : (on) => onChange({'allowCommercial': on}),
+              ),
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),

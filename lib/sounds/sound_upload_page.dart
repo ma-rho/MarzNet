@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/server.dart';
+import 'package:myapp/settings/legal_page.dart';
 import 'package:myapp/shop/shop_filters.dart' show ChoiceChips;
 import 'package:myapp/sounds/sound.dart';
 import 'package:myapp/sounds/sound_service.dart';
@@ -15,8 +16,18 @@ import 'package:myapp/sounds/sound_trim_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 
+/// The longest short sound. The server has the same limit in sound.ts.
+const longestShortSound = Duration(seconds: 60);
+
 /// What someone says about a sound they are adding.
 class SoundForm {
+  SoundForm({this.isShort = false});
+
+  /// A short one for everyone's posts, which needs no questions about rights:
+  /// the terms cover it. Beats and full tracks do.
+  bool isShort;
+
+  static const shortKinds = [SoundKind.original, SoundKind.effect, SoundKind.music];
   final title = TextEditingController();
   final artist = TextEditingController();
   final rightsHolder = TextEditingController();
@@ -40,7 +51,9 @@ class SoundForm {
   /// The first thing that is missing, in words, or null.
   String? get problem => title.text.trim().isEmpty
       ? 'Give the sound a title.'
-      : artist.text.trim().isEmpty
+      : isShort
+          ? null
+          : artist.text.trim().isEmpty
           ? 'Say who made it.'
           : kind == null
               ? 'Choose what kind of sound it is.'
@@ -56,7 +69,13 @@ class SoundForm {
                                   ? 'Confirm that you may share this sound.'
                                   : null;
 
-  Map<String, dynamic> toMap() => {
+  Map<String, dynamic> toMap() => isShort
+      ? {
+          'lane': 'casual',
+          'title': title.text.trim(),
+          'kind': (shortKinds.contains(kind) ? kind! : SoundKind.original).name,
+        }
+      : {
         'title': title.text.trim(),
         'artist': artist.text.trim(),
         'kind': kind!.name,
@@ -94,7 +113,7 @@ class SoundUploadPage extends StatefulWidget {
 class _SoundUploadPageState extends State<SoundUploadPage> {
   static const _mostBytes = 50 * 1024 * 1024;
 
-  final _form = SoundForm();
+  final _form = SoundForm(isShort: true);
   final _uploads = MediaUploadService();
   PlatformFile? _file;
 
@@ -168,7 +187,12 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
 
   Future<void> _trim() async {
     FocusScope.of(context).unfocus();
-    final trimmed = await SoundTrimPage.open(context, _file!.path!, part: _trimmed?.part);
+    final trimmed = await SoundTrimPage.open(
+      context,
+      _file!.path!,
+      part: _trimmed?.part,
+      longest: _form.isShort ? longestShortSound : null,
+    );
     if (trimmed == null || !mounted) return;
     setState(() {
       _trimmed = trimmed.part == null ? null : trimmed;
@@ -192,6 +216,21 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
     }
   }
 
+  /// Whether this has to be trimmed before it can be a short sound.
+  Future<bool> _isTooLong() async {
+    if (!_form.isShort) return false;
+    if (_trimmed?.part case final part?) return part.end - part.start > longestShortSound;
+    if (!SoundCutter.canCut(_file!.path)) return false;
+    try {
+      return await const SoundCutter().lengthOf(_file!.path!) >
+          longestShortSound + const Duration(seconds: 1);
+    } catch (e) {
+      // The server measures it too.
+      debugPrint('Could not measure a sound: $e');
+      return false;
+    }
+  }
+
   Future<void> _add() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final file = _file;
@@ -200,6 +239,11 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
     final problem = file == null ? 'Choose an audio file.' : _form.problem;
     setState(() => _error = problem);
     if (problem != null) return;
+    if (await _isTooLong()) {
+      if (mounted) setState(() => _error = 'Short sounds can be up to 60 seconds. Trim this one first.');
+      return;
+    }
+    if (!mounted || _step != null) return;
     String? artwork;
     String? error;
     setState(() => _step = 'Uploading');
@@ -274,9 +318,21 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          ChoiceChips<bool>(
+                            options: const [true, false],
+                            label: (short) => short ? 'Short sound' : 'Beat or full track',
+                            selected: {_form.isShort},
+                            onTap: (short) => setState(() {
+                              _form.isShort = short;
+                              _error = null;
+                            }),
+                          ),
+                          const SizedBox(height: 12),
                           _file == null
                               ? FileChoice(
-                                  note: 'MP3, M4A or WAV, up to 10 minutes.',
+                                  note: _form.isShort
+                                      ? 'Up to 60 seconds, as MP3, M4A or WAV. You can trim a longer one.'
+                                      : 'MP3, M4A or WAV, up to 10 minutes.',
                                   actions: [('Choose a file', MarzIcons.music, _chooseFile)],
                                 )
                               : ChosenFileTile(
@@ -408,6 +464,36 @@ class SoundFields extends StatelessWidget {
             Expanded(child: WordsField(label: 'Title', controller: form.title, limit: 120)),
           ],
         ),
+        if (form.isShort) ...[
+          const SizedBox(height: 16),
+          const FieldLabel('Kind of sound'),
+          ChoiceChips<SoundKind>(
+            options: SoundForm.shortKinds,
+            label: (kind) => kind.label,
+            selected: {SoundForm.shortKinds.contains(form.kind) ? form.kind! : SoundKind.original},
+            onTap: (kind) => _set(() => form.kind = kind),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Only add what you made. Anyone can use it in posts that do not sell anything, and you '
+            'can stop that at any time.',
+            style: quiet,
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => openLegal(context, LegalDocument.terms),
+              child: const Text('Read the terms'),
+            ),
+          ),
+        ] else
+          ..._everything(quiet),
+      ],
+    );
+  }
+
+  /// What a beat or full track needs, as people can use it in more ways.
+  List<Widget> _everything(TextStyle quiet) => [
         const SizedBox(height: 14),
         WordsField(label: 'Artist or creator', controller: form.artist, limit: 120),
         const SizedBox(height: 16),
@@ -535,7 +621,5 @@ class SoundFields extends StatelessWidget {
           value: form.confirmed,
           onChanged: (on) => _set(() => form.confirmed = on ?? false),
         ),
-      ],
-    );
-  }
+      ];
 }

@@ -10,9 +10,11 @@ import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/post_tags.dart';
+import 'package:myapp/services/server.dart';
 import 'package:myapp/services/share_service.dart';
 import 'package:myapp/shop/checkout_page.dart';
 import 'package:myapp/shop/delivery.dart';
+import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/comment_section.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/report_sheet.dart';
@@ -194,6 +196,26 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
                   _switchComments();
                 },
               ),
+            if (isOwn && OwnSound.of(post) == OwnSound.clear)
+              ListTile(
+                leading: const Icon(Icons.music_note_outlined),
+                title: Text(
+                  post['reuseOff'] == true ? 'Let others use its sound' : 'Stop others using its sound',
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  _switchReuse();
+                },
+              ),
+            if (isOwn && OwnSound.of(post) == OwnSound.muted)
+              ListTile(
+                leading: const Icon(Icons.music_off_outlined),
+                title: const Text('I may use this sound'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _askForSound();
+                },
+              ),
             if (me != null && taggedPeople(post).contains(me))
               ListTile(
                 leading: const Icon(Icons.person_remove_outlined),
@@ -245,13 +267,18 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     if (delete == true && mounted) await deletePost();
   }
 
-  Future<void> _change(Map<String, dynamic> change, String done) async {
+  Future<void> _change(Map<String, dynamic> change, String done) =>
+      _do(() => postRef.update(change), done);
+
+  Future<void> _do(Future<void> Function() change, String done) async {
     try {
-      await postRef.update(change);
+      await change();
       final latest = (await postRef.get()).data();
       if (!mounted) return;
       if (latest != null) setState(() => post = latest);
       say(done);
+    } on ServerException catch (e) {
+      if (mounted) say(e.message);
     } catch (e) {
       debugPrint('Could not change the post: $e');
       if (mounted) say('That did not work. Please try again.');
@@ -263,6 +290,23 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     return _change(
       {'commentsOff': off},
       off ? 'Comments are off. Nobody can see or add them.' : 'Comments are on again.',
+    );
+  }
+
+  Future<void> _switchReuse() {
+    final on = post['reuseOff'] == true;
+    return _do(
+      () => Server.shareVideoSound(postId, on: on),
+      on ? 'Others can use its sound again.' : 'Nobody new can use its sound. Posts that already do keep it.',
+    );
+  }
+
+  Future<void> _askForSound() async {
+    final words = await showDialog<String>(context: context, builder: (_) => const AskForSound());
+    if (words == null || !mounted) return;
+    await _do(
+      () => Server.askAboutVideo(postId, words),
+      'Thank you. We will look, and tell you in your activity.',
     );
   }
 
@@ -299,4 +343,55 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
       if (mounted) say('That could not be deleted. Please try again.');
     }
   }
+}
+
+/// Asks why someone may use a sound that was silenced. Returns their words.
+class AskForSound extends StatefulWidget {
+  const AskForSound({super.key});
+
+  @override
+  State<AskForSound> createState() => _AskForSoundState();
+}
+
+class _AskForSoundState extends State<AskForSound> {
+  final _words = TextEditingController();
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Why may you use it?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('For example, you made it, or you have a licence. MarzNet reads what you write.'),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _words,
+                maxLength: 500,
+                minLines: 2,
+                maxLines: 5,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(labelText: 'Your reason'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+            onPressed: _words.text.trim().isEmpty
+                ? null
+                : () => Navigator.pop(context, _words.text.trim()),
+            child: const Text('Send'),
+          ),
+        ],
+      );
 }

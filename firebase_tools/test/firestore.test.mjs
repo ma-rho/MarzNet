@@ -570,6 +570,13 @@ test('tags and comments: only the author chooses, and people can take themselves
   await assertFails(add('t2', { taggedItems: many(6) }));
   await assertFails(add('t2', { commentsOff: 'yes' }));
 
+  // Whether others may use a video's sound is chosen here once, then through the server.
+  await assertSucceeds(add('film', { reuseOff: true }));
+  await assertFails(add('t2', { reuseOff: 'yes' }));
+  await assertFails(add('t2', { audio: { state: 'clear' } }));
+  await assertFails(updateDoc(doc(ann, 'posts/film'), { reuseOff: false }));
+  await assertFails(getDoc(doc(ann, 'videoChecks/film')));
+
   const tagged = (db) => doc(db, 'posts/tagged');
   await assertFails(updateDoc(tagged(ben), { taggedPeople: [] }));
   await assertFails(updateDoc(tagged(ben), { taggedPeople: ['ben'] }));

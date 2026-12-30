@@ -1,10 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FieldValue, type DocumentData, type Transaction } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type DocumentData, type Transaction } from 'firebase-admin/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { cutSample } from './audio.js';
 import { codesOf, keysOf, pack, probes, sameRecording, unpack, variants } from './fingerprint.js';
-import { db } from './sound-endpoints.js';
+import { countForAll } from './limits.js';
+
+const db = () => getFirestore();
 
 /**
  * Looks for signs that a new sound belongs to someone else.
@@ -25,7 +27,7 @@ const auddAddress = (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.AU
 export interface Likeness { by: 'marznet' | 'audd'; title: string; artist: string; soundId?: string; removed?: boolean }
 
 /** A recording on MarzNet that this one shares at least eight seconds with. */
-async function known(samples: Buffer, uid: string): Promise<Likeness | null> {
+export async function findKnown(samples: Buffer, skip: (sound: DocumentData) => boolean = () => false) {
   const all = variants(samples);
   const ask = probes(all, 240);
   const prints = db().collection('audioPrints');
@@ -33,27 +35,31 @@ async function known(samples: Buffer, uid: string): Promise<Likeness | null> {
     prints.where('keys', 'array-contains-any', ask.slice(i * 30, i * 30 + 30)).limit(10).get()));
   // The ones found by the most questions are the likeliest.
   const hits = new Map<string, { count: number; data: DocumentData }>();
-  for (const { id, ref: _, ...one } of pages.flatMap((page) => page.docs.map((doc) => ({ id: doc.id, ref: doc.ref, data: doc.data() })))) {
-    hits.set(id, { count: (hits.get(id)?.count ?? 0) + 1, data: one.data });
+  for (const doc of pages.flatMap((page) => page.docs)) {
+    hits.set(doc.id, { count: (hits.get(doc.id)?.count ?? 0) + 1, data: doc.data() });
   }
   for (const [soundId, { data }] of [...hits].sort((a, b) => b[1].count - a[1].count).slice(0, 10)) {
     if (!sameRecording(unpack(data.codes), all)) continue;
     const sound = (await db().doc(`sounds/${soundId}`).get()).data();
-    if (!sound) continue;
-    const removed = sound.status === 'removed';
-    // People may add another cut of their own sound, unless it was taken down.
-    if (sound.creatorId === uid && !removed) continue;
-    return { by: 'marznet', title: sound.title, artist: sound.artist, soundId, removed };
+    if (sound && !skip(sound)) return { soundId, sound };
   }
   return null;
 }
 
-async function released(file: string, folder: string, seconds: number): Promise<Likeness | null | 'unknown'> {
+/** AudD costs about half a US cent a question, so this is at most about $2.50 a day. */
+const questionsADay = 500;
+
+/** Asks AudD which released song this is. 'unknown' when it could not be asked. */
+export async function released(file: string, folder: string, seconds: number, { samples = 2 } = {}): Promise<Likeness | null | 'unknown'> {
   const key = auddKey.value().trim();
   if (key === '' || key === 'none') return 'unknown';
   // Two short pieces, as songs can start with something that is not in them.
-  const places = seconds < 25 ? [0] : [seconds * 0.25, seconds * 0.65];
+  const places = seconds < 25 || samples === 1 ? [Math.max(0, (seconds - 10) / 2)] : [seconds * 0.25, seconds * 0.65];
   for (const [i, start] of places.entries()) {
+    if (!(await countForAll('audd', questionsADay))) {
+      console.error('Released music was not checked: today\'s questions are used up.');
+      return 'unknown';
+    }
     const sample = join(folder, `sample${i}.mp3`);
     await cutSample(file, sample, { start, length: Math.min(10, seconds - start) });
     const form = new FormData();
@@ -76,8 +82,12 @@ async function released(file: string, folder: string, seconds: number): Promise<
 export interface Checked { like: Likeness | null; askedDatabase: boolean }
 
 export async function checkSound(uid: string, sound: { file: string; folder: string; samples: Buffer; seconds: number }): Promise<Checked> {
-  const here = await known(sound.samples, uid);
-  if (here) return { like: here, askedDatabase: false };
+  // People may add another cut of their own sound, unless it was taken down.
+  const here = await findKnown(sound.samples, (one) => one.creatorId === uid && one.status !== 'removed');
+  if (here) {
+    const { soundId, sound: { title, artist, status } } = here;
+    return { like: { by: 'marznet', title, artist, soundId, removed: status === 'removed' }, askedDatabase: false };
+  }
   const answer = await released(sound.file, sound.folder, sound.seconds);
   return { like: answer === 'unknown' ? null : answer, askedDatabase: answer !== 'unknown' };
 }

@@ -23,6 +23,7 @@ export function readTags(input: Input, uid: string) {
     ...(people.length > 0 && { taggedPeople: people }),
     ...(items.length > 0 && { taggedItems: items }),
     ...(input.commentsOff === true && { commentsOff: true }),
+    ...(input.reuseOff === true && { reuseOff: true }),
   };
 }
 

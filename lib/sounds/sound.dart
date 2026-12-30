@@ -125,6 +125,8 @@ class Sound {
   String get credit => _text('credit');
   String get sourceUrl => _text('sourceUrl');
   bool get isFromLibrary => _text('source') == 'library';
+  /// A short one for everyone's posts, never for posts that sell something.
+  bool get isShort => _text('lane') == 'casual';
   bool get allowReuse => record.data['allowReuse'] == true;
   bool get allowCommercial => record.data['allowCommercial'] == true;
   int get maxClipSeconds => _number('maxClipSeconds').toInt();

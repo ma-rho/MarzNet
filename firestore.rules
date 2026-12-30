@@ -247,7 +247,8 @@ service cloud.firestore {
         let items = request.resource.data.get('taggedItems', []);
         return people is list && people.size() <= 10 && !(request.auth.uid in people) &&
           items is list && items.size() <= 5 &&
-          request.resource.data.get('commentsOff', false) is bool;
+          request.resource.data.get('commentsOff', false) is bool &&
+          request.resource.data.get('reuseOff', false) is bool;
       }
       function changed() {
         return request.resource.data.diff(resource.data).affectedKeys();
@@ -286,7 +287,8 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly([
           'type', 'authorId', 'timestamp', 'likes', 'commentCount', 'caption',
           'media', 'mediaUrl', 'musicUrl', 'title', 'artist', 'productId',
-          'taggedPeople', 'taggedItems', 'commentsOff'
+          'taggedPeople', 'taggedItems', 'commentsOff',
+          'reuseOff'
         ]) &&
         validItem() && validTags();
       allow update: if signedIn() && 
@@ -484,7 +486,7 @@ service cloud.firestore {
       }
     }
 
-    // Everything else is denied, including reports, limits, audioPrints, settings, soundUses, the email
+    // Everything else is denied, including reports, limits, audioPrints, videoChecks, settings, soundUses, the email
     // outbox and emailBlocks, which only the server uses, the prints of known recordings, the unused "conversations"
     // collection and "ride_requests" (rides are not part of the product).
   }

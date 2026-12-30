@@ -267,12 +267,16 @@ class TagTiles extends StatelessWidget {
     required this.onChanged,
     required this.onPeople,
     required this.onItems,
+    this.hasOwnSound = false,
   });
 
   final PostTags tags;
   final ValueChanged<PostTags> onChanged;
   final VoidCallback onPeople;
   final VoidCallback onItems;
+
+  /// Whether this is a video with only its own sound, which others could use.
+  final bool hasOwnSound;
 
   @override
   Widget build(BuildContext context) {
@@ -300,6 +304,15 @@ class TagTiles extends StatelessWidget {
           value: !tags.commentsOff,
           onChanged: (on) => onChanged(tags.copyWith(commentsOff: !on)),
         ),
+        if (hasOwnSound)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: const MarzIcon(MarzIcons.music),
+            title: const Text('Let others use its sound'),
+            subtitle: const Text('In posts that do not sell anything.'),
+            value: !tags.reuseOff,
+            onChanged: (on) => onChanged(tags.copyWith(reuseOff: !on)),
+          ),
       ],
     );
   }

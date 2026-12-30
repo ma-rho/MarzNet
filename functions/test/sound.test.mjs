@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import ffmpegStatic from 'ffmpeg-static';
-import { lookAt, makeClip, makeDraft, makePreview, makeSocial, measure, mixVideo } from '../lib/audio.js';
+import { lookAt, makeClip, makeDraft, makePreview, makeSocial, measure, mixVideo, muteVideo, takeAudio } from '../lib/audio.js';
 import { codesOf, keysOf, pack, probes, sameRecording, unpack, variants } from '../lib/fingerprint.js';
-import { readChoice, refusal } from '../lib/post-sound.js';
+import { readChoice } from '../lib/post-sound.js';
+import { refusal } from '../lib/sound-rules.js';
 import { song, songRate } from './song.mjs';
-import { readChange, readSound, readUpload } from '../lib/sound.js';
+import { readCasual, readChange, readSound, readUpload } from '../lib/sound.js';
 
 const beat = {
   title: 'Night drive', artist: 'Lo Waves', kind: 'beat', genre: 'lofi', moods: ['calm', 'calm'],
@@ -35,6 +36,15 @@ test('a sound needs a title, an owner and a clear promise', () => {
   refuse({ allowReuse: undefined }, /others/);
   refuse({ maxClipSeconds: 45 }, /length/);
   assert.equal(readSound({ ...beat, kind: 'effect', genre: undefined }, 'ann').details.genre, '');
+});
+
+test('a short sound needs only a title, and is never for selling', () => {
+  const { details, rights } = readCasual({ title: 'Kettle', allowCommercial: true, maxClipSeconds: 600, licence: 'cc0' }, 'ann', 'ann_a');
+  assert.deepEqual([details.artist, details.kind, details.lane, details.credit], ['ann_a', 'original', 'casual', 'Kettle by ann_a']);
+  assert.deepEqual([details.allowReuse, details.allowCommercial, details.maxClipSeconds, details.licence], [true, false, 60, 'creator']);
+  assert.equal(rights.basis, 'terms');
+  assert.throws(() => readCasual({ title: ' ' }, 'ann', 'ann_a'), /title/);
+  assert.throws(() => readCasual({ title: 'x', kind: 'beat' }, 'ann', 'ann_a'), /kind/);
 });
 
 test('others cannot use a sound while a rights group may be involved', () => {
@@ -172,6 +182,18 @@ test('a sound joins a video without touching the picture', async () => {
   assert.ok(loud(mixed, 1500, 1, 4) - loud(mixed, 400, 1, 4) > 25, 'only the sound');
   await mixVideo(video, tune, mixed, { start: 0, length: 30 }, { sound: 0.1, own: 1 });
   assert.ok(loud(mixed, 400, 1, 4) > loud(mixed, 1500, 1, 4), 'the video is louder');
+});
+
+test('a video gives up its sound, and can be shared without it', async () => {
+  const video = make('talk.mp4', '-f', 'lavfi', '-i', 'testsrc=s=180x320:d=4', '-f', 'lavfi', '-i', 'sine=f=700:d=4',
+    '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac');
+  const own = join(folder, 'own.m4a'), silent = join(folder, 'silent.mp4');
+  await takeAudio(video, own);
+  assert.ok(Math.abs((await measure(own)).seconds - 4) < 0.2);
+  assert.ok(loud(own, 700, 1, 2) - loud(own, 2500, 1, 2) > 25, 'the same tune');
+  await muteVideo(video, silent);
+  assert.deepEqual(await lookAt(silent), { seconds: 4, hasSound: false });
+  assert.equal(pictureOf(silent), pictureOf(video));
 });
 
 test('a recording is recognised after it was changed, and others are not', async () => {

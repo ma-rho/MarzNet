@@ -268,7 +268,12 @@ class _PostPageState extends State<PostPage> {
         if (_photos.isEmpty) {
           error = 'Choose at least one photo.';
         } else {
-          draft = PhotoDraft(photos: [for (final photo in _photos) photo.file], caption: caption, sound: _sound, tags: _tags);
+          draft = PhotoDraft(
+            photos: [for (final photo in _photos) photo.file],
+            caption: caption,
+            sound: _sound,
+            tags: _tags.copyWith(reuseOff: false),
+          );
         }
       case PostKind.video:
         if (_video == null) {
@@ -279,7 +284,8 @@ class _PostPageState extends State<PostPage> {
             cover: _video!.edit.coverInClip,
             caption: caption,
             sound: _sound,
-            tags: _tags,
+            // The switch is only there for a video's own sound.
+            tags: _sound == null ? _tags : _tags.copyWith(reuseOff: false),
           );
         }
       case PostKind.music:
@@ -293,7 +299,7 @@ class _PostPageState extends State<PostPage> {
             title: _title.text.trim(),
             artist: _artist.text.trim(),
             caption: caption,
-            tags: _tags,
+            tags: _tags.copyWith(reuseOff: false),
           );
         }
       case PostKind.product:
@@ -606,6 +612,7 @@ class _PostPageState extends State<PostPage> {
           onChanged: (tags) => setState(() => _tags = tags),
           onPeople: _tagPeople,
           onItems: _tagItems,
+          hasOwnSound: _kind == PostKind.video && _sound == null,
         ),
       ];
 

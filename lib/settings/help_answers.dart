@@ -163,6 +163,17 @@ List<({String title, List<HelpAnswer> answers})> helpAnswers(Fees fees) {
               'includes songs in the background of your own videos.',
         ),
         (
+          question: 'Can others use the sound in my video?',
+          answer: 'Yes, in posts that do not sell anything, unless you turn that off. The switch is '
+              'there when you post, and later in the menu on your video. Posts that already use it '
+              'keep it.',
+        ),
+        (
+          question: 'Why does my new video have no sound?',
+          answer: 'It sounds like a released song. If you made it or have permission, open the menu '
+              'on your post, choose I may use this sound, and tell us why. A person will look.',
+        ),
+        (
           question: 'Why did my post go quiet?',
           answer: 'Its sound was reported or removed. Your photos, video, likes and comments are '
               'still there. If the sound is cleared, it comes back by itself.',

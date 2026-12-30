@@ -31,6 +31,31 @@ const flag = (value: unknown, problem: string) => {
   return value;
 };
 
+/** The longest casual sound, in seconds. */
+export const longestCasual = 60;
+
+/**
+ * A short sound for everyone's posts. The terms that people agree to when they
+ * join say that they may only add what they made, and that others can use it.
+ */
+export function readCasual(input: Input, uid: string, name: string) {
+  const title = text(input.title, 120, 'title');
+  if (title === '') throw new InputError('Give the sound a title.');
+  const artist = text(input.artist, 120, 'artist') || name;
+  // Beats belong with the full tracks, where their maker says who owns them.
+  const kind = oneOf(input.kind ?? 'original', ['original', 'effect', 'music'], 'Choose what kind of sound it is.');
+  return {
+    details: {
+      title, artist, kind, genre: '', moods: [] as string[],
+      artworkUrl: input.artworkUrl === undefined ? '' : ownUpload(input.artworkUrl, uid),
+      source: 'creator', licence: 'creator', credit: `${title} by ${artist}`, sourceUrl: '',
+      lane: 'casual', allowReuse: true, allowCommercial: false, maxClipSeconds: longestCasual,
+      territories: 'worldwide', searchWords: wordStarts([title, artist, kind].join(' ')),
+    },
+    rights: { rightsHolder: artist, collecting: 'no', basis: 'terms', termsVersion, confirmedBy: uid },
+  };
+}
+
 /** Checks what someone says about a sound and who owns it. */
 export function readSound(input: Input, uid: string, { staff = false } = {}) {
   const title = text(input.title, 120, 'title');
@@ -63,6 +88,7 @@ export function readSound(input: Input, uid: string, { staff = false } = {}) {
       moods: [...new Set(chosen.map((mood) => oneOf(mood, moods, 'Choose moods from the list.')))],
       artworkUrl: input.artworkUrl === undefined ? '' : ownUpload(input.artworkUrl, uid),
       source: library ? 'library' : 'creator',
+      lane: 'full',
       licence: library?.licence ?? 'creator',
       credit: library?.credit || `${title} by ${artist}`,
       sourceUrl: library?.sourceUrl ?? '',
