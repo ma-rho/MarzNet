@@ -228,13 +228,15 @@ void main() {
   testWidgets('each filter keeps its place', (tester) async {
     await _pump(tester);
     final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
-    scroll.jumpTo(1500);
+    await tester.fling(find.byType(CustomScrollView), const Offset(0, -500), 3000);
     await tester.pumpAndSettle();
+    final place = scroll.offset;
+    expect(place, greaterThan(500));
     await tester.tap(find.bySemanticsLabel('Shop'));
     await tester.pumpAndSettle();
-    expect(scroll.offset, lessThan(1500));
+    expect(scroll.offset, lessThan(place));
     await tester.tap(find.bySemanticsLabel('Posts'));
     await tester.pumpAndSettle();
-    expect(scroll.offset, 1500);
+    expect(scroll.offset, place);
   });
 }
