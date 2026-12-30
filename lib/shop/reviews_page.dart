@@ -221,29 +221,27 @@ class _ReviewsPageState extends State<ReviewsPage> {
     );
   }
 
-  Widget _summary(Rating rating) => Row(
-        children: [
-          Column(
-            children: [
-              Text(
-                rating.isEmpty ? '–' : rating.label,
-                style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700, height: 1.1),
-              ),
-              Stars(rating.average, size: 16),
-              const SizedBox(height: 2),
-              Text('${rating.count} ${rating.count == 1 ? 'review' : 'reviews'}'),
-            ],
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              children: [
-                for (var stars = 5; stars >= 1; stars--) _bar(rating, stars),
-              ],
-            ),
-          ),
-        ],
-      );
+  Widget _summary(Rating rating) {
+    final average = Column(
+      children: [
+        Text(
+          rating.isEmpty ? '–' : rating.label,
+          style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700, height: 1.1),
+        ),
+        Stars(rating.average, size: 16),
+        const SizedBox(height: 2),
+        Text('${rating.count} ${rating.count == 1 ? 'review' : 'reviews'}'),
+      ],
+    );
+    final bars = Column(
+      children: [for (var stars = 5; stars >= 1; stars--) _bar(rating, stars)],
+    );
+    // Large text leaves no room for both side by side.
+    if (MediaQuery.textScalerOf(context).scale(10) > 13) {
+      return Column(children: [average, const SizedBox(height: 8), bars]);
+    }
+    return Row(children: [average, const SizedBox(width: 16), Expanded(child: bars)]);
+  }
 
   /// How many gave [stars]. A tap shows only those.
   Widget _bar(Rating rating, int stars) {
