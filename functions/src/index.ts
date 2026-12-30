@@ -29,6 +29,7 @@ export { agreeToSell, checkSelling, sellerReturn, startSelling } from './selling
 export { hearSound, judgeSound, staffSounds, sharePost, shareStory, soundChanged, storyGone, postGone } from './post-sound.js';
 export { askAboutVideo, judgeVideo, shareVideoSound, soundFromVideo, storyShared, videoShared } from './video-audio.js';
 export { boostChoices, endBoosts, promotionSeen, startBoost, stopBoost } from './boosts.js';
+export { appleNotices, confirmPurchase, plusState, saveLinks } from './plus.js';
 export { leaveReview } from './reviews.js';
 export { answerFollow, followAsked, setPrivate } from './privacy.js';
 export { postShared } from './post-tags.js';

@@ -1,5 +1,6 @@
 // Points the emulated server at the stand-ins for Brevo, postcodes.io, Sendcloud and Stripe in the tests.
 import { writeFileSync } from 'node:fs';
+import { makeSigner } from './apple-signer.mjs';
 const here = (name) => new URL(`../${name}`, import.meta.url);
 writeFileSync(here('.env.demo-marznet'), [
   'EMAIL_SENDER=hello@marznet.test',
@@ -13,6 +14,7 @@ writeFileSync(here('.env.demo-marznet'), [
   'ROUTES_URL=http://127.0.0.1:5059',
   'STRIPE_URL=http://127.0.0.1:5058',
   'STRIPE_PUBLISHABLE_KEY=pk_test_marznet',
+  `TEST_APPLE_ROOT=${makeSigner().root}`,
   '',
 ].join('\n'));
 writeFileSync(here('.secret.local'), 'BREVO_API_KEY=not-a-real-key\nSENDCLOUD_KEY=marznet not-a-real-secret\nSTRIPE_SECRET_KEY=sk_test_marznet\nGOOGLE_ROUTES_KEY=not-a-real-routes-key\nAUDD_KEY=not-a-real-audd-key\n');

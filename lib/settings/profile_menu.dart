@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/plus/plus.dart';
+import 'package:myapp/plus/plus_page.dart';
 import 'package:myapp/promote/boost_page.dart';
 import 'package:myapp/promote/promotions.dart';
 import 'package:myapp/settings/cases_page.dart';
@@ -115,6 +117,12 @@ class _ProfileMenuState extends State<ProfileMenu> {
                     title: 'Sounds',
                     onTap: () => _open(const SoundLibraryPage()),
                   ),
+                  if (Promotions.instance.settings.value.plusOn || Plus.instance.active)
+                    MenuEntry(
+                      icon: Icons.workspace_premium_outlined,
+                      title: 'MarzNet Plus',
+                      onTap: () => _open(const PlusPage()),
+                    ),
                   if (Promotions.instance.settings.value.boostsOn)
                     MenuEntry(
                       icon: Icons.campaign_outlined,

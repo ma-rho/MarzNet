@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:myapp/pages/follow_listings_page.dart';
 import 'package:myapp/pages/photo_viewer_page.dart';
 import 'package:myapp/pages/saved_page.dart';
+import 'package:myapp/plus/links_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
 import 'package:myapp/services/post_media.dart';
@@ -524,6 +525,11 @@ class ProfileHeader extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(profile.bio, style: const TextStyle(fontSize: 15, height: 1.4)),
+            ),
+          if (profile.links.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: BioLinks(links: profile.links),
             ),
           if (actions.isNotEmpty) ...[
             const SizedBox(height: 14),

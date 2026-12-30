@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
+import 'package:myapp/plus/plus.dart' show PlusState;
 import 'package:myapp/promote/boost_page.dart' show BoostChoices;
 import 'package:myapp/services/location_share.dart';
 import 'package:myapp/settings/cases_page.dart' show Case;
@@ -343,6 +344,17 @@ class Server {
     });
     return DateTime.fromMillisecondsSinceEpoch((started['endAt'] as num).toInt());
   }
+
+  /// How someone's MarzNet Plus stands, and what the page needs to sell it.
+  static Future<PlusState> plusState() async => PlusState.read(await _call('plusState', const {}));
+
+  /// Hands over what the App Store signed.
+  static Future<void> confirmPurchase(String signed) =>
+      _call('confirmPurchase', {'store': 'apple', 'signed': signed});
+
+  static Future<void> saveLinks(List<({String label, String url})> links) => _call('saveLinks', {
+        'links': [for (final (:label, :url) in links) {'label': label, 'url': url}],
+      });
 
   static Future<void> stopBoost(String id) => _call('stopBoost', {'id': id});
 

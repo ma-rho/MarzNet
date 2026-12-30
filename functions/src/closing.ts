@@ -244,6 +244,8 @@ export async function erase(uid: string) {
   await each(db().collection('boosts').where('ownerId', '==', uid), (one) => db().recursiveDelete(one.ref));
   await each(db().collection('boostStats').where('ownerId', '==', uid), remove);
   await each(db().collectionGroup('people').where('uid', '==', uid), remove);
+  // Apple keeps the payments themselves. Nothing here leads back to this account any more.
+  for (const name of ['storePurchases', 'storeTransactions', 'storeTokens']) await each(db().collection(name).where('uid', '==', uid), remove);
   const reviews = db().collection('reviews');
   await each(reviews.where('about', '==', uid), remove);
   await each(reviews.where('by', '==', uid), ({ ref }) => ref.update({ by: '', words: '' }));

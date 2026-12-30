@@ -104,6 +104,11 @@ service cloud.firestore {
         allow get: if isUser(userId);
       }
 
+      // Whether they have MarzNet Plus, and until when.
+      match /private/plus {
+        allow get: if isUser(userId);
+      }
+
       // Which emails they turned off. Receipts and safety have no switch.
       match /private/emails {
         allow get: if isUser(userId);
