@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:myapp/ads/adverts.dart';
 import 'package:myapp/services/account_details.dart';
 import 'package:myapp/services/email_choices.dart';
 import 'package:myapp/services/phone_alerts.dart';
@@ -149,6 +150,18 @@ class _SettingsPageState extends State<SettingsPage> {
             title: 'How others can interact with you',
             onTap: () => _open(const InteractionsPage()),
           ),
+          if (Promotions.instance.settings.value.adsOn)
+            FutureBuilder(
+              future: Adverts.source.hasChoices,
+              builder: (context, snapshot) => snapshot.data == true
+                  ? MenuEntry(
+                      icon: Icons.ads_click_outlined,
+                      title: 'Advert choices',
+                      opens: false,
+                      onTap: Adverts.source.openChoices,
+                    )
+                  : const SizedBox.shrink(),
+            ),
           const MenuHeading('Preferences'),
           MenuEntry(
             icon: Icons.notifications_none,

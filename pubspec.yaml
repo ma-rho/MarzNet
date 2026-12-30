@@ -45,6 +45,8 @@ dependencies:
   firebase_messaging: ^16.0.0
   # MarzNet Plus and boosts. Apple asks for its own payments for these.
   in_app_purchase: ^3.2.3
+  # Adverts from other companies. Off, and with test adverts only.
+  google_mobile_ads: '>=7.0.0 <10.0.0'
   image_picker: ^1.2.0
   uuid: ^4.3.3
   file_picker: ^10.3.3 # Use the latest version

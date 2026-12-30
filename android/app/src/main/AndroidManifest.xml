@@ -51,6 +51,11 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="marznet" />
+        <!-- Google's own sample number, for test adverts only. The app does not
+             start without one. MarzNet's goes here with an AdMob account. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-3940256099942544~3347511713" />
         <!-- Lets Stripe's payment form offer Google Pay. -->
         <meta-data
             android:name="com.google.android.gms.wallet.api.enabled"

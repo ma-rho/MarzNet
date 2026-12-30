@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:myapp/ads/adverts.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/video_feed_page.dart';
 import 'package:myapp/services/feed.dart';
@@ -201,6 +202,21 @@ class _DiscoverPageState extends State<DiscoverPage> {
     );
   }
 
+  /// A whole number of rows for three or six in each.
+  static const _aboveAdvert = 18;
+
+  Widget _grid(List<FeedPost> posts) => SliverGrid.builder(
+        gridDelegate: postGridDelegate,
+        itemCount: posts.length,
+        itemBuilder: (context, index) => PostTile(
+          key: ValueKey(posts[index].id),
+          post: posts[index],
+          onTap: () => posts[index].isVideo
+              ? openVideos(context, posts[index])
+              : openPost(context, posts[index]),
+        ),
+      );
+
   Widget _results() {
     if (_feed.isFresh) return const Center(child: OrbitLoader(size: 48));
     if (_feed.failed && _feed.posts.isEmpty) {
@@ -262,17 +278,13 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 person: _people[people[index]],
               ),
             ),
-          SliverGrid.builder(
-            gridDelegate: postGridDelegate,
-            itemCount: posts.length,
-            itemBuilder: (context, index) => PostTile(
-              key: ValueKey(posts[index].id),
-              post: posts[index],
-              onTap: () => posts[index].isVideo
-                  ? openVideos(context, posts[index])
-                  : openPost(context, posts[index]),
-            ),
-          ),
+          // One advert, below the first posts, and none among search results.
+          if (!searching && posts.length > _aboveAdvert) ...[
+            _grid(posts.sublist(0, _aboveAdvert)),
+            const SliverToBoxAdapter(child: AdvertSlot()),
+            _grid(posts.sublist(_aboveAdvert)),
+          ] else
+            _grid(posts),
           if (!onlyPeople) SliverFeedEnd(feed: _feed),
         ],
       ),

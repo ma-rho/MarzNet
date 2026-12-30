@@ -6,6 +6,7 @@ import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/story_viewer_page.dart';
+import 'package:myapp/ads/adverts.dart';
 import 'package:myapp/promote/promoted.dart';
 import 'package:myapp/promote/promotions.dart';
 import 'package:myapp/services/feed.dart';
@@ -43,18 +44,31 @@ class _HomePageState extends State<HomePage> {
   late Stream<Map<String, Map<String, dynamic>>> _storyRecords = StoryService.watch();
 
   final _promoted = PromotedMix();
+  int _above = 0;
   late final _forYouFeed = FeedController(
     () async {
+      _above = 0;
       await (_promoted.start(), _me == null ? Future<void>.value() : FollowService.instance.load()).wait;
       return MergedPager(everyone(), pageSize: 20, keep: (post) => !post.isStory);
     },
-    arrange: (page) => _promoted.into(
-      rankForYou(
-        page,
-        following: FollowService.instance.ids,
-        now: DateTime.now(),
-      ),
-    ),
+    arrange: (page) {
+      final posts = _promoted.into(
+        rankForYou(
+          page,
+          following: FollowService.instance.ids,
+          now: DateTime.now(),
+        ),
+      );
+      final above = _above;
+      _above += posts.length;
+      return Adverts.allowed
+          ? withAdverts(
+              posts,
+              every: Promotions.instance.settings.value.adEvery,
+              before: above,
+            )
+          : posts;
+    },
   );
 
   late final _followingFeed = FeedController(() async {
@@ -230,6 +244,7 @@ class _HomePageState extends State<HomePage> {
           return FeedEnd(feed: feed, message: 'You\u2019re all caught up.');
         }
         final post = feed.posts[position];
+        if (post.type == advertPlace) return AdvertSlot(key: ValueKey(post.id));
         if (post.type == promotedProfile) {
           return PromotedProfileCard(
             key: ValueKey(post.id),
