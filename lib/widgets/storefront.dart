@@ -216,7 +216,7 @@ class _StorefrontViewState extends State<StorefrontView> {
     HapticFeedback.selectionClick();
     final now = _scroll.hasClients ? _scroll.offset : 0.0;
     final header = _header.currentContext?.size?.height ?? 0;
-    final below = now >= header || now == _stoppedAt;
+    final below = now >= header || now <= (_stoppedAt ?? -1);
     _places[_tab] = now;
     setState(() => _tab = tab);
     // The profile itself stays where it is. Below it, each tab has its place.
