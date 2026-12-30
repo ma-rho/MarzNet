@@ -100,10 +100,13 @@ const _nothing = (buying: 0, selling: 0, pence: 0, refused: false);
 Future<void> _over(WidgetTester tester, Widget page) async {
   await _pump(
     tester,
-    Builder(
-      builder: (context) => TextButton(
-        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)),
-        child: const Text('Start'),
+    Scaffold(
+      body: Builder(
+        builder: (context) => TextButton(
+          onPressed: () =>
+              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)),
+          child: const Text('Start'),
+        ),
       ),
     ),
   );
