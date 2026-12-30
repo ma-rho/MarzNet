@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:myapp/widgets/creators.dart';
+import 'package:myapp/widgets/orbit.dart';
 
 class FollowListingsPage extends StatelessWidget {
   final String userId;
@@ -28,7 +29,7 @@ class FollowListingsPage extends StatelessWidget {
             .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: OrbitLoader(size: 48));
           }
           if (snapshot.hasError) {
             return const Center(child: Text('Error loading users.'));

@@ -9,7 +9,11 @@ import 'package:myapp/pages/profile_page.dart';
 import 'package:myapp/pages/video_feed_page.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 
-/// The five main tabs. Each keeps its place while another is open.
+/// The five main pages, opened with the bar at the bottom or by swiping
+/// sideways. Each keeps its place while another is open.
+///
+/// Anything on a page that moves sideways itself, such as photos or a row of
+/// filters, has the swipe first.
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
@@ -40,16 +44,54 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  static const _videos = 2;
+  static const _orbit = 2;
   static const _tabsNeedingAccount = {3, 4};
 
+  final _pages = PageController();
   int _index = 0;
 
-  // Tabs are built when first opened, so start-up only loads the home feed.
-  final Set<int> _opened = {0};
+  /// Where the bar was told to go, while the pages in between slide past.
+  int? _goingTo;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(int index) async {
+    if (index == _index) return;
+    _goingTo = index;
+    // Pages further away are not built only to slide past.
+    if ((index - _index).abs() > 1 || MediaQuery.disableAnimationsOf(context)) {
+      _pages.jumpToPage(index);
+      _goingTo = null;
+      return;
+    }
+    _show(index);
+    await _pages.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+    _goingTo = null;
+    // Someone may have caught the page on its way.
+    if (mounted && _pages.hasClients) _show(_pages.page!.round());
+  }
+
+  void _show(int index) {
+    if (_index != index) setState(() => _index = index);
+  }
+
+  /// Halfway across, the new page is the open one, and the old one goes quiet.
+  void _turned(int index) {
+    if (_goingTo != null && _goingTo != index) return;
+    // The bar gives its own tick when it is tapped.
+    if (_goingTo == null && _index != index) HapticFeedback.selectionClick();
+    _show(index);
+  }
 
   Widget _page(int index) {
-    if (!_opened.contains(index)) return const SizedBox.shrink();
     if (!widget.signedIn && _tabsNeedingAccount.contains(index)) {
       return _SignInPrompt(onSignIn: widget.onSignIn);
     }
@@ -62,28 +104,27 @@ class _AppShellState extends State<AppShell> {
       // Android's back button returns to Home before it closes the app.
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _index = 0);
+        if (!didPop) _open(0);
       },
       child: Scaffold(
-        body: IndexedStack(
-          index: _index,
-          children: [
-            for (var i = 0; i < widget.pages.length; i++)
-              // Tells video and music in the other tabs to stop.
-              TickerMode(enabled: i == _index, child: _page(i)),
-          ],
+        // Pages are built when first opened, so start-up only loads the home feed.
+        body: PageView.builder(
+          controller: _pages,
+          onPageChanged: _turned,
+          itemCount: widget.pages.length,
+          itemBuilder: (context, i) => _Kept(
+            // Tells video and music on the other pages to stop.
+            child: TickerMode(enabled: i == _index, child: _page(i)),
+          ),
         ),
         // Dark under the videos, so they are the whole screen.
         bottomNavigationBar: Theme(
-          data: _index == _videos ? buildAppTheme(Brightness.dark) : Theme.of(context),
+          data: _index == _orbit ? buildAppTheme(Brightness.dark) : Theme.of(context),
           child: NavigationBar(
             selectedIndex: _index,
             onDestinationSelected: (index) {
               HapticFeedback.selectionClick();
-              setState(() {
-                _index = index;
-                _opened.add(index);
-              });
+              _open(index);
             },
             destinations: [
               const NavigationDestination(
@@ -97,9 +138,9 @@ class _AppShellState extends State<AppShell> {
                 label: 'Discover',
               ),
               const NavigationDestination(
-                icon: MarzIcon(MarzIcons.videos, on: false),
-                selectedIcon: MarzIcon(MarzIcons.videos),
-                label: 'Videos',
+                icon: MarzIcon(MarzIcons.orbit, on: false),
+                selectedIcon: MarzIcon(MarzIcons.orbit),
+                label: 'Orbit',
               ),
               NavigationDestination(
                 icon: _ActivityIcon(widget.newActivity, on: false),
@@ -116,6 +157,27 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
     );
+  }
+}
+
+/// Keeps a page as it was, with its scrolling, while others are open.
+class _Kept extends StatefulWidget {
+  const _Kept({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Kept> createState() => _KeptState();
+}
+
+class _KeptState extends State<_Kept> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
 

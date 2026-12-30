@@ -9,6 +9,7 @@ enum MarzIcons {
   search,
   add,
   videos,
+  orbit,
   bell,
   person,
   chat,

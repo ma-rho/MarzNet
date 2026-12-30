@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 ///
 /// | Role in ColorScheme  | Used for                          |
 /// | -------------------- | --------------------------------- |
-/// | primary              | buttons, links, the wordmark      |
+/// | primary              | links, chosen things, quiet fills |
 /// | secondary            | rings, dots, selected lines       |
 /// | tertiary             | likes and alerts (coral)          |
 /// | surfaceContainer     | text fields, sheets, placeholders |
@@ -15,7 +15,8 @@ abstract final class AppColors {
   /// The brand teal, for accents, icons and selected states.
   static const brand = Color(0xFF009688);
 
-  /// The coral of the MarzNet planet, for the app icon and icon details.
+  /// The coral of the MarzNet planet: main buttons, the app icon and the
+  /// details of icons. Words on it are [crater].
   static const coral = Color(0xFFFC5343);
 
   /// The dark of its craters, for anything drawn on [coral].
@@ -141,9 +142,9 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
     shape: WidgetStatePropertyAll(controlShape),
     textStyle: WidgetStatePropertyAll(buttonText),
     backgroundColor: WidgetStateProperty.resolveWith((states) =>
-        states.contains(WidgetState.disabled) ? scheme.surfaceContainerHighest : scheme.primary),
+        states.contains(WidgetState.disabled) ? scheme.surfaceContainerHighest : AppColors.coral),
     foregroundColor: WidgetStateProperty.resolveWith((states) =>
-        states.contains(WidgetState.disabled) ? scheme.onSurfaceVariant : scheme.onPrimary),
+        states.contains(WidgetState.disabled) ? scheme.onSurfaceVariant : AppColors.crater),
   );
 
   return base.copyWith(
@@ -209,6 +210,60 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       shape: controlShape,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sheet)),
+      titleTextStyle: AppText.display(size: 21, color: scheme.onSurface),
+      contentTextStyle: base.textTheme.bodyLarge!.copyWith(
+        fontSize: 16,
+        height: 1.4,
+        letterSpacing: 0,
+        color: scheme.onSurfaceVariant,
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shadowColor: const Color(0x40000000),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      labelTextStyle: WidgetStatePropertyAll(
+        base.textTheme.bodyLarge!.copyWith(fontSize: 16, letterSpacing: 0),
+      ),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? scheme.onPrimary : scheme.surface),
+      trackColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? scheme.primary : scheme.outline),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      // The same size on or off.
+      thumbIcon: const WidgetStatePropertyAll(Icon(null)),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      side: BorderSide(color: scheme.onSurfaceVariant, width: 1.5),
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: scheme.onSurface,
+      subtitleTextStyle: base.textTheme.bodyMedium!.copyWith(
+        fontSize: 14,
+        letterSpacing: 0,
+        color: scheme.onSurfaceVariant,
+      ),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: scheme.inverseSurface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      textStyle: TextStyle(fontSize: 13, color: scheme.onInverseSurface),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.secondary),
     navigationBarTheme: NavigationBarThemeData(

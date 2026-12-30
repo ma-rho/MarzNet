@@ -7,6 +7,7 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/report_sheet.dart';
+import 'package:myapp/widgets/orbit.dart';
 
 class ChatPage extends StatefulWidget {
   final String otherUserId;
@@ -161,7 +162,7 @@ class _ChatPageState extends State<ChatPage> {
                   .snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const Center(child: OrbitLoader(size: 48));
                 }
                 if (snapshot.hasError) {
                   return Center(child: Text('Error: ${snapshot.error}'));

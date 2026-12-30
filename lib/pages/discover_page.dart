@@ -17,11 +17,11 @@ import 'package:myapp/widgets/post_tile.dart';
 
 enum DiscoverCategory {
   all('All'),
+  shop('Shop'),
   creators('Creators'),
   videos('Videos'),
   photos('Photos'),
-  music('Music'),
-  shop('Shop');
+  music('Music');
 
   const DiscoverCategory(this.label);
 

@@ -64,7 +64,7 @@ void main() {
 
     for (final (label, page) in [
       ('Discover', 'discover page'),
-      ('Videos', 'videos page'),
+      ('Orbit', 'videos page'),
       ('Activity', 'activity page'),
       ('Profile', 'profile page'),
       ('Home', 'home page'),
@@ -90,6 +90,74 @@ void main() {
     expect(asked, isTrue);
   });
 
+  testWidgets('swiping goes through the pages, and each keeps its place', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AppShell(
+          signedIn: true,
+          onSignIn: () {},
+          pages: [
+            ListView.builder(itemCount: 60, itemBuilder: (_, i) => SizedBox(height: 50, child: Text('row $i'))),
+            Column(
+              children: [
+                const Text('discover page'),
+                SizedBox(
+                  height: 100,
+                  child: ListView.builder(
+                    key: const ValueKey('photos'),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: 20,
+                    itemBuilder: (_, i) => SizedBox(width: 120, child: Text('photo $i')),
+                  ),
+                ),
+              ],
+            ),
+            for (final name in ['orbit', 'activity', 'profile']) Text('$name page'),
+          ],
+        ),
+      ),
+    );
+    int open() => tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+    await tester.drag(find.text('row 3'), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('row 0'), findsNothing);
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(open(), 1);
+    // Photos move sideways by themselves, even at their end.
+    await tester.fling(find.byKey(const ValueKey('photos')), const Offset(-300, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(open(), 1);
+    expect(find.text('photo 0'), findsNothing);
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    expect((open(), find.text('orbit page').evaluate().length), (4, 0));
+    // There is nothing past the last page.
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(open(), 4);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('row 0'), findsNothing, reason: 'it was scrolled down');
+  });
+
+  testWidgets('only the open page plays things', (tester) async {
+    final playing = <int>{};
+    Widget page(int i) => Builder(
+          builder: (context) {
+            TickerMode.valuesOf(context).enabled ? playing.add(i) : playing.remove(i);
+            return Text('page $i');
+          },
+        );
+    await tester.pumpWidget(
+      MaterialApp(home: AppShell(signedIn: true, onSignIn: () {}, pages: [for (var i = 0; i < 5; i++) page(i)])),
+    );
+    expect(playing, {0});
+    await tester.tap(find.text('Discover'));
+    await tester.pumpAndSettle();
+    expect(playing, {1});
+  });
+
   testWidgets('back returns to Home first', (tester) async {
     await _pumpShell(tester, signedIn: true);
     await tester.tap(find.text('Discover'));
@@ -99,7 +167,8 @@ void main() {
     expect(find.text('home page'), findsOneWidget);
   });
 
-  test('white button text is readable', () {
+  test('words on buttons are readable', () {
+    expect(_contrast(AppColors.crater, AppColors.coral), greaterThan(4.5));
     expect(_contrast(Colors.white, AppColors.brandDark), greaterThan(4.5));
   });
 

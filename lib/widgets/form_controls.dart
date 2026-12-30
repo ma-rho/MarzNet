@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:myapp/app/theme.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 
@@ -107,15 +108,14 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return FilledButton(
       style: FilledButton.styleFrom(
         minimumSize: const Size(double.infinity, 52),
         // Keep the brand colour while working, so it does not look switched off.
-        disabledBackgroundColor: busy ? scheme.primary : null,
+        disabledBackgroundColor: busy ? AppColors.coral : null,
       ),
       onPressed: busy ? null : onPressed,
-      child: busy ? OrbitLoader(size: 24, color: scheme.onPrimary) : Text(label),
+      child: busy ? const OrbitLoader(size: 24, color: AppColors.crater) : Text(label),
     );
   }
 }

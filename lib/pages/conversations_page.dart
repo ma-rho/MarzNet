@@ -54,7 +54,7 @@ class ConversationsPage extends StatelessWidget {
               .snapshots(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: OrbitLoader(size: 48));
             }
             if (snapshot.hasError) {
               return const Center(child: Text('Your messages could not be loaded.'));
