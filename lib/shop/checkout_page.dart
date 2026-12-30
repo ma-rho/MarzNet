@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_stripe/flutter_stripe.dart' show PlatformButtonType, PlatformPayButton;
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/account_details.dart';
@@ -23,6 +24,7 @@ class CheckoutPage extends StatefulWidget {
     this.price = Server.priceBasket,
     this.sellerName = _nameOf,
     this.till = const Till(),
+    this.appleButton = _appleButton,
     this.onBought = _emptyCart,
     this.lockers = Server.findLockers,
     this.mobile = _savedMobile,
@@ -33,6 +35,18 @@ class CheckoutPage extends StatefulWidget {
   final Future<Quote> Function(List<String> postIds, String? addressId) price;
   final Future<String> Function(String uid) sellerName;
   final Till till;
+
+  /// Apple's own button, which has to look exactly as Apple draws it.
+  final Widget Function(VoidCallback onPressed) appleButton;
+
+  static Widget _appleButton(VoidCallback onPressed) => SizedBox(
+        height: 52,
+        child: PlatformPayButton(
+          type: PlatformButtonType.checkout,
+          borderRadius: 12,
+          onPressed: onPressed,
+        ),
+      );
   final Future<List<Locker>> Function(String addressId) lockers;
 
   /// The number on this person's account, to start with.
@@ -86,7 +100,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
     });
     try {
       final quote = await widget.price(widget.postIds, _addressId);
-      if (mounted && mine == _asked) setState(() => _quote = quote);
+      if (mounted && mine == _asked) {
+        setState(() => _quote = quote);
+        _lookForApplePay(quote);
+      }
     } catch (e) {
       debugPrint('Could not price the basket: $e');
       if (!mounted || mine != _asked) return;
@@ -162,7 +179,29 @@ class _CheckoutPageState extends State<CheckoutPage> {
             total + seller.itemsPence + seller.feePence + (_optionFor(seller)?.pence ?? 0),
       );
 
-  Future<void> _pay(Quote quote) async {
+  /// Whether to show Apple Pay's own button. Looked up once, with the first quote.
+  bool _applePay = false;
+  bool _looked = false;
+
+  void _lookForApplePay(Quote quote) {
+    if (_looked || quote.publicKey.isEmpty) return;
+    _looked = true;
+    widget.till.hasApplePay(quote.publicKey).then((has) {
+      if (mounted && has) setState(() => _applePay = true);
+    });
+  }
+
+  PaySummary _summary(Quote quote) {
+    int sum(int Function(SellerQuote seller) of) =>
+        quote.sellers.fold(0, (total, seller) => total + of(seller));
+    return PaySummary(
+      items: sum((seller) => seller.itemsPence),
+      fee: sum((seller) => seller.feePence),
+      delivery: sum((seller) => _optionFor(seller)?.pence ?? 0),
+    );
+  }
+
+  Future<void> _pay(Quote quote, {bool withApplePay = false}) async {
     setState(() {
       _paying = true;
       _payError = null;
@@ -175,6 +214,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
         for (final seller in quote.sellers) seller.sellerId: _optionFor(seller)!.method.id,
       },
       totalPence: _totalOf(quote),
+      summary: _summary(quote),
+      withApplePay: withApplePay,
       locker: quote.sellers.any(_toLocker) ? _locker : null,
       dark: Theme.of(context).brightness == Brightness.dark,
     );
@@ -380,12 +421,23 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     ),
                   ),
                 ),
+              // Above the other way to pay, as Apple asks, and only once there is
+              // a total to agree to.
+              if (_applePay && complete && !needsLocker) ...[
+                AbsorbPointer(
+                  absorbing: _paying,
+                  child: widget.appleButton(() => _pay(quote, withApplePay: true)),
+                ),
+                const SizedBox(height: 10),
+              ],
               PrimaryButton(
                 label: !complete
                     ? 'Pay'
                     : needsLocker
                         ? 'Choose a locker'
-                        : 'Pay ${pounds(items + fee + delivery)}',
+                        : _applePay
+                            ? 'Pay ${pounds(items + fee + delivery)} another way'
+                            : 'Pay ${pounds(items + fee + delivery)}',
                 busy: _paying,
                 onPressed: !complete || kIsWeb
                     ? null

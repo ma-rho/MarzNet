@@ -1,6 +1,5 @@
 import { FieldValue, getFirestore, Timestamp, type DocumentData, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError, onRequest } from 'firebase-functions/https';
-import { defineString } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { priceBasket, type SellerPart } from './checkout.js';
 import { live, plusWorkingDays, ukDay, type Method, type Option, type Packed } from './delivery.js';
@@ -15,10 +14,9 @@ import { syncPayout } from './money.js';
 import { payBackRest } from './orders.js';
 import { tidyPhone } from './pickup.js';
 import { findLocker, shippingKey, type Locker } from './shipping.js';
-import { connectWebhooks, stripe, StripeError, stripeKey } from './stripe.js';
+import { connectWebhooks, stripe, StripeError, stripeKey, publicKey } from './stripe.js';
 
 /** Stripe's public key for the app. It cannot move money, so it is not a secret. */
-const publicKey = defineString('STRIPE_PUBLISHABLE_KEY', { default: '' });
 
 /** How long items stay out of the shop for someone who is paying. */
 export const holdMinutes = 30;

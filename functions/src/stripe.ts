@@ -1,6 +1,8 @@
-import { defineSecret, projectID } from 'firebase-functions/params';
+import { defineSecret, projectID, defineString } from 'firebase-functions/params';
 
 /** Stripe's secret key, in Google Secret Manager. The only file that talks to Stripe is this one. */
+/** Not a secret: the app uses it to talk to Stripe. */
+export const publicKey = defineString('STRIPE_PUBLISHABLE_KEY', { default: '' });
 export const stripeKey = defineSecret('STRIPE_SECRET_KEY');
 
 const emulated = process.env.FUNCTIONS_EMULATOR === 'true';

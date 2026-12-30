@@ -143,7 +143,7 @@ class SellerQuote {
 
 /// A basket, priced by the server.
 class Quote {
-  const Quote({required this.sellers, this.unavailable = const {}});
+  const Quote({required this.sellers, this.unavailable = const {}, this.publicKey = ''});
 
   factory Quote.read(Map<String, dynamic> data) => Quote(
         sellers: [
@@ -154,12 +154,16 @@ class Quote {
           for (final item in data['unavailable'] as List)
             '${(item as Map)['id']}': '${item['reason']}',
         },
+        publicKey: data['publicKey'] is String ? data['publicKey'] as String : '',
       );
 
   final List<SellerQuote> sellers;
 
   /// Items that cannot be bought, and why.
   final Map<String, String> unavailable;
+
+  /// What Stripe knows MarzNet by, to ask whether this phone has Apple Pay.
+  final String publicKey;
 }
 
 /// The public part of how a seller delivers, for an item's page.

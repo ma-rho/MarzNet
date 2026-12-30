@@ -13,6 +13,7 @@ import { pickupOf, type Pickup } from './pickup.js';
 import { findPostcode, type Place } from './postcodes.js';
 import { livePrice, lockersNear, shippingKey, type Area, type LiveMethod } from './shipping.js';
 import { hasAgreed } from './terms.js';
+import { publicKey } from './stripe.js';
 
 const mostItems = 30;
 
@@ -223,5 +224,6 @@ export async function priceBasket(uid: string, input: Input): Promise<Basket> {
 
 export const getDeliveryOptions = endpoint(async (uid, input) => {
   const { sellers, unavailable } = await priceBasket(uid, input);
-  return { sellers, unavailable };
+  // The app asks Stripe with it whether this phone has Apple Pay.
+  return { sellers, unavailable, publicKey: publicKey.value() };
 }, { secrets: [shippingKey], timeoutSeconds: 60 });
