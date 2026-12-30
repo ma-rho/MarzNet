@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/pages/cart_page.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/like_service.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/message_service.dart';
 import 'package:myapp/services/post_list.dart';
@@ -82,14 +83,7 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
       likeCount += wasLiked ? -1 : 1;
     });
     try {
-      final likes = await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final stored = await transaction.get(postRef);
-        if (!stored.exists) throw StateError('This post was deleted.');
-        final likes = {...?(stored.data()?['likes'] as List?)};
-        wasLiked ? likes.remove(me) : likes.add(me);
-        transaction.update(postRef, {'likes': likes.toList(), 'likeCount': likes.length});
-        return likes.toList();
-      });
+      final likes = await changeLike(postId, me!, like: !wasLiked);
       post = {...post, 'likes': likes};
     } catch (e) {
       debugPrint('Failed to like post: $e');
@@ -326,10 +320,8 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     );
   }
 
-  Future<void> _untagMe() => _change(
-        {'taggedPeople': FieldValue.arrayRemove([me])},
-        'You are no longer on this post.',
-      );
+  Future<void> _untagMe() =>
+      _do(() => Server.takeMeOff(postId), 'You were taken off this post.');
 
   Future<void> deletePost() async {
     final sure = await showDialog<bool>(

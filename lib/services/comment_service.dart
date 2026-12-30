@@ -8,6 +8,7 @@ class Comment {
     required this.text,
     required this.postedAt,
     this.parentId,
+    this.mentions = const {},
   });
 
   factory Comment.of(String id, Map<String, dynamic> data) {
@@ -20,6 +21,7 @@ class Comment {
       // Still being saved, so it is new.
       postedAt: time is Timestamp ? time.toDate() : DateTime.now(),
       parentId: text('parentId').isEmpty ? null : text('parentId'),
+      mentions: mentionsOf(data),
     );
   }
 
@@ -30,7 +32,18 @@ class Comment {
 
   /// The comment this answers. Replies are one level deep.
   final String? parentId;
+
+  /// Who it mentions, by username in lower case.
+  final Map<String, String> mentions;
 }
+
+/// The people that a post or a comment mentions, who let its author do so.
+/// The server finds them, by username in lower case.
+Map<String, String> mentionsOf(Map<String, dynamic> data) => {
+      if (data['mentions'] case final Map<Object?, Object?> mentions)
+        for (final MapEntry(:key, :value) in mentions.entries)
+          if (key is String && value is String) key: value,
+    };
 
 /// A comment with its replies, oldest reply first. [comment] is null when it
 /// was deleted but people had already replied.

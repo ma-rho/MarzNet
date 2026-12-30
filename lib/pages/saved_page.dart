@@ -1,9 +1,14 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/post_list.dart';
+import 'package:myapp/settings/your_activity_page.dart' show PostRow;
 import 'package:myapp/shop/shop_filters.dart';
+import 'package:myapp/sounds/sound.dart';
+import 'package:myapp/sounds/sound_page.dart';
+import 'package:myapp/sounds/sound_row.dart';
+import 'package:myapp/sounds/sound_service.dart';
 import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_grid.dart';
@@ -23,6 +28,17 @@ class SavedPage extends StatelessWidget {
       );
 }
 
+/// What to look at among saved things.
+enum _Kind {
+  posts('Everything'),
+  items('Items'),
+  sounds('Sounds');
+
+  const _Kind(this.label);
+
+  final String label;
+}
+
 /// Saved posts as a grid, for a page that scrolls.
 class SavedPosts extends StatefulWidget {
   const SavedPosts({super.key});
@@ -34,25 +50,21 @@ class SavedPosts extends StatefulWidget {
 class _SavedPostsState extends State<SavedPosts> {
   final Map<String, Future<FeedPost?>> _posts = {};
 
-  Future<FeedPost?> _load(String id) async {
-    final doc = await FirebaseFirestore.instance.collection('posts').doc(id).get();
-    return doc.exists ? FeedPost.of(doc) : null;
-  }
+  Future<FeedPost?> _load(String id) => PostRow.loadPost(id);
 
-  // Everything, or only things to buy.
-  bool _itemsOnly = false;
+  _Kind _kind = _Kind.posts;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: PostList.saved,
+        listenable: Listenable.merge([PostList.saved, PostList.sounds]),
         builder: (context, _) {
           final ids = PostList.saved.postIds;
-          if (ids.isEmpty) {
+          if (ids.isEmpty && PostList.sounds.postIds.isEmpty) {
             return const SliverFillRemaining(
               hasScrollBody: false,
               child: EmptyState(
                 title: 'Nothing saved yet',
-                message: 'Tap the bookmark on any post to keep it here. Only you can see this.',
+                message: 'Tap the bookmark on a post, an item or a sound to keep it here. Only you can see this.',
               ),
             );
           }
@@ -61,15 +73,19 @@ class _SavedPostsState extends State<SavedPosts> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: ChoiceChips<bool>(
-                    options: const [false, true],
-                    label: (items) => items ? 'Items' : 'Everything',
-                    selected: {_itemsOnly},
-                    onTap: (items) => setState(() => _itemsOnly = items),
+                  child: ChoiceChips<_Kind>(
+                    options: _Kind.values,
+                    label: (kind) => kind.label,
+                    selected: {_kind},
+                    onTap: (kind) => setState(() => _kind = kind),
                   ),
                 ),
               ),
-              if (_itemsOnly) _items(ids) else _everything(ids),
+              switch (_kind) {
+                _Kind.posts => _everything(ids),
+                _Kind.items => _items(ids),
+                _Kind.sounds => _sounds(PostList.sounds.postIds),
+              },
             ],
           );
         },
@@ -110,7 +126,65 @@ class _SavedPostsState extends State<SavedPosts> {
         },
       );
 
+  Widget _sounds(List<String> ids) => FutureBuilder(
+        key: ValueKey('sounds ${ids.join(',')}'),
+        future: _soundsOf(ids),
+        builder: (context, snapshot) {
+          final sounds = snapshot.data;
+          if (sounds == null) {
+            return SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(40),
+                child: Center(
+                  child: snapshot.hasError
+                      ? const Text('Your saved sounds could not be loaded.')
+                      : const OrbitLoader(size: 40),
+                ),
+              ),
+            );
+          }
+          if (sounds.isEmpty) {
+            return const SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(
+                title: 'No saved sounds yet',
+                message: 'Open a sound and tap the bookmark to keep it here.',
+              ),
+            );
+          }
+          return SliverList.builder(
+            itemCount: sounds.length,
+            itemBuilder: (context, index) => SoundRow(
+              key: ValueKey(sounds[index].id),
+              sound: sounds[index],
+              onOpen: () => openSound(context, sounds[index]),
+            ),
+          );
+        },
+      );
+
+  List<String> _soundIds = const [];
+  Future<List<Sound>>? _loaded;
+
+  /// Loads again only when something was saved or removed.
+  Future<List<Sound>> _soundsOf(List<String> ids) {
+    if (_loaded == null || !listEquals(ids, _soundIds)) {
+      _soundIds = ids;
+      _loaded = SoundService.loadAll(ids);
+    }
+    return _loaded!;
+  }
+
   Widget _everything(List<String> ids) {
+    if (ids.isEmpty) {
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: EmptyState(
+          title: 'No saved posts yet',
+          message: 'Tap the bookmark on any post to keep it here.',
+        ),
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     return SliverGrid.builder(
       gridDelegate: postGridDelegate,
@@ -132,7 +206,7 @@ class _SavedPostsState extends State<SavedPosts> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    'Deleted',
+                    'Not available',
                     style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                   ),
                   TextButton(

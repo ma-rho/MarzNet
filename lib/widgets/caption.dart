@@ -1,17 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/widgets/mention_text.dart';
 
 /// Someone's words under their post, cut to two lines until tapped.
 class Caption extends StatefulWidget {
-  const Caption({super.key, required this.author, required this.text});
+  const Caption({
+    super.key,
+    required this.author,
+    required this.text,
+    this.mentions = const {},
+  });
 
   final String author;
   final String text;
+
+  /// Who [text] mentions, by username.
+  final Map<String, String> mentions;
 
   @override
   State<Caption> createState() => _CaptionState();
 }
 
-class _CaptionState extends State<Caption> {
+class _CaptionState extends State<Caption> with MentionLinks {
   bool _open = false;
 
   @override
@@ -25,7 +34,7 @@ class _CaptionState extends State<Caption> {
           text: '${widget.author} ',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        TextSpan(text: widget.text),
+        ...linked(widget.text, widget.mentions),
       ],
     );
     return LayoutBuilder(

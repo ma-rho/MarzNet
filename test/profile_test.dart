@@ -121,9 +121,9 @@ void main() {
 
   testWidgets('only your own profile has Saved', (tester) async {
     await _pump(tester);
-    expect(find.text('Saved'), findsNothing);
+    expect(find.bySemanticsLabel('Saved'), findsNothing);
     await _pump(tester, isOwn: true);
-    expect(find.text('Saved'), findsOneWidget);
+    expect(find.bySemanticsLabel('Saved'), findsOneWidget);
   });
 
   testWidgets('posts load a page at a time, as they are reached', (tester) async {
@@ -136,25 +136,25 @@ void main() {
     expect(asked.length, lessThan(9));
     expect(asked.toSet(), {StorefrontTab.posts});
     // The tabs stay in reach.
-    expect(find.text('Shop'), findsOneWidget);
+    expect(find.bySemanticsLabel('Shop'), findsOneWidget);
   });
 
   testWidgets('each tab shows its own kind, loaded when it is opened', (tester) async {
     final asked = await _pump(tester);
     expect(find.byType(PostTile), findsWidgets);
-    await tester.tap(find.text('Shop'));
+    await tester.tap(find.bySemanticsLabel('Shop'));
     await tester.pumpAndSettle();
     expect(find.text('Work jacket 0'), findsOneWidget);
     expect(find.text('£48.23'), findsOneWidget);
-    await tester.tap(find.text('Music'));
+    await tester.tap(find.bySemanticsLabel('Music'));
     await tester.pumpAndSettle();
     expect(find.byType(TrackRow), findsOneWidget);
     expect(find.text('Lo Waves'), findsOneWidget);
-    await tester.tap(find.text('Videos'));
+    await tester.tap(find.bySemanticsLabel('Videos'));
     await tester.pumpAndSettle();
     expect(find.text('No videos yet'), findsOneWidget);
     final before = asked.length;
-    await tester.tap(find.text('Shop'));
+    await tester.tap(find.bySemanticsLabel('Shop'));
     await tester.pumpAndSettle();
     expect(asked, hasLength(before));
   });
@@ -162,10 +162,79 @@ void main() {
   testWidgets('it fits a small phone with large text', (tester) async {
     await _pump(tester, isOwn: true, textScale: 1.6, size: const Size(320, 640));
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Shop'));
+    await tester.ensureVisible(find.bySemanticsLabel('Shop'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Shop'));
+    await tester.tap(find.bySemanticsLabel('Shop'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a swipe goes to the next filter, and back', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester);
+    const middle = Offset(200, 600);
+    await tester.flingFrom(middle, const Offset(-200, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('No videos yet'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Videos')),
+      isSemantics(label: 'Videos', isButton: true, isSelected: true),
+    );
+    await tester.flingFrom(middle, const Offset(-200, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.byType(TrackRow), findsOneWidget);
+    await tester.flingFrom(middle, const Offset(200, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('No videos yet'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('from the first filter, a swipe to the right turns the main page', (tester) async {
+    final pages = PageController(initialPage: 1);
+    addTearDown(pages.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageView(
+            controller: pages,
+            children: [
+              const Text('Activity page'),
+              StorefrontView(
+                isOwn: true,
+                onRefresh: () async {},
+                openFeed: (_) => FeedController(() async => MergedPager([(_, __) async => []])),
+                header: const SizedBox(height: 200),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    const middle = Offset(400, 400);
+    await tester.flingFrom(middle, const Offset(-250, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(pages.page, 1);
+    expect(find.text('No videos yet'), findsOneWidget);
+    await tester.flingFrom(middle, const Offset(250, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(pages.page, 1);
+    expect(find.text('No posts yet'), findsOneWidget);
+    await tester.flingFrom(middle, const Offset(250, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('Activity page'), findsOneWidget);
+  });
+
+  testWidgets('each filter keeps its place', (tester) async {
+    await _pump(tester);
+    final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
+    scroll.jumpTo(1500);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Shop'));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, lessThan(1500));
+    await tester.tap(find.bySemanticsLabel('Posts'));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 1500);
   });
 }

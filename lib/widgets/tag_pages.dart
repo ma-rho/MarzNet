@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_tags.dart';
+import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/shop_filters.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/form_controls.dart';
@@ -16,11 +17,20 @@ import 'package:myapp/widgets/user_avatar.dart';
 
 /// Chooses the people a post is with. Returns them, or null if nothing changed.
 class TagPeoplePage extends StatefulWidget {
-  const TagPeoplePage({super.key, required this.chosen, this.me, this.find = findPeople});
+  const TagPeoplePage({
+    super.key,
+    required this.chosen,
+    this.me,
+    this.find = findPeople,
+    this.canTag = Server.canTag,
+  });
 
   final Map<String, Person> chosen;
   final String? me;
   final Future<Map<String, Person>> Function(String query) find;
+
+  /// Which of some people let this person tag them.
+  final Future<Set<String>> Function(List<String> people) canTag;
 
   @override
   State<TagPeoplePage> createState() => _TagPeoplePageState();
@@ -28,6 +38,37 @@ class TagPeoplePage extends StatefulWidget {
 
 class _TagPeoplePageState extends State<TagPeoplePage> {
   late final _chosen = {...widget.chosen};
+  bool _checking = false;
+
+  /// Takes out anyone who does not allow it, and says so. The server checks
+  /// again, so without an answer everyone stays.
+  Future<void> _finish() async {
+    final fresh = [for (final uid in _chosen.keys) if (!widget.chosen.containsKey(uid)) uid];
+    if (fresh.isNotEmpty) {
+      setState(() => _checking = true);
+      Set<String>? welcome;
+      try {
+        welcome = await widget.canTag(fresh);
+      } catch (e) {
+        debugPrint('Could not check who can be tagged: $e');
+      }
+      if (!mounted) return;
+      final refused = [
+        for (final uid in fresh)
+          if (welcome != null && !welcome.contains(uid)) uid,
+      ];
+      setState(() => _checking = false);
+      if (refused.isNotEmpty) {
+        final names = [for (final uid in refused) _chosen[uid]!.name].join(', ');
+        setState(() => refused.forEach(_chosen.remove));
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('You cannot tag $names.')));
+        return;
+      }
+    }
+    Navigator.pop(context, _chosen);
+  }
 
   void _toggle(String uid, Person person) {
     if (!_chosen.containsKey(uid) && _chosen.length >= mostTaggedPeople) {
@@ -82,7 +123,7 @@ class _TagPeoplePageState extends State<TagPeoplePage> {
             ),
             _Done(
               label: _chosen.isEmpty ? 'Done' : 'Tag ${_chosen.length}',
-              onPressed: () => Navigator.pop(context, _chosen),
+              onPressed: _checking ? null : _finish,
             ),
           ],
         ),
@@ -93,7 +134,7 @@ class _Done extends StatelessWidget {
   const _Done({required this.label, required this.onPressed});
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) => SafeArea(

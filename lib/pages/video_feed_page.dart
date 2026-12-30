@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:myapp/app/theme.dart';
+import 'package:myapp/services/comment_service.dart' show mentionsOf;
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
 import 'package:myapp/services/people.dart';
@@ -634,7 +635,11 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
                   child: SingleChildScrollView(
                     child: DefaultTextStyle.merge(
                       style: const TextStyle(color: Colors.white, shadows: _shadow),
-                      child: Caption(author: '', text: caption),
+                      child: Caption(
+                        author: '',
+                        text: caption,
+                        mentions: mentionsOf(post),
+                      ),
                     ),
                   ),
                 ),

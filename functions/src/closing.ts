@@ -9,7 +9,7 @@ import { keepEmailLog } from './notifications.js';
 import { pauseSelling } from './selling.js';
 import { bucket, removeSound } from './sound-endpoints.js';
 import { stripe, StripeError, stripeKey } from './stripe.js';
-import { untag } from './post-tags.js';
+import { unmention, untag } from './interactions.js';
 
 /**
  * Deleting an account. Orders and payments are finished first, so that nobody
@@ -233,6 +233,9 @@ export async function erase(uid: string) {
     transaction.update(ref, { likes: left, likeCount: left.length });
   }));
   await each(posts.where('taggedPeople', 'array-contains', uid).select(), ({ id }) => untag(id, uid));
+  // Their name in other people's words, and their own words in other people's lists.
+  await each(person.collection('mentions'), (one) => unmention(uid, String(one.data().postId), one.data().commentId));
+  await each(db().collectionGroup('mentions').where('by', '==', uid), remove);
   await each(person.collection('following'), ({ id }) => db().doc(`users/${id}/followers/${uid}`).delete());
   await each(person.collection('followers'), ({ id }) => db().doc(`users/${id}/following/${uid}`).delete());
   await each(db().collection('chats').where('participants', 'array-contains', uid), (chat) => leaveChat(chat, uid));
