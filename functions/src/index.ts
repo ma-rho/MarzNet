@@ -28,6 +28,7 @@ export { forgetPhone, savePhone, sendAlert } from './push.js';
 export { agreeToSell, checkSelling, sellerReturn, startSelling } from './selling.js';
 export { hearSound, judgeSound, staffSounds, sharePost, shareStory, soundChanged, storyGone, postGone } from './post-sound.js';
 export { askAboutVideo, judgeVideo, shareVideoSound, soundFromVideo, storyShared, videoShared } from './video-audio.js';
+export { leaveReview } from './reviews.js';
 export { answerFollow, followAsked, setPrivate } from './privacy.js';
 export { postShared } from './post-tags.js';
 export { canTag, commentAdded, profileChanged, takeMeOff } from './interactions.js';
@@ -93,10 +94,10 @@ export const setListingStatus = endpoint(async (uid, input) => {
 /** Tells MarzNet about a post or a person. Only staff can read reports. */
 export const report = endpoint(async (uid, input) => {
   const { kind, subjectId, reason, details } = readReport(input);
-  const folder = { post: 'posts', person: 'users', sound: 'sounds' }[kind];
+  const folder = { post: 'posts', person: 'users', sound: 'sounds', review: 'reviews' }[kind];
   const subject = (await db.doc(`${folder}/${subjectId}`).get()).data();
   if (!subject) throw new HttpsError('not-found', 'That is no longer on MarzNet.');
-  const personId = kind === 'person' ? subjectId : String(subject.authorId ?? subject.creatorId ?? '');
+  const personId = kind === 'person' ? subjectId : String(subject.authorId ?? subject.creatorId ?? subject.by ?? '');
   if (personId === uid) throw new InputError('You cannot report yourself.');
 
   await countToday(uid, 'reports', reportsADay, 'That is a lot of reports for one day. Please try tomorrow.');

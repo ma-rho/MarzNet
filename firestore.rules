@@ -418,6 +418,12 @@ service cloud.firestore {
         allow get: if request.auth != null && request.auth.uid == order().buyerId;
       }
     }
+    // What people said after an order. Only the server writes them, and only
+    // for an order that was delivered.
+    match /reviews/{reviewId} {
+      allow read: if !isPrivate(resource.data.about) || isUser(resource.data.about) ||
+        followsThem(resource.data.about);
+    }
     // Where a local delivery is, while it is shared. Only the server writes it.
     match /liveLocations/{orderId} {
       function parcel() {

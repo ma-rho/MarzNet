@@ -31,7 +31,7 @@ bool _signedIn(BuildContext context, String what) {
   return false;
 }
 
-/// Reports a post or a person. [kind] is "post", "person" or "sound".
+/// Reports a post or a person. [kind] is "post", "person", "sound" or "review".
 Future<void> reportThing(BuildContext context, {required String kind, required String id}) async {
   if (!_signedIn(context, 'report this')) return;
   final messenger = ScaffoldMessenger.of(context);
