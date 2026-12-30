@@ -680,6 +680,33 @@ test('reviews are public, apart from a private account, and only the server writ
   await assertSucceeds(about(ann));
 });
 
+test('boosts: anyone sees what is running, and only the owner how it goes', async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const db = admin.firestore();
+    await setDoc(doc(db, 'boosts/b1'), { ownerId: 'ann', status: 'running', endAt: Timestamp.now() });
+    await setDoc(doc(db, 'boosts/b2'), { ownerId: 'ann', status: 'ended', endAt: Timestamp.now() });
+    await setDoc(doc(db, 'boosts/b1/people/ben'), { uid: 'ben' });
+    await setDoc(doc(db, 'boostStats/b1'), { ownerId: 'ann', views: 1 });
+    await setDoc(doc(db, 'users/ann/private/credits'), { bought: 1 });
+    await setDoc(doc(db, 'settings/promotions'), { boostsOn: true });
+  });
+  const boosts = (db, ...parts) => getDocs(query(collection(db, 'boosts'), ...parts));
+  await assertSucceeds(boosts(guest, where('status', '==', 'running')));
+  await assertFails(boosts(ben));
+  await assertSucceeds(boosts(ann, where('ownerId', '==', 'ann')));
+  await assertFails(getDoc(doc(ben, 'boosts/b2')));
+  await assertSucceeds(getDoc(doc(ann, 'boostStats/b1')));
+  await assertFails(getDoc(doc(ben, 'boostStats/b1')));
+  await assertFails(getDocs(collection(ann, 'boosts/b1/people')));
+  await assertSucceeds(getDoc(doc(ann, 'users/ann/private/credits')));
+  await assertFails(getDoc(doc(ben, 'users/ann/private/credits')));
+  await assertSucceeds(getDoc(doc(guest, 'settings/promotions')));
+  await assertFails(setDoc(doc(ann, 'users/ann/private/credits'), { bought: 99 }));
+  await assertFails(setDoc(doc(ann, 'boosts/b3'), { ownerId: 'ann', status: 'running' }));
+  await assertFails(updateDoc(doc(ann, 'boostStats/b1'), { views: 99 }));
+  await assertFails(setDoc(doc(ann, 'settings/promotions'), { boostsOn: true }));
+});
+
 test('who can tag and mention someone is theirs to choose, and their activity is private', async () => {
   const choice = (db, uid, value) => setDoc(doc(db, `users/${uid}/private/interactions`), value);
   await assertSucceeds(choice(ann, 'ann', { tag: 'followers', mention: 'nobody' }));

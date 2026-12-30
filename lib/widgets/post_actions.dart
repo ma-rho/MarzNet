@@ -5,6 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/pages/cart_page.dart';
+import 'package:myapp/promote/boost_page.dart';
+import 'package:myapp/promote/promotions.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/like_service.dart';
 import 'package:myapp/services/media_upload_service.dart';
@@ -44,6 +46,12 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
   String get authorId => postText('authorId');
   bool get isOwn => me != null && me == authorId;
 
+  /// Set when this shows because someone promoted it.
+  String? get boostId => givenPost.boostId;
+
+  /// They did something with it, which counts for a promoted post.
+  void engaged() => Promotions.instance.seen(boostId, opened: true);
+
   @override
   void initState() {
     super.initState();
@@ -76,6 +84,7 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     if (me == null) return say('Sign in to like posts.');
     if (liking) return;
     final wasLiked = isLiked;
+    if (!wasLiked) engaged();
     HapticFeedback.lightImpact();
     setState(() {
       liking = true;
@@ -103,6 +112,7 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     final reader = me;
     if (reader == null) return say('Sign in to read and add comments.');
     if (commentsAreOff(post)) return say('Comments are turned off for this post.');
+    engaged();
     await showComments(
       context,
       CommentSection(postId: postId, postAuthorId: authorId, currentUserId: reader),
@@ -118,6 +128,7 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
 
   /// To people on MarzNet, or outside it.
   Future<void> share(BuildContext button) async {
+    engaged();
     final sender = me;
     if (sender == null) return _shareOutside(button);
     await showShareSheet(
@@ -162,6 +173,7 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
   static const _cartSignIn = 'Sign in to add things to your cart.';
 
   Future<void> tapCart() async {
+    engaged();
     if (PostList.cart.contains(postId)) return openCart(context);
     if (me != null && !await _canBuy()) return;
     await changeList(() => PostList.cart.add(postId), signIn: _cartSignIn);
@@ -183,6 +195,7 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
 
   /// Straight to the checkout with this item alone. The cart stays as it is.
   Future<void> buy() async {
+    engaged();
     if (me == null) return say('Sign in to buy things.');
     if (!await _canBuy() || !mounted) return;
     await Navigator.of(context).push(
@@ -197,6 +210,15 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (isOwn && Promotions.instance.settings.value.boostsOn)
+              ListTile(
+                leading: const Icon(Icons.campaign_outlined),
+                title: const Text('Boost'),
+                onTap: () {
+                  Navigator.pop(context);
+                  openBoost(this.context, post: FeedPost(id: postId, data: post));
+                },
+              ),
             if (isOwn && post['type'] != 'product')
               ListTile(
                 leading: const Icon(Icons.chat_bubble_outline),

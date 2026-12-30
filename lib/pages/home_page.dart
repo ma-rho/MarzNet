@@ -6,6 +6,8 @@ import 'package:myapp/pages/conversations_page.dart';
 import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/story_viewer_page.dart';
+import 'package:myapp/promote/promoted.dart';
+import 'package:myapp/promote/promotions.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
 import 'package:myapp/services/people.dart';
@@ -40,15 +42,18 @@ class _HomePageState extends State<HomePage> {
 
   late Stream<Map<String, Map<String, dynamic>>> _storyRecords = StoryService.watch();
 
+  final _promoted = PromotedMix();
   late final _forYouFeed = FeedController(
     () async {
-      if (_me != null) await FollowService.instance.load();
+      await (_promoted.start(), _me == null ? Future<void>.value() : FollowService.instance.load()).wait;
       return MergedPager(everyone(), pageSize: 20, keep: (post) => !post.isStory);
     },
-    arrange: (page) => rankForYou(
-      page,
-      following: FollowService.instance.ids,
-      now: DateTime.now(),
+    arrange: (page) => _promoted.into(
+      rankForYou(
+        page,
+        following: FollowService.instance.ids,
+        now: DateTime.now(),
+      ),
     ),
   );
 
@@ -225,6 +230,13 @@ class _HomePageState extends State<HomePage> {
           return FeedEnd(feed: feed, message: 'You\u2019re all caught up.');
         }
         final post = feed.posts[position];
+        if (post.type == promotedProfile) {
+          return PromotedProfileCard(
+            key: ValueKey(post.id),
+            uid: post.authorId,
+            boostId: post.data.boostId!,
+          );
+        }
         return Builder(
           key: ValueKey(post.id),
           builder: (context) => NotificationListener<MediaFinished>(

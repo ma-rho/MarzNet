@@ -387,6 +387,66 @@ test('each side of a finished order leaves one review', async () => {
   }
 });
 
+test('a boost costs one credit, once, and counts each person once', async () => {
+  const mia = await visitor('mia');
+  try {
+    const at = new Date(), read = async (path) => (await db.doc(path).get()).data();
+    const settings = db.doc('settings/promotions'), credits = db.doc(`users/${mia.uid}/private/credits`);
+    await db.doc('posts/mia-post').set({ type: 'main_post', authorId: mia.uid, audience: 'everyone', caption: '', media: [], likes: [], commentCount: 0, timestamp: at });
+    const ask = { id: 'mia-boost', kind: 'post', postId: 'mia-post', credits: 1 };
+    // Off until someone turns it on.
+    await settings.delete();
+    assert.deepEqual(await mia.call('boostChoices', {}), { open: false });
+    await fails(mia.call('startBoost', ask), 'failed-precondition', /not open yet/);
+    await settings.set({ boostsOn: true });
+
+    await fails(guest.call('startBoost', ask), 'unauthenticated');
+    await fails(mia.call('startBoost', ask), 'resource-exhausted', /enough boosts/);
+    const later = Date.now() + 86_400_000;
+    await credits.set({ bought: 1, monthly: { period: 'p1', left: 1, until: later } });
+    await fails(ben.call('startBoost', { ...ask, id: 'ben-boost' }), 'failed-precondition', /that you shared/);
+    await fails(mia.call('startBoost', { ...ask, credits: 0 }), 'invalid-argument');
+    await fails(mia.call('startBoost', { ...ask, credits: 4 }), 'invalid-argument');
+    const choices = await mia.call('boostChoices', {});
+    assert.deepEqual([choices.open, choices.monthly, choices.bought, choices.renewsAt, choices.daysPerCredit], [true, 1, 1, later, 3]);
+
+    // Asked many times at once, it starts once and costs one: the monthly one first.
+    const answers = await Promise.all(Array.from({ length: 5 }, () => mia.call('startBoost', ask)));
+    assert.equal(new Set(answers.map((one) => one.endAt)).size, 1);
+    assert.deepEqual([(await credits.get()).data().monthly.left, (await credits.get()).data().bought], [0, 1]);
+    await fails(mia.call('startBoost', { ...ask, id: 'second' }), 'failed-precondition', /already boosted/);
+    assert.equal((await credits.get()).data().bought, 1, 'nothing is taken when it does not start');
+    // Different ones at once cannot share a credit.
+    const both = await Promise.allSettled(['mia-p1', 'mia-p2'].map((key) => mia.call('startBoost', { id: key, kind: 'profile', credits: 1 })));
+    assert.equal(both.filter((one) => one.status === 'fulfilled').length, 1);
+    assert.equal((await credits.get()).data().bought, 0);
+
+    // Each person counts once, and the owner not at all.
+    const seen = (who, what) => who.call('promotionSeen', { seen: [{ id: 'mia-boost', what }] });
+    await Promise.all([seen(ben, 'view'), seen(ben, 'view'), seen(ann, 'tap'), seen(mia, 'tap')]);
+    await seen(ben, 'tap');
+    await seen(ben, 'tap');
+    const stats = await read('boostStats/mia-boost');
+    assert.deepEqual([stats.views, stats.taps, stats.credits, stats.fromMonthly], [2, 2, 1, 1]);
+    await fails(mia.call('promotionSeen', { seen: Array(21).fill({ id: 'mia-boost', what: 'view' }) }), 'invalid-argument');
+    await mia.call('promotionSeen', { seen: [{ id: 'made-up', what: 'view' }] });
+
+    await fails(ben.call('stopBoost', { id: 'mia-boost' }), 'not-found');
+    await mia.call('stopBoost', { id: 'mia-boost' });
+    assert.equal((await read('boosts/mia-boost')).status, 'stopped');
+    await seen(ann, 'view');
+    assert.equal((await read('boostStats/mia-boost')).views, 2);
+    // Going private stops the rest.
+    await mia.call('setPrivate', { private: true });
+    assert.equal((await db.collection('boosts').where('ownerId', '==', mia.uid).where('status', '==', 'running').get()).size, 0);
+    await credits.set({ bought: 1 });
+    await fails(mia.call('startBoost', { ...ask, id: 'hidden' }), 'failed-precondition', /private/);
+    await settings.delete();
+  } finally {
+    await deleteApp(mia.app);
+  }
+});
+
 test('an account can be private once nothing is being sold', async () => {
   const kit = await visitor('kit'), lou = await visitor('lou');
   try {

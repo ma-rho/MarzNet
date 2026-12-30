@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:myapp/promote/boost_page.dart';
+import 'package:myapp/promote/promotions.dart';
 import 'package:myapp/settings/cases_page.dart';
 import 'package:myapp/settings/held_sounds_page.dart';
 import 'package:myapp/settings/help_page.dart';
@@ -113,6 +115,12 @@ class _ProfileMenuState extends State<ProfileMenu> {
                     title: 'Sounds',
                     onTap: () => _open(const SoundLibraryPage()),
                   ),
+                  if (Promotions.instance.settings.value.boostsOn)
+                    MenuEntry(
+                      icon: Icons.campaign_outlined,
+                      title: 'Your boosts',
+                      onTap: () => _open(const YourBoostsPage()),
+                    ),
                   const MenuHeading('Support and legal'),
                   MenuEntry(
                     icon: Icons.help_outline,
