@@ -228,6 +228,9 @@ class _FollowRequestsPageState extends State<FollowRequestsPage> {
                       children: [
                         IconButton.filled(
                           tooltip: 'Accept',
+                          style: IconButton.styleFrom(
+                            foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                          ),
                           icon: const Icon(Icons.check, size: 20),
                           onPressed: _busy.contains(uid) ? null : () => _answer(uid, accept: true),
                         ),
