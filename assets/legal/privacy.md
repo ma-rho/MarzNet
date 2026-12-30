@@ -34,7 +34,8 @@ This policy says what {{company}} ("MarzNet", "we") does with your personal info
 Accounts, messages and orders are stored in London. Photos, videos and sounds are stored in the United States. Some of the companies above also work outside the UK. We rely on UK rules for sending data abroad, such as adequacy decisions and approved contracts.
 
 ## How long we keep it
-- Your account, posts and messages: until you delete them or close your account.
+- Your account, posts and messages: until you delete them or your account. Deleting your account also takes your messages from the people you wrote to. If you sold anything, Stripe keeps what it needs to by law, and we keep the number of your account there.
+- That you deleted an account, and when: up to 6 years, without your name or email.
 - Stories: people can see them for 24 hours. They are deleted after that, when you next share one.
 - Live location: only the latest position, and only until the delivery ends.
 - Delivery photos: 90 days, or until a problem is settled.

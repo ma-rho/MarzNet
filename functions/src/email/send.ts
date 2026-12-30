@@ -7,6 +7,9 @@ import { designs, type Design, type EmailName } from './templates.js';
 
 const giveUpAfter = 23 * 60 * 60 * 1000;
 
+/** An address that came with the email, because the account is gone, is not kept. */
+const forget = { to: FieldValue.delete() };
+
 /** The same for every try at one email, in the form Brevo asks for. */
 export function sendKey(id: string) {
   const hash = sha(id);
@@ -22,8 +25,9 @@ async function wants(uid: string, name: EmailName) {
 }
 
 /** Why an email is not sent, or the address to send it to. */
-async function recipient(uid: string): Promise<{ email: string } | { skip: string }> {
+async function recipient(uid: string, to: unknown): Promise<{ email: string } | { skip: string }> {
   if (!sender.value()) return { skip: 'noSender' };
+  if (typeof to === 'string') return mayGet(to);
   let user;
   try {
     user = await getAuth().getUser(uid);
@@ -34,9 +38,13 @@ async function recipient(uid: string): Promise<{ email: string } | { skip: strin
   if (user.disabled || !user.email) return { skip: 'noAddress' };
   // It may belong to somebody else, who never asked for this.
   if (!user.emailVerified) return { skip: 'addressNotChecked' };
-  if (!mayWriteTo(user.email)) return { skip: 'notOnTestList' };
-  const blocked = await getFirestore().doc(`emailBlocks/${sha(user.email.toLowerCase())}`).get();
-  return blocked.exists ? { skip: 'addressRefusesEmail' } : { email: user.email };
+  return mayGet(user.email);
+}
+
+async function mayGet(email: string) {
+  if (!mayWriteTo(email)) return { skip: 'notOnTestList' };
+  const blocked = await getFirestore().doc(`emailBlocks/${sha(email.toLowerCase())}`).get();
+  return blocked.exists ? { skip: 'addressRefusesEmail' } : { email };
 }
 
 /**
@@ -54,7 +62,7 @@ export const sendEmail = onDocumentCreated({
   if (email?.status !== 'queued') return;
   if (Date.now() - Date.parse(event.time) > giveUpAfter) {
     console.error(`Gave up on email ${ref.id}`);
-    await ref.update({ status: 'failed' });
+    await ref.update({ status: 'failed', ...forget });
     return;
   }
   const name = email.template as EmailName;
@@ -66,9 +74,9 @@ export const sendEmail = onDocumentCreated({
     await ref.update({ status: 'skipped', problem: 'turnedOff' });
     return;
   }
-  const to = await recipient(String(email.uid));
+  const to = await recipient(String(email.uid), email.to);
   if ('skip' in to) {
-    await ref.update({ status: 'skipped', problem: to.skip });
+    await ref.update({ status: 'skipped', problem: to.skip, ...forget });
     return;
   }
   try {
@@ -88,18 +96,18 @@ export const sendEmail = onDocumentCreated({
     });
     await ref.update({
       status: 'sent', messageId: messageId ?? null, address: sha(to.email.toLowerCase()),
-      sentAt: FieldValue.serverTimestamp(), problem: FieldValue.delete(),
+      sentAt: FieldValue.serverTimestamp(), problem: FieldValue.delete(), ...forget,
     });
   } catch (error) {
     if (!(error instanceof BrevoError)) throw error;
     if (error.duplicate) {
-      await ref.update({ status: 'sent', address: sha(to.email.toLowerCase()), sentAt: FieldValue.serverTimestamp() });
+      await ref.update({ status: 'sent', address: sha(to.email.toLowerCase()), sentAt: FieldValue.serverTimestamp(), ...forget });
       return;
     }
     // Brevo's words about a request can hold the address, so only the code is kept.
     const problem = `${error.status} ${error.code}`.trim();
     await ref.update({
-      problem, tries: FieldValue.increment(1), ...(!error.temporary && { status: 'failed' }),
+      problem, tries: FieldValue.increment(1), ...(!error.temporary && { status: 'failed', ...forget }),
     });
     if (error.temporary) throw new Error(`Email ${ref.id} has to wait: ${problem}`);
     console.error(`Brevo refused email ${ref.id}: ${problem}`);

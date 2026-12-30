@@ -76,7 +76,7 @@ MarzNet is not meant for anyone under {{age}}. If you think a child is using it,
 - Nothing here limits our responsibility for death or injury caused by our carelessness, for fraud, or for your legal rights as a consumer.
 
 ## Leaving
-- You can stop using MarzNet at any time. To close your account, write to {{email}}. We finish open orders and pay what we owe you first.
+- You can stop using MarzNet at any time. To delete your account, open Settings, then Delete account. Open orders and payments finish first, and you can change your mind until then. If your bank keeps refusing what we owe you, we close the account after 30 days and keep the money for you.
 - We can close your account if you break these terms in a serious way or again and again. We tell you first unless that would put someone at risk.
 
 ## Changes, and the law

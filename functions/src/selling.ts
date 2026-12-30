@@ -1,6 +1,7 @@
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore';
 import { HttpsError, onRequest } from 'firebase-functions/https';
+import { notClosing } from './closing-state.js';
 import { endpoint } from './endpoint.js';
 import { InputError } from './input.js';
 import { connectWebhooks, functionUrl, stripe, StripeError, stripeKey } from './stripe.js';
@@ -52,8 +53,13 @@ async function change(uid: string, now: DocumentData) {
   await db.runTransaction(async (tx) => {
     const seller: DocumentData = { ...(await tx.get(recordOf(uid))).data(), ...now };
     tx.set(recordOf(uid), now, { merge: true });
-    tx.set(db.doc(`sellers/${uid}`), { canSell: seller.checksPassed === true && hasAgreed(seller) }, { merge: true });
+    tx.set(db.doc(`sellers/${uid}`), { canSell: seller.checksPassed === true && hasAgreed(seller) && seller.closing !== true }, { merge: true });
   });
+}
+
+/** Takes a seller's items off sale while their account waits to be deleted, or puts them back. */
+export async function pauseSelling(uid: string, closing: boolean) {
+  if ((await recordOf(uid).get()).exists) await change(uid, { closing });
 }
 
 /** Copies what Stripe says about a seller. */
@@ -89,6 +95,7 @@ function explain(error: unknown): never {
 
 /** Starts or carries on signing up to sell. Answers with Stripe's page for this person. */
 export const startSelling = endpoint(async (uid, input) => {
+  await notClosing(uid);
   const known = (await recordOf(uid).get()).data()?.accountId as string | undefined;
   const born = known ? null : readBirth(input.born, new Date());
   if (!known && input.agreed !== true) throw new InputError('Agree to the rules for sellers first.');

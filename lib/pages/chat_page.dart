@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import 'package:myapp/services/feed.dart' show blockedPeople;
+import 'package:myapp/services/people.dart';
 import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/widgets/linked_item.dart';
 import 'package:myapp/widgets/report_sheet.dart';
@@ -44,6 +45,10 @@ class _ChatPageState extends State<ChatPage> {
     _lastRead = newestMessage;
     ReadsService.instance.markChatRead(_chatId);
   }
+
+  /// The other person. They may have deleted their account.
+  late final _other =
+      FirebaseFirestore.instance.collection('users').doc(widget.otherUserId).get();
 
   Future<void> _sendMessage() async {
     if (_messageController.text.trim().isEmpty) {
@@ -109,15 +114,12 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: FutureBuilder<DocumentSnapshot>(
-          future: FirebaseFirestore.instance.collection('users').doc(widget.otherUserId).get(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.done && snapshot.hasData) {
-              final username = snapshot.data?.get('username') ?? 'User';
-              return Text(username);
-            }
-            return const Text('Chat');
-          },
+        title: FutureBuilder(
+          future: _other,
+          builder: (context, snapshot) => Text(switch (snapshot.data) {
+            null => 'Chat',
+            final other => People.fromUser(other.data()).name,
+          }),
         ),
         actions: [
           PopupMenuButton<bool>(
@@ -211,35 +213,49 @@ class _ChatPageState extends State<ChatPage> {
               },
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _messageController,
-                    decoration: InputDecoration(
-                      hintText: 'Type a message...',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        borderSide: BorderSide.none,
-                      ),
-                      filled: true,
-                      fillColor: Theme.of(context).colorScheme.surfaceContainer,
-                    ),
+          FutureBuilder(
+            future: _other,
+            builder: (context, snapshot) => switch (snapshot.data) {
+              final other? when !other.exists => const SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('This account was deleted.', textAlign: TextAlign.center),
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.send),
-                  onPressed: _sendMessage,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ],
-            ),
+              _ => _composer(context),
+            },
           ),
         ],
       ),
     );
   }
+
+  Widget _composer(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(8.0),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _messageController,
+                decoration: InputDecoration(
+                  hintText: 'Type a message...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    borderSide: BorderSide.none,
+                  ),
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.surfaceContainer,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              icon: const Icon(Icons.send),
+              onPressed: _sendMessage,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ],
+        ),
+      );
 }

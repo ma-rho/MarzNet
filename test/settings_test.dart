@@ -9,6 +9,7 @@ import 'package:myapp/services/activity_service.dart';
 import 'package:myapp/services/feed.dart' show blockedPeople;
 import 'package:myapp/services/help_notices.dart';
 import 'package:myapp/settings/account_pages.dart';
+import 'package:myapp/settings/delete_account_page.dart';
 import 'package:myapp/settings/help_page.dart';
 import 'package:myapp/settings/legal_page.dart';
 import 'package:myapp/settings/profile_menu.dart';
@@ -55,7 +56,59 @@ class _Account extends AccountDetails {
   }
 
   @override
+  Future<bool> proveItIsMe(String? password) async {
+    if (password != null && password != 'old-one') {
+      throw FirebaseAuthException(code: 'invalid-credential');
+    }
+    proofs.add(password);
+    return true;
+  }
+
+  final proofs = <String?>[];
+
+  @override
   Future<void> changeEmail(String password, String email) async => emails.add(email);
+}
+
+class _Closer extends AccountCloser {
+  _Closer(this.closing, {this.closes = true});
+
+  AccountClosing closing;
+  final bool closes;
+  final did = <String>[];
+
+  @override
+  Future<AccountClosing> look() async => closing;
+
+  @override
+  Future<bool> close() async {
+    did.add('close');
+    closing = (asked: true, open: closing.open);
+    return closes;
+  }
+
+  @override
+  Future<void> keep() async => did.add('keep');
+
+  @override
+  Future<void> signOut() async => did.add('sign out');
+}
+
+const _nothing = (buying: 0, selling: 0, pence: 0, refused: false);
+
+/// Puts [page] on top of another one, as in the app.
+Future<void> _over(WidgetTester tester, Widget page) async {
+  await _pump(
+    tester,
+    Builder(
+      builder: (context) => TextButton(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)),
+        child: const Text('Start'),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Start'));
+  await tester.pumpAndSettle();
 }
 
 class _Notices extends HelpNotices {
@@ -380,5 +433,64 @@ void main() {
     expect(find.textContaining('New sign-in', findRichText: true), findsOneWidget);
     expect(find.textContaining('Android phone', findRichText: true), findsOneWidget);
     expect(AccountMessage.read(const {}).title, 'MarzNet');
+  });
+
+  testWidgets('deleting an account needs the password and a second yes', (tester) async {
+    final account = _Account(), closer = _Closer((asked: false, open: _nothing));
+    await _over(tester, DeleteAccountPage(hasPassword: true, account: account, closer: closer));
+    expect(find.text('What we keep'), findsOneWidget);
+    expect(find.text('What finishes first'), findsNothing);
+    final delete = find.text('Delete my account');
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    expect(find.text('Enter your password.'), findsOneWidget);
+
+    Future<void> say(String password) async {
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), password);
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+    }
+
+    await say('wrong');
+    expect(find.text('That is not your password.'), findsOneWidget);
+    expect(closer.did, isEmpty);
+    await say('old-one');
+    expect(closer.did, ['close', 'sign out']);
+    // Back at the start, which is the sign-in page in the app.
+    expect(find.text('Start'), findsOneWidget);
+    expect(find.textContaining('is being deleted'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an account waits for its orders, and can be kept', (tester) async {
+    const open = (buying: 1, selling: 2, pence: 2300, refused: false);
+    final account = _Account(hasPassword: false);
+    final closer = _Closer((asked: false, open: open), closes: false);
+    await _over(tester, DeleteAccountPage(hasPassword: false, account: account, closer: closer));
+    expect(find.byType(TextField), findsNothing);
+    for (final line in ['An order you are waiting for', '2 orders you sold', '£23.00 on its way to your bank']) {
+      expect(find.text(line), findsOneWidget);
+    }
+    await tester.tap(find.text('Delete my account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(account.proofs, [null]);
+    expect(closer.did, ['close']);
+    expect(find.text('Your account will be deleted'), findsOneWidget);
+    await tester.tap(find.text('Keep my account'));
+    await tester.pumpAndSettle();
+    expect(closer.did, ['close', 'keep']);
+    expect(find.text('Your account stays.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('money that a bank refuses says what to do', () {
+    final lines = waitingFor((buying: 0, selling: 0, pence: 500, refused: true));
+    expect(lines.single, allOf(contains('£5.00'), contains('30 days')));
+    expect(waitingFor(_nothing), isEmpty);
   });
 }

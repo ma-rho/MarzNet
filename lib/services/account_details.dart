@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:myapp/services/auth_service.dart';
 
 /// How someone signs in, and their number. Only they can see any of it.
 typedef SignInDetails = ({String email, bool hasPassword, String phone});
@@ -56,6 +57,19 @@ class AccountDetails {
   Future<void> _prove(String password) => _user.reauthenticateWithCredential(
         EmailAuthProvider.credential(email: _user.email!, password: password),
       );
+
+  /// Before something that cannot be undone. Without a [password], Google asks.
+  /// Returns false when they close Google's window.
+  Future<bool> proveItIsMe(String? password) async {
+    if (password == null) {
+      if (!await AuthService().proveWithGoogle()) return false;
+    } else {
+      await _prove(password);
+    }
+    // The server looks at when they last did this.
+    await _user.getIdToken(true);
+    return true;
+  }
 
   Future<void> changePassword(String now, String next) async {
     await _prove(now);

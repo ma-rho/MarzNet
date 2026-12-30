@@ -1,7 +1,7 @@
 import { FieldValue, getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 import type { EmailName } from './email/templates.js';
 
-const keepEmailLog = 90 * 24 * 60 * 60 * 1000;
+export const keepEmailLog = 90 * 24 * 60 * 60 * 1000;
 
 export interface Message {
   uid: string;

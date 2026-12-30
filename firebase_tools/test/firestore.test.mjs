@@ -61,6 +61,14 @@ test('accounts: sign-up works, private data stays private', async () => {
   await assertFails(updateDoc(doc(ann, 'users/ann/private/account'), { phone: 'call me' }));
   await assertFails(updateDoc(doc(eve, 'users/ann/private/account'), { phone: '07700900123' }));
 });
+test('accounts: a deleted one cannot be brought back, and only the server deletes', async () => {
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'closings/ben'), { state: 'closed' }));
+  await assertFails(newUser(ben, 'ben', 'Ben'));
+  await assertFails(getDoc(doc(ben, 'closings/ben')));
+  await assertFails(setDoc(doc(ann, 'closings/ann'), { state: 'erasing' }));
+  await assertFails(deleteDoc(doc(ben, 'closings/ben')));
+  await assertFails(deleteDoc(doc(ann, 'users/ann')));
+});
 test('accounts: no public email, no stolen username, no editing others', async () => {
   await assertFails(newUser(eve, 'eve', 'eve', { email: 'e@x.test' }));
   await assertFails(newUser(eve, 'eve', 'ANN'));

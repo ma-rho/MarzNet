@@ -39,7 +39,7 @@ test('the logo is published with the server', () => {
 });
 
 test('people can turn off news about deliveries and sales, but not receipts, refunds or safety', () => {
-  const always = ['welcome', 'passwordChanged', 'newDevice', 'securityAlert', 'orderConfirmed', 'refunded', 'settled', 'disputeUpdate', 'digitalPurchase', 'saleCancelled', 'cancelled'];
+  const always = ['welcome', 'passwordChanged', 'accountClosed', 'newDevice', 'securityAlert', 'orderConfirmed', 'refunded', 'settled', 'disputeUpdate', 'digitalPurchase', 'saleCancelled', 'cancelled'];
   assert.deepEqual(Object.keys(designs).filter((name) => !designs[name].choice).sort(), always.sort());
   assert.match(emailHtml(designs.delivered, ''), /turn these emails off/);
   assert.doesNotMatch(emailHtml(designs.orderConfirmed, ''), /turn these emails off/);

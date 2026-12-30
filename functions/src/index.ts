@@ -9,6 +9,7 @@ import { readReport, reportsADay } from './report.js';
 
 export { findLockers, getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
 export { answerProblem, decideCase, staffCases } from './cases.js';
+export { accountClosing, closeAccount, closeAccounts, eraseAccount, keepAccount } from './closing.js';
 export { registerDevice } from './devices.js';
 export { brevoWebhook } from './email/reports.js';
 export { sendEmail } from './email/send.js';

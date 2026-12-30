@@ -200,7 +200,9 @@ export async function preparePayments(now = Date.now()) {
       if (ready.length === 0) return;
       const ordersPence = ready.reduce((sum, one) => sum + one.data()!.money.pence, 0);
       const oldest = Math.min(...ready.map((one) => one.data()!.money.releasedAt.toMillis()));
-      const terms = readyToPay(ordersPence, now - oldest, seller!.data()?.chargedMonth === month, fees);
+      // Someone who is leaving gets the last of their money, however little.
+      const waited = seller!.data()?.closing === true ? longestWait : now - oldest;
+      const terms = readyToPay(ordersPence, waited, seller!.data()?.chargedMonth === month, fees);
       if (!terms) return;
       // Costs that this seller covers. A tiny payment is left alone.
       const owed = ordersPence < leastPayment ? [] : (await transaction.get(
@@ -255,7 +257,12 @@ async function pay(ref: DocumentReference) {
   const payout = (await ref.get()).data()!;
   if (payout.state !== 'making') return;
   const account = (await sellerOf(payout.sellerId).get()).data()?.accountId as string | undefined;
-  if (!account) throw new Error('The seller has no account at Stripe');
+  if (!account) {
+    // The bank sent it back after they deleted their account. Someone at MarzNet has to look.
+    console.error(`Payment ${ref.id} belongs to a deleted account`);
+    await ref.update({ state: 'held' });
+    return;
+  }
   const expand = { 0: 'data.destination' };
   const { data } = await stripe<{ data: Payout[] }>('GET', '/payouts', { limit: 100, expand }, undefined, account);
   let sent = data.find((one) => one.metadata?.payoutId === ref.id && !['failed', 'canceled'].includes(one.status ?? ''));
