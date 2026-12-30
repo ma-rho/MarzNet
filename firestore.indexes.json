@@ -351,6 +351,21 @@
       "fieldPath": "expireAt",
       "ttl": true,
       "indexes": []
+    },
+    {
+      "collectionGroup": "audioPrints",
+      "fieldPath": "keys",
+      "indexes": [
+        {
+          "arrayConfig": "CONTAINS",
+          "queryScope": "COLLECTION"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audioPrints",
+      "fieldPath": "codes",
+      "indexes": []
     }
   ]
 }

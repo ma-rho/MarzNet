@@ -4,7 +4,7 @@ import { InputError } from './input.js';
 
 export const longest = 600;
 export const previewLength = 30;
-const rate = 8000;
+export const rate = 8000;
 const bars = 100;
 
 /** Runs FFmpeg on files only, never on addresses inside them. */
@@ -68,7 +68,7 @@ export async function measure(file: string) {
       if (sum > best * 1.05) [best, previewStart] = [sum, start / 10];
     }
   }
-  return { seconds: Math.round(seconds * 10) / 10, waveform, previewStart };
+  return { seconds: Math.round(seconds * 10) / 10, waveform, previewStart, samples };
 }
 
 const plainAudio = ['-map', '0:a:0', '-map_metadata', '-1', '-ac', '2', '-ar', '44100', '-c:a', 'aac', '-movflags', '+faststart'];
@@ -98,6 +98,10 @@ const edges = ({ length }: Part) => {
 };
 const cutFrom = (sound: string, { start, length }: Part) =>
   ['-ss', start.toFixed(3), '-t', length.toFixed(3), ...audioOnly, '-i', sound];
+
+/** A few seconds for asking which song something is. */
+export const cutSample = (sound: string, to: string, part: Part) =>
+  ffmpeg(['-y', ...cutFrom(sound, part), '-map', '0:a:0', '-map_metadata', '-1', '-ac', '1', '-ar', '44100', '-c:a', 'libmp3lame', '-b:a', '96k', to]);
 
 /** The part a photo post plays. */
 export const makeClip = (sound: string, to: string, part: Part) =>

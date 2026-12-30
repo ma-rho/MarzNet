@@ -118,6 +118,20 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
     });
   }
 
+  Future<void> _explainCheck(String like) => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('We are checking this one'),
+          content: Text(
+            'It sounds like \u201c$like\u201d. If that is yours, there is nothing to do. MarzNet '
+            'looks at it, and only you can see it until then.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+          ],
+        ),
+      );
+
   @override
   void dispose() {
     _form.dispose();
@@ -212,12 +226,13 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
           _done = null;
         });
       }
-      await Server.createSound({
+      final like = await Server.createSound({
         ..._form.toMap(),
         'upload': _sentFile,
         if (artwork != null) 'artworkUrl': artwork,
       });
       soundsChanged.value++;
+      if (like != null && mounted) await _explainCheck(like);
       if (mounted) Navigator.pop(context, true);
       return;
     } on ServerException catch (e) {

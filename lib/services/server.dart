@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:myapp/services/location_share.dart';
 import 'package:myapp/settings/cases_page.dart' show Case;
+import 'package:myapp/settings/held_sounds_page.dart' show HeldSound;
 import 'package:myapp/shop/delivery.dart';
 import 'package:myapp/shop/label.dart';
 import 'package:myapp/shop/locker.dart';
@@ -218,8 +219,20 @@ class Server {
       (await _call('cancelCheckout', {'checkoutId': checkoutId}))['status'] as String;
 
   /// Turns an uploaded recording into a sound. Long ones take a little while.
-  static Future<void> createSound(Map<String, dynamic> sound) =>
-      _call('createSound', sound, wait: const Duration(minutes: 3));
+  /// Returns what it sounds like when MarzNet has to check that first.
+  static Future<String?> createSound(Map<String, dynamic> sound) async {
+    final like = (await _call('createSound', sound, wait: const Duration(minutes: 3)))['like'];
+    return like is String ? like : null;
+  }
+
+  /// For staff: sounds that were held back or reported.
+  static Future<List<HeldSound>> staffSounds() async {
+    final sounds = (await _call('staffSounds', const {}))['sounds'];
+    return [
+      if (sounds is List)
+        for (final one in sounds.whereType<Map<Object?, Object?>>()) HeldSound.read(one),
+    ];
+  }
 
   static Future<void> changeSound(String id, Map<String, dynamic> change) =>
       _call('changeSound', {...change, 'id': id});

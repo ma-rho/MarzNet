@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/saved_page.dart';
 import 'package:myapp/settings/cases_page.dart';
+import 'package:myapp/settings/held_sounds_page.dart';
 import 'package:myapp/settings/help_page.dart';
 import 'package:myapp/settings/legal_page.dart';
 import 'package:myapp/settings/settings_page.dart';
@@ -140,6 +141,11 @@ class _ProfileMenuState extends State<ProfileMenu> {
                                 icon: Icons.gavel_outlined,
                                 title: 'Problems to settle',
                                 onTap: () => _open(const CasesPage()),
+                              ),
+                              MenuEntry(
+                                icon: Icons.music_note_outlined,
+                                title: 'Sounds to check',
+                                onTap: () => _open(const HeldSoundsPage()),
                               ),
                               MenuEntry(
                                 icon: Icons.campaign_outlined,

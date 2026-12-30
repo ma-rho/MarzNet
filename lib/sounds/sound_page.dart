@@ -173,11 +173,16 @@ class _SoundPageState extends State<SoundPage> {
                     child: const Text('Report'),
                   ),
                   if (_isStaff && !_busy) ...[
-                    if (_sound.isLive)
+                    if (_sound.isLive) ...[
+                      PopupMenuItem(
+                        onTap: () => _judge('live', 'Its reports are settled.'),
+                        child: const Text('Staff: nothing is wrong'),
+                      ),
                       PopupMenuItem(
                         onTap: () => _judge('disputed', 'Hidden everywhere until you decide.'),
                         child: const Text('Staff: hide while checking'),
                       ),
+                    ],
                     if (_sound.isHidden)
                       PopupMenuItem(
                         onTap: () => _judge('live', 'It is back.'),
@@ -208,7 +213,7 @@ class _SoundPageState extends State<SoundPage> {
                       padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
                       child: PrimaryButton(label: 'Use this sound', onPressed: _use),
                     ),
-                  if (_isOwn)
+                  if (_isOwn && !_sound.isHidden)
                     SoundControls(
                       sound: _sound,
                       busy: _busy,
@@ -287,6 +292,15 @@ class SoundDetails extends StatelessWidget {
                   sound.artist,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 16, color: scheme.onSurfaceVariant),
+                ),
+              if (sound.isHidden)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'MarzNet is checking who owns this. Nobody else can hear it until then.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, color: scheme.error),
+                  ),
                 ),
               if (sound.isWithdrawn)
                 Padding(

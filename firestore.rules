@@ -484,7 +484,7 @@ service cloud.firestore {
       }
     }
 
-    // Everything else is denied, including reports, limits, settings, soundUses, the email
+    // Everything else is denied, including reports, limits, audioPrints, settings, soundUses, the email
     // outbox and emailBlocks, which only the server uses, the prints of known recordings, the unused "conversations"
     // collection and "ride_requests" (rides are not part of the product).
   }
