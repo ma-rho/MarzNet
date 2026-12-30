@@ -2,21 +2,32 @@ import 'package:flutter/material.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/network_photo.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/pinch_zoom.dart';
+import 'package:myapp/widgets/tag_layer.dart';
 import 'package:myapp/widgets/when_watched.dart';
 import 'package:video_player/video_player.dart';
 
 /// A video in the Home feed. It plays silently while it is in view; tapping it
 /// opens the full-screen feed.
 class FeedVideo extends StatefulWidget {
-  const FeedVideo({super.key, required this.media, required this.onOpen, this.semanticLabel});
+  const FeedVideo({
+    super.key,
+    required this.media,
+    required this.onOpen,
+    this.semanticLabel,
+    this.spots = const [],
+  });
 
   final PostMedia media;
   final VoidCallback onOpen;
   final String? semanticLabel;
+
+  /// Tags that sit on it.
+  final List<TagSpot> spots;
 
   @override
   State<FeedVideo> createState() => _FeedVideoState();
@@ -50,6 +61,12 @@ class _FeedVideoState extends State<FeedVideo> {
                     lift: true,
                     child: ClipView(clip: _clip, media: widget.media, fit: BoxFit.cover),
                   ),
+                  if (widget.spots.isNotEmpty)
+                    TagLayer(
+                      spots: widget.spots,
+                      clip: _clip,
+                      place: (space) => pictureIn(widget.media.shape, space, BoxFit.cover),
+                    ),
                   const Positioned(right: 8, bottom: 8, child: MuteButton()),
                 ],
               ),

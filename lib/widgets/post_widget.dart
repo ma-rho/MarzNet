@@ -17,6 +17,7 @@ import 'package:myapp/widgets/music_player.dart';
 import 'package:myapp/widgets/photo_carousel.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/shop_bar.dart';
+import 'package:myapp/widgets/tag_layer.dart';
 import 'package:myapp/widgets/tag_pages.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
@@ -93,10 +94,18 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                       FeedVideo(
                         media: media.first,
                         semanticLabel: label,
+                        spots: tagSpots(post),
                         onOpen: () => openVideos(context, FeedPost(id: postId, data: post)),
                       )
                     else
                       _photos(media, label),
+                    if (taggedPeople(post) case final people when people.isNotEmpty)
+                      Positioned(
+                        left: 8,
+                        // Above the dots, when there are several photos.
+                        bottom: media.length > 1 ? 23 : 8,
+                        child: TaggedPeopleButton(uids: people),
+                      ),
                     if (hearts > 0) LikeBurst(key: ValueKey(hearts)),
                   ],
                 ),
@@ -161,7 +170,11 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
   }
 
   Widget _photos(List<PostMedia> media, String? label) {
-    final photos = PhotoCarousel(photos: media, semanticLabel: label);
+    final photos = PhotoCarousel(
+      photos: media,
+      semanticLabel: label,
+      spots: tagSpots(post),
+    );
     final url = PostSound.of(post)?.url;
     if (url == null) return photos;
     return SoundWithPhotos(

@@ -25,6 +25,7 @@ import 'package:myapp/widgets/pinch_zoom.dart';
 import 'package:myapp/widgets/post_actions.dart';
 import 'package:myapp/widgets/post_widget.dart' show LikeBurst;
 import 'package:myapp/widgets/swipe_away.dart';
+import 'package:myapp/widgets/tag_layer.dart';
 import 'package:myapp/widgets/tag_pages.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 import 'package:myapp/widgets/when_watched.dart';
@@ -533,6 +534,18 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
             ),
           ),
         ),
+        if (tagSpots(post) case final spots when spots.isNotEmpty)
+          _unlessZooming(
+            TagLayer(
+              spots: spots,
+              clip: widget.clip,
+              place: (space) => pictureIn(
+                widget.media.shape,
+                space,
+                videoFit(widget.media.shape, space),
+              ),
+            ),
+          ),
         _unlessZooming(
           SafeArea(
             child: Align(

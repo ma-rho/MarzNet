@@ -22,6 +22,7 @@ import 'package:myapp/sounds/sound_part_page.dart';
 import 'package:myapp/sounds/sound_trim_page.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
+import 'package:myapp/studio/tag_studio_page.dart';
 import 'package:myapp/studio/video_edit.dart';
 import 'package:myapp/studio/video_maker.dart';
 import 'package:myapp/studio/video_studio_page.dart';
@@ -200,6 +201,7 @@ class _PostPageState extends State<PostPage> {
     unawaited(VideoMaker.discard(_video?.finished));
     _video = null;
     _videoLook = null;
+    if (_kind == PostKind.video) _tags = _tags.copyWith(spots: const []);
   }
 
   Future<void> _chooseMusic() => _pick(() async {
@@ -272,7 +274,7 @@ class _PostPageState extends State<PostPage> {
             photos: [for (final photo in _photos) photo.file],
             caption: caption,
             sound: _sound,
-            tags: _tags.copyWith(reuseOff: false),
+            tags: _tags.copyWith(reuseOff: false, spots: _tags.spotsOn(_photos.length)),
           );
         }
       case PostKind.video:
@@ -285,7 +287,10 @@ class _PostPageState extends State<PostPage> {
             caption: caption,
             sound: _sound,
             // The switch is only there for a video's own sound.
-            tags: _sound == null ? _tags : _tags.copyWith(reuseOff: false),
+            tags: _tags.copyWith(
+              reuseOff: _sound == null && _tags.reuseOff,
+              spots: _tags.spotsOn(1),
+            ),
           );
         }
       case PostKind.music:
@@ -299,7 +304,7 @@ class _PostPageState extends State<PostPage> {
             title: _title.text.trim(),
             artist: _artist.text.trim(),
             caption: caption,
-            tags: _tags.copyWith(reuseOff: false),
+            tags: _tags.copyWith(reuseOff: false, spots: const []),
           );
         }
       case PostKind.product:
@@ -468,6 +473,8 @@ class _PostPageState extends State<PostPage> {
                           PostKindPicker(
                             selected: _kind,
                             onSelected: (kind) => setState(() {
+                              // A place on a photo means nothing on a video.
+                              if (kind != _kind) _tags = _tags.copyWith(spots: const []);
                               _kind = kind;
                               _error = null;
                             }),
@@ -551,7 +558,10 @@ class _PostPageState extends State<PostPage> {
         limit: _maxPhotos,
         onCamera: () => _addPhotos(camera: true),
         onGallery: () => _addPhotos(camera: false),
-        onRemove: (index) => setState(() => _photos = [..._photos]..removeAt(index)),
+        onRemove: (index) => setState(() {
+          _photos = [..._photos]..removeAt(index);
+          _tags = _tags.withoutPhoto(index);
+        }),
         onEdit: (index) => _photos[index].canEdit ? _openStudio(index) : null,
       );
 
@@ -612,9 +622,37 @@ class _PostPageState extends State<PostPage> {
           onChanged: (tags) => setState(() => _tags = tags),
           onPeople: _tagPeople,
           onItems: _tagItems,
+          onPlace: _canPlace ? _placeTags : null,
           hasOwnSound: _kind == PostKind.video && _sound == null,
         ),
       ];
+
+  bool get _canPlace => switch (_kind) {
+        PostKind.photos => _photos.isNotEmpty,
+        PostKind.video => _videoLook != null,
+        _ => false,
+      };
+
+  /// Puts the tags on the photos or the video.
+  Future<void> _placeTags() async {
+    FocusScope.of(context).unfocus();
+    final look = _videoLook, video = _video;
+    final tags = await openTagStudio(
+      context,
+      _tags,
+      _kind == PostKind.video
+          ? [
+              TagCanvas(
+                still: look!.still,
+                video: video!.file.path,
+                length: look.details.length,
+              ),
+            ]
+          : [for (final photo in _photos) TagCanvas(still: photo.file.bytes)],
+      me: FirebaseAuth.instance.currentUser?.uid,
+    );
+    if (tags != null && mounted) setState(() => _tags = tags);
+  }
 
   Future<void> _tagPeople() async {
     FocusScope.of(context).unfocus();

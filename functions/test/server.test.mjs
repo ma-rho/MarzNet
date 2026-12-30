@@ -282,19 +282,24 @@ test('tags that should not be there come off, and the rest are told', async () =
   for (const uid of [eve, dan]) await db.doc(`users/${uid}`).set({ uid, username: uid });
   await db.doc(`users/${eve}/blocked/${ben.uid}`).set({});
   const shared = { type: 'main_post', authorId: ben.uid, caption: '', media: [], likes: [], commentCount: 0 };
-  await db.doc('posts/with-tags').set({ ...shared, taggedPeople: [dan, eve, 'nobody'], taggedItems: [listing, 'gone', 'with-tags'] });
+  const spot = (kind, id, more) => ({ kind, id, media: 0, x: 0.25, y: 0.5, ...more });
+  await db.doc('posts/with-tags').set({
+    ...shared, taggedPeople: [dan, eve, 'nobody'], taggedItems: [listing, 'gone', 'with-tags'],
+    spots: [spot('person', dan, { from: 500, to: 2000, note: 'x' }), spot('person', eve), spot('item', listing), spot('item', 'gone'), spot('person', dan, { x: 7 }), 'odd'],
+  });
   await until('checking tags', async () => (await post('with-tags')).taggedPeople?.length === 1);
   const now = await post('with-tags');
   assert.deepEqual([now.taggedPeople, now.taggedItems], [[dan], [listing]]);
+  assert.deepEqual(now.spots, [spot('person', dan, { from: 500, to: 2000 }), spot('item', listing)]);
   const told = (uid) => db.doc(`users/${uid}/notifications/tagged-with-tags`).get();
   assert.equal((await told(dan)).data().postId, 'with-tags');
   assert.match((await told(dan)).data().title, /^ben tagged you/);
   assert.equal((await told(eve)).exists, false);
 
   // Nobody real left means no list at all.
-  await db.doc('posts/bad-tags').set({ ...shared, taggedPeople: ['nobody'], taggedItems: ['gone'] });
+  await db.doc('posts/bad-tags').set({ ...shared, taggedPeople: ['nobody'], taggedItems: ['gone'], spots: [spot('person', 'nobody')] });
   await until('clearing tags', async () => (await post('bad-tags')).taggedPeople === undefined);
-  assert.equal((await post('bad-tags')).taggedItems, undefined);
+  assert.deepEqual([(await post('bad-tags')).taggedItems, (await post('bad-tags')).spots], [undefined, undefined]);
 });
 
 test('sounds that belong to someone else are held back, and removed ones stay away', async () => {
@@ -513,7 +518,7 @@ test('deleting an account takes everything of theirs, and nothing of anyone else
       doc('posts/dee-post').set({ ...plain, authorId: dee.uid, media: [{ kind: 'photo', url: photo }], taggedPeople: [pal.uid], commentCount: 1 }),
       doc('posts/dee-post/comments/a').set({ authorId: pal.uid, text: 'Nice', timestamp: at }),
       doc(`users/${pal.uid}/notifications/tagged-dee-post`).set({ title: 'dee tagged you' }),
-      doc('posts/pal-post').set({ ...plain, authorId: pal.uid, likes: [dee.uid, ben.uid], likeCount: 2, commentCount: 2, taggedPeople: [dee.uid] }),
+      doc('posts/pal-post').set({ ...plain, authorId: pal.uid, likes: [dee.uid, ben.uid], likeCount: 2, commentCount: 2, taggedPeople: [dee.uid], spots: [{ kind: 'person', id: dee.uid, media: 0, x: 0.5, y: 0.5 }] }),
       doc('posts/pal-post/comments/mine').set({ authorId: dee.uid, text: 'Hi', timestamp: at }),
       doc('posts/pal-post/comments/theirs').set({ authorId: pal.uid, text: 'Hello', timestamp: at, parentId: 'mine' }),
       doc(`stories/${dee.uid}`).set({ latestAt: at, items: {} }),
@@ -560,7 +565,7 @@ test('deleting an account takes everything of theirs, and nothing of anyone else
 
     // Other people keep what is theirs, and the law keeps the order.
     const liked = await post('pal-post');
-    assert.deepEqual([liked.likes, liked.likeCount, liked.commentCount, liked.taggedPeople], [[ben.uid], 1, 1, []]);
+    assert.deepEqual([liked.likes, liked.likeCount, liked.commentCount, liked.taggedPeople, liked.spots], [[ben.uid], 1, 1, [], []]);
     const chat = (await doc(`chats/${both}`).get()).data();
     assert.equal(chat.lastMessageText, 'Is it still for sale?');
     for (const path of ['usernames/pal', 'posts/pal-post/comments/theirs', `chats/${both}/messages/1`, 'orders/dee-old', 'reports/person_x']) assert.ok(await there(path), path);

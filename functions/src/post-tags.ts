@@ -8,6 +8,7 @@ import { db } from './sound-endpoints.js';
 // The app has the same limits in lib/services/post_tags.dart, and so do the rules.
 const mostPeople = 10;
 const mostItems = 5;
+const mostSpots = 40;
 
 const ids = (value: unknown, most: number, problem: string): string[] => {
   if (value === undefined) return [];
@@ -15,11 +16,31 @@ const ids = (value: unknown, most: number, problem: string): string[] => {
   return [...new Set(value.map(id))];
 };
 
+/**
+ * Where tags sit on the pictures, as shares of each. Anything odd is left out,
+ * and so is a place whose tag is not in `tagged`.
+ */
+export function readSpots(value: unknown, tagged: { person: string[]; item: string[] }) {
+  if (!Array.isArray(value)) return [];
+  const share = (one: unknown): one is number => typeof one === 'number' && one >= 0 && one <= 1;
+  const time = (one: unknown): one is number => Number.isInteger(one) && (one as number) >= 0 && (one as number) <= 10 * 60_000;
+  return value.slice(0, mostSpots).flatMap((spot) => {
+    if (typeof spot !== 'object' || spot === null) return [];
+    const { kind, id: tag, media, x, y, from, to } = spot as Record<string, unknown>;
+    if ((kind !== 'person' && kind !== 'item') || typeof tag !== 'string' || !tagged[kind].includes(tag)) return [];
+    if (!Number.isInteger(media) || (media as number) < 0 || (media as number) > 9 || !share(x) || !share(y)) return [];
+    return [{ kind, id: tag, media: media as number, x, y, ...(time(from) && { from }), ...(time(to) && { to }) }];
+  });
+}
+
 /** The tags on a post that goes through the server. Each is checked by postShared below. */
 export function readTags(input: Input, uid: string) {
   const people = ids(input.taggedPeople, mostPeople, `You can tag up to ${mostPeople} people.`).filter((one) => one !== uid);
   const items = ids(input.taggedItems, mostItems, `You can tag up to ${mostItems} items.`);
+  const main = typeof input.productId === 'string' ? [input.productId] : [];
+  const spots = readSpots(input.spots, { person: people, item: [...items, ...main] });
   return {
+    ...(spots.length > 0 && { spots }),
     ...(people.length > 0 && { taggedPeople: people }),
     ...(items.length > 0 && { taggedItems: items }),
     ...(input.commentsOff === true && { commentsOff: true }),
@@ -27,13 +48,22 @@ export function readTags(input: Input, uid: string) {
   };
 }
 
+/** Takes someone off a post, and off its pictures. */
+export const untag = (postId: string, uid: string) => db().runTransaction(async (transaction) => {
+  const ref = db().doc(`posts/${postId}`);
+  const post = (await transaction.get(ref)).data();
+  if (!post?.taggedPeople?.includes(uid)) return;
+  const spots = Array.isArray(post.spots) ? post.spots.filter((spot) => spot?.kind !== 'person' || spot.id !== uid) : null;
+  transaction.update(ref, { taggedPeople: post.taggedPeople.filter((one: unknown) => one !== uid), ...(spots && { spots }) });
+});
+
 /**
  * Takes tags off a new post that should not be there: people who blocked the
  * author, and things that are not for sale. Then tells the people who are left.
  */
 export const postShared = onDocumentCreated({ document: 'posts/{id}', retry: true, maxInstances: 5 }, async (event) => {
   const first = event.data?.data();
-  if (!first || (!first.taggedPeople?.length && !first.taggedItems?.length)) return;
+  if (!first || (!first.taggedPeople?.length && !first.taggedItems?.length && first.spots === undefined)) return;
   const postId = event.params.id, author = String(first.authorId);
   const people: string[] = first.taggedPeople ?? [], items: string[] = first.taggedItems ?? [];
 
@@ -63,7 +93,10 @@ export const postShared = onDocumentCreated({ document: 'posts/{id}', retry: tru
     const by = (await transaction.get(db().doc(`users/${author}`))).data()?.username ?? 'Someone';
     // Someone may have taken themselves off already.
     const now: string[] = (post.taggedPeople ?? []).filter((uid: string) => welcome.includes(uid));
+    const main = typeof post.productId === 'string' ? [post.productId] : [];
+    const spots = readSpots(post.spots, { person: now, item: [...real, ...main] });
     transaction.update(ref, {
+      ...(post.spots !== undefined && { spots: spots.length > 0 ? spots : FieldValue.delete() }),
       ...(people.length > 0 && { taggedPeople: now.length > 0 ? now : FieldValue.delete() }),
       ...(items.length > 0 && { taggedItems: real.length > 0 ? real : FieldValue.delete() }),
     });
