@@ -16,7 +16,7 @@ function ffmpeg(args: string[]): Promise<Buffer> {
     const output: Buffer[] = [];
     let problem = '';
     run.stdout.on('data', (data: Buffer) => output.push(data));
-    run.stderr.on('data', (data: Buffer) => { problem = (problem + String(data)).slice(-2000); });
+    run.stderr.on('data', (data: Buffer) => { problem = (problem + String(data)).slice(-4000); });
     run.on('error', reject);
     run.on('close', (code) => code === 0 ? resolve(Buffer.concat(output)) : reject(new Error(`FFmpeg: ${problem}`)));
   });
@@ -82,4 +82,59 @@ export function makePreview(from: string, to: string, start: number, seconds: nu
   const length = Math.min(previewLength, seconds - start);
   const fades = seconds > previewLength ? ['-af', `afade=t=in:d=0.3,afade=t=out:st=${(length - 1).toFixed(2)}:d=1`] : [];
   return ffmpeg(['-y', '-ss', String(start), '-t', String(length), ...audioOnly, '-i', from, ...fades, ...plainAudio, '-b:a', '128k', to]);
+}
+
+/** A small copy of the whole sound, for choosing a part of it on the phone. */
+export const makeDraft = (from: string, to: string) =>
+  ffmpeg(['-y', ...audioOnly, '-i', from, '-map', '0:a:0', '-map_metadata', '-1', '-ac', '1', '-ar', '32000', '-c:a', 'aac', '-b:a', '48k', '-movflags', '+faststart', to]);
+
+/** Part of a sound, in seconds. */
+export interface Part { start: number; length: number }
+
+// Soft edges, so a part never starts or ends with a click.
+const edges = ({ length }: Part) => {
+  const out = Math.min(0.5, length / 4);
+  return `afade=t=in:d=0.05,afade=t=out:st=${(length - out).toFixed(3)}:d=${out.toFixed(3)}`;
+};
+const cutFrom = (sound: string, { start, length }: Part) =>
+  ['-ss', start.toFixed(3), '-t', length.toFixed(3), ...audioOnly, '-i', sound];
+
+/** The part a photo post plays. */
+export const makeClip = (sound: string, to: string, part: Part) =>
+  ffmpeg(['-y', ...cutFrom(sound, part), '-af', edges(part), ...plainAudio, '-b:a', '128k', to]);
+
+/** What a video holds: how long it is, and whether it has sound of its own. */
+export async function lookAt(video: string) {
+  let said = '';
+  // Without an output, FFmpeg describes the file and stops with an error.
+  try {
+    await ffmpeg(['-loglevel', 'info', ...audioOnly, '-i', video]);
+  } catch (error) {
+    said = String(error);
+  }
+  const length = /Duration: (\d+):(\d+):([\d.]+)/.exec(said);
+  if (!length || !/Stream #0:.*Video:/.test(said)) throw new InputError('That video could not be read. Please try another one.');
+  return {
+    seconds: Number(length[1]) * 3600 + Number(length[2]) * 60 + Number(length[3]),
+    hasSound: /Stream #0:.*Audio:/.test(said),
+  };
+}
+
+/**
+ * Joins part of a sound to a video. The picture is copied as it is, so it
+ * loses nothing. Volumes go from 0 to 1.
+ */
+export async function mixVideo(video: string, sound: string, to: string, part: Part, volume: { sound: number; own: number }) {
+  const { seconds, hasSound } = await lookAt(video);
+  const added = { start: part.start, length: Math.min(part.length, seconds) };
+  const steps = [`[1:a:0]aresample=44100,volume=${volume.sound},${edges(added)},apad[added]`];
+  if (hasSound && volume.own > 0) {
+    steps.push(`[0:a:0]aresample=44100,volume=${volume.own},apad[own]`,
+      '[own][added]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:level=false[mix]');
+  } else {
+    steps.push('[added]anull[mix]');
+  }
+  await ffmpeg(['-y', ...audioOnly, '-i', video, ...cutFrom(sound, added), '-filter_complex', steps.join(';'),
+    '-map', '0:v:0', '-map', '[mix]', '-map_metadata', '-1', '-c:v', 'copy', '-c:a', 'aac', '-ac', '2', '-ar', '44100', '-b:a', '160k',
+    '-t', seconds.toFixed(3), '-movflags', '+faststart', to]);
 }

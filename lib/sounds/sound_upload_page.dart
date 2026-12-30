@@ -482,7 +482,7 @@ class SoundFields extends StatelessWidget {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Others may use it in their posts'),
-              subtitle: const Text('You can turn this off at any time.'),
+              subtitle: const Text('You can turn this off at any time. Posts that already use it keep it.'),
               value: form.allowReuse,
               onChanged: (on) => _set(() => form.allowReuse = on),
             ),

@@ -129,6 +129,8 @@ class Sound {
   bool get allowCommercial => record.data['allowCommercial'] == true;
   int get maxClipSeconds => _number('maxClipSeconds').toInt();
   bool get isLive => _text('status') == 'live';
+  /// Reported, and hidden until staff decide.
+  bool get isHidden => _text('status') == 'disputed';
   bool get isWithdrawn => _text('status') == 'withdrawn';
 }
 

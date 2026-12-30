@@ -7,8 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_service.dart' show ShareProgress;
+import 'package:myapp/services/server.dart';
 import 'package:myapp/services/story_service.dart';
 import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/sounds/post_sound.dart';
+import 'package:myapp/sounds/sound_library_page.dart';
+import 'package:myapp/sounds/sound_part_page.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
 import 'package:myapp/studio/video_edit.dart';
@@ -106,11 +110,13 @@ Future<void> createStory(BuildContext context, {required String uid}) async {
           image: picture,
           videoLength: length,
           onCancel: stories.cancelVideo,
-          onShare: (caption, audience, onProgress) => stories.create(
+          me: uid,
+          onShare: (caption, audience, sound, onProgress) => stories.create(
             draft,
             uid: uid,
             caption: caption,
             audience: audience,
+            sound: sound,
             onProgress: onProgress,
           ),
         ),
@@ -138,6 +144,7 @@ class CreateStoryPage extends StatefulWidget {
     required this.image,
     required this.onShare,
     this.videoLength,
+    this.me,
     this.onCancel,
   });
 
@@ -146,8 +153,15 @@ class CreateStoryPage extends StatefulWidget {
 
   /// Given for a video.
   final Duration? videoLength;
-  final Future<void> Function(String caption, StoryAudience audience, ShareProgress onProgress)
-      onShare;
+
+  /// Whose story it is. They can always use their own sounds.
+  final String? me;
+  final Future<void> Function(
+    String caption,
+    StoryAudience audience,
+    SoundChoice? sound,
+    ShareProgress onProgress,
+  ) onShare;
 
   /// Stops a video being prepared.
   final VoidCallback? onCancel;
@@ -161,6 +175,7 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
   static StoryAudience _audience = StoryAudience.everyone;
 
   final _caption = TextEditingController();
+  SoundChoice? _sound;
   String? _step;
   double? _done;
   String? _error;
@@ -173,6 +188,15 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
     super.dispose();
   }
 
+  Future<void> _addSound() async {
+    FocusScope.of(context).unfocus();
+    final use = SoundUse(me: widget.me, video: widget.videoLength);
+    final choice = _sound == null
+        ? await chooseSound(context, use)
+        : await SoundPartPage.open(context, _sound!.sound, use);
+    if (choice != null && mounted) setState(() => _sound = choice);
+  }
+
   Future<void> _share() async {
     FocusScope.of(context).unfocus();
     setState(() {
@@ -182,7 +206,7 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
     });
     String error;
     try {
-      await widget.onShare(_caption.text.trim(), _audience, (step, done) {
+      await widget.onShare(_caption.text.trim(), _audience, _sound, (step, done) {
         if (!mounted) return;
         setState(() {
           _step = step;
@@ -195,6 +219,8 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
       error = e.message;
     } on PhotoException catch (e) {
       error = '$e';
+    } on ServerException catch (e) {
+      error = e.message;
     } catch (e) {
       debugPrint('Could not share the story: $e');
       error = 'Your story could not be shared. Please try again.';
@@ -293,6 +319,12 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
       );
 
   List<Widget> _choices(ColorScheme scheme) => [
+        AddSoundTile(
+          choice: _sound,
+          onChoose: _addSound,
+          onRemove: () => setState(() => _sound = null),
+        ),
+        const SizedBox(height: 8),
         Row(
           children: [
             const Expanded(

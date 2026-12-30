@@ -9,6 +9,7 @@ import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/shop/listing.dart';
+import 'package:myapp/sounds/post_sound.dart';
 
 typedef ChosenFile = ({String name, Uint8List bytes});
 
@@ -21,20 +22,28 @@ sealed class PostDraft {
 }
 
 class PhotoDraft extends PostDraft {
-  const PhotoDraft({required this.photos, required this.caption, super.itemId});
+  const PhotoDraft({required this.photos, required this.caption, this.sound, super.itemId});
 
   final List<ChosenFile> photos;
   final String caption;
+  final SoundChoice? sound;
 }
 
 class VideoDraft extends PostDraft {
-  const VideoDraft({required this.video, required this.caption, this.cover, super.itemId});
+  const VideoDraft({
+    required this.video,
+    required this.caption,
+    this.cover,
+    this.sound,
+    super.itemId,
+  });
 
   final XFile video;
   final String caption;
 
   /// The moment to show before it plays, or null for one near the start.
   final Duration? cover;
+  final SoundChoice? sound;
 }
 
 class MusicDraft extends PostDraft {
@@ -73,9 +82,11 @@ class PostService {
   Future<void> share(PostDraft draft, {required String uid, required ShareProgress onProgress}) async {
     final uploads = MediaUploadService();
     var fields = <String, dynamic>{};
+    SoundChoice? sound;
     try {
       switch (draft) {
         case PhotoDraft(:final photos, :final caption):
+          sound = draft.sound;
           final media = await _photos(uid, photos, onProgress, (done) => fields = {'media': done});
           fields = {
             'type': 'main_post',
@@ -94,6 +105,7 @@ class PostService {
           postAdded.value++;
           return;
         case VideoDraft(:final video, :final caption, :final cover):
+          sound = draft.sound;
           onProgress('Preparing your video', 0);
           final ready = await _videos.prepare(
             video,
@@ -129,10 +141,17 @@ class PostService {
             'caption': caption,
           };
       }
+      final post = FirebaseFirestore.instance.collection('posts').doc();
+      if (draft.itemId != null) fields['productId'] = draft.itemId;
+      if (sound != null) {
+        onProgress('Adding the sound', null);
+        await shareWithSound('sharePost', post, {...fields, 'sound': sound.toMap()});
+        postAdded.value++;
+        return;
+      }
       onProgress('Sharing', null);
-      await FirebaseFirestore.instance.collection('posts').add({
+      await post.set({
         ...fields,
-        if (draft.itemId != null) 'productId': draft.itemId,
         'authorId': uid,
         'timestamp': FieldValue.serverTimestamp(),
         'likes': <String>[],
@@ -143,6 +162,21 @@ class PostService {
       // Nothing shows these files, so do not keep paying for them.
       await uploads.deleteFiles(PostMedia.filesOf(fields));
       rethrow;
+    }
+  }
+
+  /// Has the server join a sound to [post]. When its answer gets lost, the post
+  /// may still be there, and its files must then be kept.
+  static Future<void> shareWithSound(
+    String endpoint,
+    DocumentReference<Map<String, dynamic>> post,
+    Map<String, dynamic> fields,
+  ) async {
+    try {
+      await Server.shareWithSound(endpoint, {...fields, 'id': post.id});
+    } catch (_) {
+      final there = await post.get().then((found) => found.exists, onError: (_) => false);
+      if (!there) rethrow;
     }
   }
 

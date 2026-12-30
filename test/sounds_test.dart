@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/playback.dart';
+import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/sounds/sound.dart';
+import 'package:myapp/sounds/sound_part_page.dart';
 import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/sounds/sound_page.dart';
 import 'package:myapp/sounds/sound_preview.dart';
@@ -366,5 +369,175 @@ void main() {
     await tester.tap(find.text('Use the whole sound'));
     await settle();
     expect(cutter.cuts.last, isNull);
+  });
+
+  test('a post says which sound it has, whatever is stored', () {
+    expect(PostSound.of(const {}), isNull);
+    expect(PostSound.of(const {'sound': 'x'}), isNull);
+    final sound = PostSound.of(const {
+      'sound': {'id': 'a', 'title': 'Night drive', 'credit': '', 'seconds': 7.5, 'url': 'https://x.test/a'},
+    })!;
+    expect((sound.credit, sound.length.inMilliseconds, sound.isSilent), ('Night drive', 7500, false));
+    expect(PostSound.of(const {'sound': {'id': 'a', 'silent': true}})!.isSilent, isTrue);
+  });
+
+  test('only sounds that may be used are offered, and only as much as allowed', () {
+    final free = _sound('a');
+    const photos = SoundUse(me: 'ben');
+    expect(photos.allows(free), isTrue);
+    expect(const SoundUse(me: 'ben', sells: true).allows(free), isFalse);
+    expect(const SoundUse(me: 'ben', sells: true).allows(_sound('a', {'allowCommercial': true})), isTrue);
+    final closed = _sound('a', {'allowReuse': false});
+    expect(photos.allows(closed), isFalse);
+    expect(const SoundUse(me: 'ann', sells: true).allows(closed), isTrue);
+    expect(const SoundUse(me: 'ann').allows(_sound('a', {'status': 'withdrawn'})), isFalse);
+    expect(const SoundUse().allows(closed), isFalse);
+    expect(photos.longest(free), 30000);
+    expect(const SoundUse(me: 'ann').longest(free), 60000);
+    expect(const SoundUse(video: Duration(seconds: 12)).longest(free), 12000);
+    expect(photos.longest(_sound('a', {'seconds': 8})), 8000);
+  });
+
+  testWidgets('part of a sound is chosen, heard and used', (tester) async {
+    final player = FakePlayer();
+    VideoPlayerPlatform.instance = player;
+    SoundChoice? choice;
+    var tries = 0;
+    Future<void> open(SoundUse use) async {
+      await _pump(
+        tester,
+        textScale: 1.3,
+        size: const Size(320, 1400),
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => choice = await Navigator.push<SoundChoice>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SoundPartPage(
+                  sound: _sound('a'),
+                  use: use,
+                  fetch: (_) async => tries++ == 0
+                      ? throw Exception('offline')
+                      : Uri.parse('https://x.test/whole.m4a'),
+                ),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+    }
+
+    await open(const SoundUse(me: 'ben'));
+    await tester.tap(find.textContaining('could not be played'));
+    await tester.pumpAndSettle();
+    // Photos can have a shorter part, and it starts where the preview does.
+    expect(find.text('1:00.0 to 1:15.0'), findsOneWidget);
+    expect(find.text('60 sec'), findsNothing);
+    await tester.tap(find.text('5 sec'));
+    await tester.tap(find.byTooltip('Half a second later'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Play this part'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(player.isPlaying('https://x.test/whole.m4a'), isTrue);
+    await tester.tap(find.text('Use this part'));
+    await tester.pumpAndSettle();
+    expect(player.playing, isEmpty);
+    expect(choice!.toMap(), containsPair('startMs', 60500));
+    expect(choice!.toMap(), containsPair('lengthMs', 5000));
+
+    await open(const SoundUse(me: 'ben', video: Duration(seconds: 45)));
+    expect(find.textContaining('Your video is 45 seconds long'), findsOneWidget);
+    await tester.tap(find.text('Only the sound'));
+    await tester.pump();
+    await tester.tap(find.text('Use this part'));
+    await tester.pumpAndSettle();
+    expect(choice!.toMap(), containsPair('lengthMs', 30000));
+    expect(choice!.toMap(), containsPair('ownVolume', 0));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the picker hides what a post cannot use', (tester) async {
+    final opened = <String>[];
+    await _pump(
+      tester,
+      SoundBrowser(
+        preview: SoundPreview(),
+        use: const SoundUse(me: 'ben'),
+        onOpen: (sound) => opened.add(sound.id),
+        open: (_) => (after, limit) async => after != null
+            ? const []
+            : [
+                _record('a'),
+                _record('b', {'title': 'Closed', 'allowReuse': false}),
+              ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Closed'), findsNothing);
+    await tester.tap(find.text('Night drive'));
+    expect(opened, ['a']);
+  });
+
+  testWidgets('a photo post is silent, and downloads nothing, until sound is on', (tester) async {
+    final player = FakePlayer();
+    VideoPlayerPlatform.instance = player;
+    addTearDown(() => Playback.muted.value = true);
+    const url = 'https://x.test/clip.m4a';
+    await _pump(
+      tester,
+      ListView(
+        children: const [
+          SoundWithPhotos(url: url, child: SizedBox(height: 400, width: 300)),
+          SizedBox(height: 3000),
+        ],
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await settle();
+    expect(player.urls, isEmpty);
+    Playback.muted.value = false;
+    await settle();
+    expect(player.isPlaying(url), isTrue);
+    await tester.drag(find.byType(ListView), const Offset(0, -700));
+    await settle();
+    expect(player.isPlaying(url), isFalse);
+    await tester.drag(find.byType(ListView), const Offset(0, 700));
+    await settle();
+    expect(player.isPlaying(url), isTrue);
+    Playback.muted.value = true;
+    await settle();
+    expect(player.isPlaying(url), isFalse);
+  });
+
+  testWidgets('a sound that was taken down says so', (tester) async {
+    var opened = 0;
+    await _pump(
+      tester,
+      Column(
+        children: [
+          PostSoundLine(
+            sound: const PostSound(id: 'a', credit: 'Night drive by Lo Waves'),
+            onOpen: () => opened++,
+          ),
+          PostSoundLine(
+            sound: const PostSound(id: 'a', credit: 'Gone', isSilent: true),
+            onOpen: () => opened++,
+          ),
+        ],
+      ),
+    );
+    await tester.tap(find.text('Night drive by Lo Waves'));
+    await tester.tap(find.text('Sound removed'));
+    expect(opened, 1);
   });
 }

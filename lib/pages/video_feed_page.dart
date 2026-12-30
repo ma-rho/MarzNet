@@ -9,6 +9,7 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
@@ -406,6 +407,8 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
                   FollowButton(uid: authorId, compact: true),
                 ],
               ),
+              if (PostSound.of(post) case final sound?)
+                PostSoundLine(sound: sound, overPicture: true),
               if (caption.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 ConstrainedBox(

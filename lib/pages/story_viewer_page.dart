@@ -6,6 +6,7 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/services/story_service.dart';
+import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/feed_video.dart';
@@ -163,7 +164,13 @@ class _PersonStories extends StatefulWidget {
 
 class _PersonStoriesState extends State<_PersonStories> with SingleTickerProviderStateMixin {
   /// How long a photo stays. A video lasts as long as it is.
-  late final _timer = AnimationController(vsync: this, duration: const Duration(seconds: 5))
+  static const _photoTime = Duration(seconds: 5);
+
+  /// A photo stays longer with a sound, but not forever.
+  static Duration _soundTime(Duration length) =>
+      Duration(milliseconds: length.inMilliseconds.clamp(5000, 15000));
+
+  late final _timer = AnimationController(vsync: this, duration: _photoTime)
     ..addStatusListener((status) {
       if (status == AnimationStatus.completed) _next();
     });
@@ -174,6 +181,9 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
   late int _index = firstUnseen(widget.stories, Story.seen.value);
   StoryContent? _content;
   ClipController? _clip;
+
+  /// Plays beside a photo. A video has its sound inside.
+  ClipController? _sound;
   bool _started = false;
   bool _ready = false;
   bool _failed = false;
@@ -202,6 +212,7 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
   void dispose() {
     _timer.dispose();
     _clip?.dispose();
+    _sound?.dispose();
     super.dispose();
   }
 
@@ -222,6 +233,8 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
     _timer.reset();
     _clip?.dispose();
     _clip = null;
+    _sound?.dispose();
+    _sound = null;
     _content = null;
     _ready = false;
     _failed = false;
@@ -240,6 +253,10 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
         );
         if (!mounted || story.id != _story.id) return;
       }
+      if (content.sound?.url case final url? when !media.isVideo) {
+        _sound = ClipController(url, maxPlays: 1);
+      }
+      _timer.duration = _sound == null ? _photoTime : _soundTime(content.sound!.length);
       if (media.isVideo) _clip = ClipController(media.url, maxPlays: 1)..addListener(_followClip);
     }
     setState(() {
@@ -263,6 +280,7 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
     final running = widget.active && !_held;
     if (running) _noteSeen();
     _clip?.active = running && !_failed;
+    _sound?.active = running && !_failed;
     // Screen reader users move on in their own time.
     final timed = _clip == null || _failed;
     if (running && timed && !MediaQuery.accessibleNavigationOf(context)) {
@@ -415,6 +433,14 @@ class _PersonStoriesState extends State<_PersonStories> with SingleTickerProvide
                     _progress(),
                     _header(),
                     const Spacer(),
+                    if (_content?.sound case final sound?)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: PostSoundLine(sound: sound, overPicture: true),
+                        ),
+                      ),
                     if (_content?.caption case final caption? when caption.isNotEmpty)
                       _caption(caption),
                     if (widget.isOwn) _seenBy(),

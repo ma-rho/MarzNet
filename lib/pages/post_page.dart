@@ -14,7 +14,9 @@ import 'package:myapp/services/post_service.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/shop/listing_form.dart';
+import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/sounds/sound_library_page.dart';
+import 'package:myapp/sounds/sound_part_page.dart';
 import 'package:myapp/sounds/sound_trim_page.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_studio_page.dart';
@@ -40,7 +42,10 @@ enum PostKind {
 
 /// Creates a post.
 class PostPage extends StatefulWidget {
-  const PostPage({super.key});
+  const PostPage({super.key, this.sound});
+
+  /// A sound to start with, for photos or a video.
+  final SoundChoice? sound;
 
   @override
   State<PostPage> createState() => _PostPageState();
@@ -68,6 +73,7 @@ class _PostPageState extends State<PostPage> {
   ({String name, String path})? _wholeMusic;
   SoundPart? _musicPart;
   FeedPost? _item;
+  late SoundChoice? _sound = widget.sound;
   String? _error;
   bool _picking = false;
   String? _step;
@@ -234,19 +240,33 @@ class _PostPageState extends State<PostPage> {
         });
       });
 
+  SoundUse get _soundUse => SoundUse(
+        me: FirebaseAuth.instance.currentUser?.uid,
+        video: _kind == PostKind.video ? _videoLook?.details.length : null,
+        sells: _item != null,
+      );
+
+  /// Finds a sound, or changes the part of the one that is chosen.
+  Future<void> _addSound() async {
+    FocusScope.of(context).unfocus();
+    final now = _sound;
+    final choice = now == null
+        ? await chooseSound(context, _soundUse)
+        : await SoundPartPage.open(context, now.sound, _soundUse);
+    if (choice != null && mounted) setState(() => _sound = choice);
+  }
+
   /// The draft, or null after showing what is missing.
   PostDraft? _draft() {
     final caption = _caption.text.trim();
     String? error;
     PostDraft? draft;
-    setState(() {
-    });
     switch (_kind) {
       case PostKind.photos:
         if (_photos.isEmpty) {
           error = 'Choose at least one photo.';
         } else {
-          draft = PhotoDraft(photos: [for (final photo in _photos) photo.file], caption: caption, itemId: _item?.id);
+          draft = PhotoDraft(photos: [for (final photo in _photos) photo.file], caption: caption, sound: _sound, itemId: _item?.id);
         }
       case PostKind.video:
         if (_video == null) {
@@ -256,6 +276,7 @@ class _PostPageState extends State<PostPage> {
             video: _video!.file,
             cover: _video!.edit.coverInClip,
             caption: caption,
+            sound: _sound,
             itemId: _item?.id,
           );
         }
@@ -285,6 +306,13 @@ class _PostPageState extends State<PostPage> {
             details: details,
           );
         }
+    }
+    if (_sound case final chosen?
+        when error == null &&
+            (_kind == PostKind.photos || _kind == PostKind.video) &&
+            !_soundUse.allows(chosen.sound)) {
+      error = 'This sound cannot be used in posts that sell something. Remove the sound or the item.';
+      draft = null;
     }
     setState(() => _error = error);
     return draft;
@@ -340,6 +368,7 @@ class _PostPageState extends State<PostPage> {
       _photos.isNotEmpty ||
       _video != null ||
       _music != null ||
+      _sound != null ||
       [_caption, _title, _artist]
           .any((field) => field.text.trim().isNotEmpty) ||
       _listing.started;
@@ -379,6 +408,7 @@ class _PostPageState extends State<PostPage> {
     _wholeMusic = null;
     _musicPart = null;
     _item = null;
+    _sound = null;
   }
 
   @override
@@ -435,8 +465,8 @@ class _PostPageState extends State<PostPage> {
                           ),
                           const SizedBox(height: 16),
                           ...switch (_kind) {
-                            PostKind.photos => [_photoStrip(), ..._captionField()],
-                            PostKind.video => [_videoBox(), ..._captionField()],
+                            PostKind.photos => [_photoStrip(), _soundTile(), ..._captionField()],
+                            PostKind.video => [_videoBox(), _soundTile(), ..._captionField()],
                             PostKind.music => [_musicBox(), ..._musicFields(), ..._captionField()],
                             PostKind.product => [_photoStrip(), ..._productFields()],
                           },
@@ -514,6 +544,15 @@ class _PostPageState extends State<PostPage> {
         onGallery: () => _addPhotos(camera: false),
         onRemove: (index) => setState(() => _photos = [..._photos]..removeAt(index)),
         onEdit: (index) => _photos[index].canEdit ? _openStudio(index) : null,
+      );
+
+  Widget _soundTile() => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: AddSoundTile(
+          choice: _sound,
+          onChoose: _addSound,
+          onRemove: () => setState(() => _sound = null),
+        ),
       );
 
   Widget _videoBox() {

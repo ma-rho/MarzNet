@@ -369,6 +369,13 @@ test('sounds: live ones are public, the rest and the rights are not', async () =
   await assertFails(getDocs(query(collection(ben, 'sounds'), where('creatorId', '==', 'ann'))));
   await assertFails(setDoc(doc(ann, 'sounds/mine'), { creatorId: 'ann', status: 'live' }));
   await assertFails(updateDoc(doc(ann, 'sounds/live'), { allowReuse: true }));
+  // Only the server puts a sound on a post, after checking that it may.
+  await assertSucceeds(setDoc(doc(ann, 'posts/plain'), post('ann')));
+  await assertFails(setDoc(doc(ann, 'posts/tune'), { ...post('ann'), sound: { id: 'live' } }));
+  await assertFails(updateDoc(doc(ann, 'posts/plain'), { sound: { id: 'live' } }));
+  await assertFails(getDoc(doc(ann, 'soundUses/plain')));
+  // Staff see sounds that are being looked at.
+  await assertSucceeds(getDoc(doc(eve, 'sounds/gone')));
   await assertSucceeds(getDoc(doc(eve, 'staff/eve')));
   await assertFails(getDoc(doc(ben, 'staff/eve')));
   await assertFails(setDoc(doc(ben, 'staff/ben'), {}));

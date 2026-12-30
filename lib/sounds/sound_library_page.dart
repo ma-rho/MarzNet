@@ -7,8 +7,10 @@ import 'package:myapp/pages/post_detail_page.dart' show SliverFeedEnd;
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/shop/shop_filters.dart' show ChoiceChips;
+import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/sounds/sound.dart';
 import 'package:myapp/sounds/sound_page.dart';
+import 'package:myapp/sounds/sound_part_page.dart';
 import 'package:myapp/sounds/sound_preview.dart';
 import 'package:myapp/sounds/sound_row.dart';
 import 'package:myapp/sounds/sound_service.dart';
@@ -21,9 +23,18 @@ Future<void> openSounds(BuildContext context) => Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const SoundLibraryPage()),
     );
 
+/// Finds a sound and a part of it for something being made.
+Future<SoundChoice?> chooseSound(BuildContext context, SoundUse use) =>
+    Navigator.of(context).push<SoundChoice>(
+      MaterialPageRoute(builder: (_) => SoundLibraryPage(use: use)),
+    );
+
 /// Every sound people can listen to, and this person's own lists.
 class SoundLibraryPage extends StatefulWidget {
-  const SoundLibraryPage({super.key});
+  const SoundLibraryPage({super.key, this.use});
+
+  /// Given while choosing one. Only sounds that may be used are listed.
+  final SoundUse? use;
 
   @override
   State<SoundLibraryPage> createState() => _SoundLibraryPageState();
@@ -46,10 +57,17 @@ class _SoundLibraryPageState extends State<SoundLibraryPage> {
     if (added == true && mounted) setState(() => _tab = 3);
   }
 
+  Future<void> _open(Sound sound) async {
+    final use = widget.use;
+    if (use == null) return openSound(context, sound);
+    final choice = await SoundPartPage.open(context, sound, use);
+    if (choice != null && mounted) Navigator.of(context).pop(choice);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('Sounds'),
+          title: Text(widget.use == null ? 'Sounds' : 'Choose a sound'),
           actions: [
             TextButton.icon(
               onPressed: _add,
@@ -76,7 +94,7 @@ class _SoundLibraryPageState extends State<SoundLibraryPage> {
                 ),
               Expanded(
                 child: switch (_tab) {
-                  0 => const SoundBrowser(),
+                  0 => SoundBrowser(use: widget.use, onOpen: _open),
                   1 => ListenableBuilder(
                       listenable: PostList.sounds,
                       builder: (context, _) => _SoundIds(
@@ -85,18 +103,24 @@ class _SoundLibraryPageState extends State<SoundLibraryPage> {
                         load: () => SoundService.loadAll(PostList.sounds.postIds),
                         emptyTitle: 'No saved sounds yet',
                         emptyMessage: 'Open a sound and tap the bookmark to keep it here.',
+                        use: widget.use,
+                        onOpen: _open,
                       ),
                     ),
-                  2 => const _SoundIds(
-                      key: ValueKey('recent'),
+                  2 => _SoundIds(
+                      key: const ValueKey('recent'),
                       load: SoundService.recent,
                       emptyTitle: 'Nothing played yet',
                       emptyMessage: 'Sounds you play show up here. Only you can see them.',
+                      use: widget.use,
+                      onOpen: _open,
                     ),
                   _ => SoundBrowser(
                       key: const ValueKey('yours'),
                       open: (_) => SoundService.by(_me!),
                       isOwn: true,
+                      use: widget.use,
+                      onOpen: _open,
                     ),
                 },
               ),
@@ -112,11 +136,17 @@ class SoundBrowser extends StatefulWidget {
     super.key,
     this.open = SoundService.library,
     this.isOwn = false,
+    this.use,
+    this.onOpen,
     this.preview,
   });
 
   final PostSource Function(SoundFilters filters) open;
   final bool isOwn;
+  final SoundUse? use;
+
+  /// Opens the sound's own page unless given.
+  final ValueChanged<Sound>? onOpen;
   final SoundPreview? preview;
 
   @override
@@ -137,7 +167,9 @@ class _SoundBrowserState extends State<SoundBrowser> {
         pageSize: 24,
         keep: (record) {
           final sound = Sound(record);
-          return !blockedPeople.value.contains(sound.creatorId) && filters.matches(sound);
+          return !blockedPeople.value.contains(sound.creatorId) &&
+              (widget.use?.allows(sound) ?? true) &&
+              filters.matches(sound);
         },
       ),
     )..loadMore();
@@ -345,7 +377,9 @@ class _SoundBrowserState extends State<SoundBrowser> {
                 )
               : EmptyState(
                   title: _filters.isEmpty ? 'No sounds yet' : 'No sounds match',
-                  message: widget.isOwn
+                  message: widget.use != null && _filters.isEmpty
+                      ? 'There is nothing here that this post can use.'
+                      : widget.isOwn
                       ? 'Tap Add to share a song, beat or sound of your own.'
                       : _filters.isEmpty
                           ? 'Be the first to add one.'
@@ -361,7 +395,9 @@ class _SoundBrowserState extends State<SoundBrowser> {
           key: ValueKey(sounds[index].id),
           sound: sounds[index],
           preview: widget.preview,
-          onOpen: () => openSound(context, sounds[index]),
+          onOpen: () => widget.onOpen == null
+              ? openSound(context, sounds[index])
+              : widget.onOpen!(sounds[index]),
         ),
       ),
       SliverFeedEnd(feed: _feed),
@@ -405,11 +441,15 @@ class _SoundIds extends StatefulWidget {
     required this.load,
     required this.emptyTitle,
     required this.emptyMessage,
+    required this.use,
+    required this.onOpen,
   });
 
   final Future<List<Sound>> Function() load;
   final String emptyTitle;
   final String emptyMessage;
+  final SoundUse? use;
+  final ValueChanged<Sound> onOpen;
 
   @override
   State<_SoundIds> createState() => _SoundIdsState();
@@ -422,7 +462,11 @@ class _SoundIdsState extends State<_SoundIds> {
   Widget build(BuildContext context) => FutureBuilder(
         future: _sounds,
         builder: (context, snapshot) {
-          final sounds = snapshot.data;
+          final all = snapshot.data;
+          final sounds = [
+            for (final sound in all ?? const <Sound>[])
+              if (widget.use?.allows(sound) ?? true) sound,
+          ];
           if (snapshot.hasError) {
             return EmptyState(
               title: 'Sounds could not be loaded',
@@ -433,15 +477,20 @@ class _SoundIdsState extends State<_SoundIds> {
               }),
             );
           }
-          if (sounds == null) return const Center(child: OrbitLoader(size: 48));
+          if (all == null) return const Center(child: OrbitLoader(size: 48));
           if (sounds.isEmpty) {
-            return EmptyState(title: widget.emptyTitle, message: widget.emptyMessage);
+            return all.isEmpty
+                ? EmptyState(title: widget.emptyTitle, message: widget.emptyMessage)
+                : const EmptyState(
+                    title: 'None of these fit',
+                    message: 'Their creators do not allow them in this kind of post.',
+                  );
           }
           return ListView.builder(
             itemCount: sounds.length,
             itemBuilder: (context, index) => SoundRow(
               sound: sounds[index],
-              onOpen: () => openSound(context, sounds[index]),
+              onOpen: () => widget.onOpen(sounds[index]),
             ),
           );
         },

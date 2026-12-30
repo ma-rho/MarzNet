@@ -224,6 +224,19 @@ class Server {
   static Future<void> changeSound(String id, Map<String, dynamic> change) =>
       _call('changeSound', {...change, 'id': id});
 
+  /// A small copy of a whole sound, for choosing a part of it.
+  static Future<Uint8List> hearSound(String id) async => base64Decode(
+        (await _call('hearSound', {'id': id}, wait: const Duration(minutes: 2)))['audio'] as String,
+      );
+
+  /// Shares a post or story with a library sound, which the server joins to it.
+  static Future<void> shareWithSound(String endpoint, Map<String, dynamic> post) =>
+      _call(endpoint, post, wait: const Duration(minutes: 3));
+
+  /// For staff: hides a reported sound, removes it for good or brings it back.
+  static Future<void> judgeSound(String id, String status) =>
+      _call('judgeSound', {'id': id, 'status': status});
+
   /// Lets the server notice a device this account has not used before.
   static Future<void> registerDevice(String deviceId, String platform) =>
       _call('registerDevice', {'deviceId': deviceId, 'platform': platform});
