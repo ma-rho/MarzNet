@@ -217,6 +217,7 @@ void main() {
               builder: (_) => TagPeoplePage(
                 chosen: {for (var i = 0; i < 9; i++) 'p$i': (name: 'person$i', imageUrl: null)},
                 me: 'me',
+                canTag: (people) async => {...people},
                 find: (_) async => {
                   for (final uid in ['ann', 'ben']) uid: (name: 'name-$uid', imageUrl: null),
                 },

@@ -10,6 +10,7 @@ import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_tags.dart';
+import 'package:myapp/services/server.dart';
 import 'package:myapp/studio/studio_shell.dart';
 import 'package:myapp/studio/video_timeline.dart' show clockOf;
 import 'package:myapp/widgets/linked_item.dart' show itemName;
@@ -53,6 +54,7 @@ class TagStudioPage extends StatefulWidget {
     this.me,
     this.find = findPeople,
     this.findItems = findItemsToTag,
+    this.canTag = Server.canTag,
   });
 
   final PostTags tags;
@@ -60,6 +62,7 @@ class TagStudioPage extends StatefulWidget {
   final String? me;
   final Future<Map<String, Person>> Function(String query) find;
   final Future<List<FeedPost>> Function(String query) findItems;
+  final Future<Set<String>> Function(List<String> people) canTag;
 
   @override
   State<TagStudioPage> createState() => _TagStudioPageState();
@@ -194,7 +197,12 @@ class _TagStudioPageState extends State<TagStudioPage> {
   Future<void> _addPeople() async {
     final people = await Navigator.of(context).push<Map<String, Person>>(
       MaterialPageRoute(
-        builder: (_) => TagPeoplePage(chosen: _tags.people, me: widget.me, find: widget.find),
+        builder: (_) => TagPeoplePage(
+          chosen: _tags.people,
+          me: widget.me,
+          find: widget.find,
+          canTag: widget.canTag,
+        ),
       ),
     );
     if (people == null || !mounted) return;

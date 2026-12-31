@@ -145,6 +145,7 @@ void main() {
                     TagCanvas(still: _dot, length: const Duration(seconds: 10), video: '/none.mp4'),
                   ],
                   find: (_) async => {'ann': _person('Ann'), 'ben': _person('Ben')},
+                  canTag: (people) async => {...people},
                   findItems: (_) async => const <FeedPost>[],
                 ),
               ),

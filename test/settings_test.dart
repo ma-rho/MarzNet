@@ -239,7 +239,7 @@ void main() {
     await open();
     expect(find.text('Marz Net'), findsOneWidget);
     expect(find.text('@mars'), findsOneWidget);
-    for (final entry in ['Orders', 'Saved', 'Earnings', 'Delivery options', 'Sounds', 'Help']) {
+    for (final entry in ['Your Activity', 'Orders', 'Earnings', 'Delivery options', 'Sounds', 'Help']) {
       await tester.scrollUntilVisible(find.text(entry), 80, scrollable: find.byType(Scrollable).first);
     }
     expect(find.text('Problems to settle'), findsNothing);

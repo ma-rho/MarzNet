@@ -93,6 +93,24 @@ service cloud.firestore {
           request.resource.data.get('payments', true) is bool;
       }
 
+      // Who can tag and mention them. The server holds everyone to it.
+      match /private/interactions {
+        function who(way) {
+          return request.resource.data.get(way, 'everyone') in ['everyone', 'followers', 'nobody'];
+        }
+        allow get: if isUser(userId);
+        allow create, update: if isUser(userId) &&
+          request.resource.data.keys().hasOnly(['tag', 'mention']) && who('tag') && who('mention');
+      }
+      // Where others mentioned them, and what they changed on their profile.
+      // Only the server writes these.
+      match /mentions/{mentionId} {
+        allow read: if isUser(userId);
+      }
+      match /history/{entryId} {
+        allow read: if isUser(userId);
+      }
+
       // Which chats and activity this person has seen, for unread badges.
       match /private/reads {
         allow read, delete: if isUser(userId);
@@ -317,6 +335,11 @@ service cloud.firestore {
           request.auth.uid == resource.data.authorId &&
           movesCount(commentId, -1);
       }
+    }
+
+    // Someone's own comments, wherever they are, for Your Activity.
+    match /{path=**}/comments/{commentId} {
+      allow read: if signedIn() && resource.data.authorId == request.auth.uid;
     }
 
     // --- Sounds. Only the server writes them, after checking the rights. ---

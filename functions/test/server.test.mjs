@@ -302,6 +302,52 @@ test('tags that should not be there come off, and the rest are told', async () =
   assert.deepEqual([(await post('bad-tags')).taggedItems, (await post('bad-tags')).spots], [undefined, undefined]);
 });
 
+test('people choose who can tag and mention them, and can take themselves off', async () => {
+  const names = ['open', 'fans', 'shut'], uids = Object.fromEntries(names.map((name) => [name, `${name}-${Date.now()}`]));
+  for (const [name, uid] of Object.entries(uids)) {
+    await db.doc(`users/${uid}`).set({ uid, username: name });
+    await db.doc(`usernames/${name}`).set({ uid });
+  }
+  await db.doc(`users/${uids.fans}/private/interactions`).set({ tag: 'followers', mention: 'followers' });
+  await db.doc(`users/${uids.shut}/private/interactions`).set({ tag: 'nobody', mention: 'nobody' });
+  const everyone = Object.values(uids);
+  assert.deepEqual(await ben.call('canTag', { people: everyone }), { people: [uids.open] });
+  await fails(guest.call('canTag', { people: everyone }), 'unauthenticated');
+
+  const caption = 'With @Open, @fans and @shut. Not mail@open or @nobody-here';
+  const shared = { type: 'main_post', authorId: ben.uid, caption, media: [], likes: [], commentCount: 0, taggedPeople: everyone };
+  await db.doc('posts/choices').set(shared);
+  await until('the choices', async () => (await post('choices')).taggedPeople?.length === 1);
+  assert.deepEqual([(await post('choices')).taggedPeople, (await post('choices')).mentions], [[uids.open], { open: uids.open }]);
+  const told = async (uid) => (await db.collection(`users/${uid}/notifications`).get()).docs.map((one) => one.data().title).sort();
+  assert.deepEqual(await told(uids.open), ['ben mentioned you', 'ben tagged you']);
+  assert.deepEqual(await told(uids.fans), []);
+
+  // Followers can, and a comment counts too.
+  await db.doc(`users/${uids.fans}/followers/${ben.uid}`).set({});
+  assert.deepEqual(await ben.call('canTag', { people: everyone }), { people: [uids.open, uids.fans] });
+  await db.doc('posts/choices/comments/one').set({ authorId: ben.uid, text: '@fans. look', timestamp: new Date() });
+  const comment = async () => (await db.doc('posts/choices/comments/one').get()).data();
+  await until('the mention', async () => (await comment()).mentions);
+  assert.deepEqual((await comment()).mentions, { fans: uids.fans });
+  assert.equal((await db.doc(`users/${uids.fans}/mentions/choices_one`).get()).data().by, ben.uid);
+
+  // Ann takes herself off, and nobody else.
+  await db.doc('posts/choices').update({ taggedPeople: [uids.open, ann.uid], mentions: { open: uids.open, ann: ann.uid } });
+  await db.doc(`users/${ann.uid}/mentions/choices`).set({ postId: 'choices', by: ben.uid, at: new Date() });
+  await ann.call('takeMeOff', { what: 'tag', postId: 'choices' });
+  await ann.call('takeMeOff', { what: 'mention', postId: 'choices' });
+  assert.deepEqual([(await post('choices')).taggedPeople, (await post('choices')).mentions], [[uids.open], { open: uids.open }]);
+  assert.equal((await db.doc(`users/${ann.uid}/mentions/choices`).get()).exists, false);
+
+  // What changed on a profile is kept for its owner.
+  await db.doc(`users/${uids.open}`).update({ username: 'opened', bio: 'Hello' });
+  const history = async () => (await db.collection(`users/${uids.open}/history`).get()).docs.map((one) => one.data());
+  await until('the history', async () => (await history()).length === 2);
+  const renamed = (await history()).find((one) => one.what === 'username');
+  assert.deepEqual([renamed.from, renamed.to], ['open', 'opened']);
+});
+
 test('sounds that belong to someone else are held back, and removed ones stay away', async () => {
   const file = (name) => join(tmpdir(), name);
   const send = async (uid, name) => {
@@ -520,7 +566,9 @@ test('deleting an account takes everything of theirs, and nothing of anyone else
       doc(`users/${pal.uid}/notifications/tagged-dee-post`).set({ title: 'dee tagged you' }),
       doc('posts/pal-post').set({ ...plain, authorId: pal.uid, likes: [dee.uid, ben.uid], likeCount: 2, commentCount: 2, taggedPeople: [dee.uid], spots: [{ kind: 'person', id: dee.uid, media: 0, x: 0.5, y: 0.5 }] }),
       doc('posts/pal-post/comments/mine').set({ authorId: dee.uid, text: 'Hi', timestamp: at }),
-      doc('posts/pal-post/comments/theirs').set({ authorId: pal.uid, text: 'Hello', timestamp: at, parentId: 'mine' }),
+      doc(`users/${dee.uid}/mentions/pal-post_theirs`).set({ postId: 'pal-post', commentId: 'theirs', by: pal.uid }),
+      doc(`users/${pal.uid}/mentions/pal-post_mine`).set({ postId: 'pal-post', commentId: 'mine', by: dee.uid }),
+      doc('posts/pal-post/comments/theirs').set({ authorId: pal.uid, text: 'Hello', timestamp: at, parentId: 'mine', mentions: { dee: dee.uid } }),
       doc(`stories/${dee.uid}`).set({ latestAt: at, items: {} }),
       doc(`stories/${dee.uid}/items/one`).set({ audience: 'everyone', media: [{ kind: 'photo', url: photo }], postedAt: at }),
       doc(`usernames/dee`).set({ uid: dee.uid }), doc(`usernames/pal`).set({ uid: pal.uid }),
@@ -556,7 +604,7 @@ test('deleting an account takes everything of theirs, and nothing of anyone else
     for (const path of [
       `users/${dee.uid}`, `users/${dee.uid}/private/account`, `users/${dee.uid}/addresses/home`, `users/${dee.uid}/following/${pal.uid}`,
       `users/${pal.uid}/followers/${dee.uid}`, `users/${pal.uid}/following/${dee.uid}`, `users/${pal.uid}/notifications/tagged-dee-post`,
-      'usernames/dee', 'posts/dee-post', 'posts/dee-post/comments/a', 'posts/pal-post/comments/mine', `stories/${dee.uid}`, `stories/${dee.uid}/items/one`,
+      `users/${pal.uid}/mentions/pal-post_mine`, 'usernames/dee', 'posts/dee-post', 'posts/dee-post/comments/a', 'posts/pal-post/comments/mine', `stories/${dee.uid}`, `stories/${dee.uid}/items/one`,
       `sounds/${soundId}`, `sounds/${hidden}/private/rights`, `chats/${alone}`, `chats/${alone}/messages/1`, `chats/${both}/messages/2`,
       'phones/deephone', 'outbox/old-dee', 'orders/dee-old/private/buyer', 'checkouts/dee-shut',
     ]) assert.equal(await there(path), false, path);
@@ -566,6 +614,7 @@ test('deleting an account takes everything of theirs, and nothing of anyone else
     // Other people keep what is theirs, and the law keeps the order.
     const liked = await post('pal-post');
     assert.deepEqual([liked.likes, liked.likeCount, liked.commentCount, liked.taggedPeople, liked.spots], [[ben.uid], 1, 1, [], []]);
+    assert.deepEqual((await doc('posts/pal-post/comments/theirs').get()).data().mentions, {});
     const chat = (await doc(`chats/${both}`).get()).data();
     assert.equal(chat.lastMessageText, 'Is it still for sale?');
     for (const path of ['usernames/pal', 'posts/pal-post/comments/theirs', `chats/${both}/messages/1`, 'orders/dee-old', 'reports/person_x']) assert.ok(await there(path), path);

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  Timestamp, addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, increment,
+  Timestamp, addDoc, arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, increment,
   arrayRemove, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
@@ -582,6 +582,26 @@ test('costs: a seller reads their own, and nobody changes one', async () => {
     await assertFails(setDoc(doc(db, 'sellerCharges/c1'), { sellerId: 'ann', state: 'taken', left: 0 }));
     await assertFails(deleteDoc(doc(db, 'sellerCharges/c1')));
   }
+});
+
+test('who can tag and mention someone is theirs to choose, and their activity is private', async () => {
+  const choice = (db, uid, value) => setDoc(doc(db, `users/${uid}/private/interactions`), value);
+  await assertSucceeds(choice(ann, 'ann', { tag: 'followers', mention: 'nobody' }));
+  await assertSucceeds(choice(ann, 'ann', { tag: 'everyone' }));
+  await assertFails(choice(ann, 'ann', { tag: 'friends' }));
+  await assertFails(choice(ann, 'ann', { tag: 'nobody', extra: 1 }));
+  await assertFails(choice(ben, 'ann', { tag: 'everyone' }));
+  await assertFails(getDoc(doc(ben, 'users/ann/private/interactions')));
+  for (const list of ['mentions', 'history']) {
+    await assertSucceeds(getDocs(collection(ann, `users/ann/${list}`)));
+    await assertFails(getDocs(collection(ben, `users/ann/${list}`)));
+    await assertFails(setDoc(doc(ann, `users/ann/${list}/x`), { at: 1 }));
+  }
+  const by = (db, uid) => getDocs(query(collectionGroup(db, 'comments'), where('authorId', '==', uid)));
+  await assertSucceeds(by(ann, 'ann'));
+  await assertFails(by(ben, 'ann'));
+  await assertFails(getDocs(collectionGroup(ben, 'comments')));
+  await assertFails(setDoc(doc(ann, 'posts/m1'), { ...post('ann'), mentions: { ben: 'ben' } }));
 });
 
 test('tags and comments: only the author chooses, and people can take themselves off', async () => {

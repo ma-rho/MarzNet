@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/video_feed_page.dart';
+import 'package:myapp/services/comment_service.dart' show mentionsOf;
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_list.dart';
@@ -145,7 +146,11 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
             if (words.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                child: Caption(author: author?.name ?? '', text: words),
+                child: Caption(
+                  author: author?.name ?? '',
+                  text: words,
+                  mentions: mentionsOf(post),
+                ),
               ),
             if (comments > 0 && !commentsAreOff(post))
               GestureDetector(

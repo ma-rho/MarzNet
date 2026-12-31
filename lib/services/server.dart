@@ -295,6 +295,19 @@ class Server {
 
   static Future<void> keepAccount() => _call('keepAccount', const {});
 
+  /// Which of [people] let this person tag them.
+  static Future<Set<String>> canTag(List<String> people) async => {
+        for (final uid in (await _call('canTag', {'people': people}))['people'] as List) '$uid',
+      };
+
+  /// Takes this person off a post, or out of what a post or comment says.
+  static Future<void> takeMeOff(String postId, {bool mention = false, String? commentId}) =>
+      _call('takeMeOff', {
+        'what': mention ? 'mention' : 'tag',
+        'postId': postId,
+        if (commentId != null) 'commentId': commentId,
+      });
+
   static Future<void> deleteSound(String id) => _call('deleteSound', {'id': id});
 
   static Future<void> report({

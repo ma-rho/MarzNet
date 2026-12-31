@@ -63,6 +63,17 @@ List<PostSource> everyone() => [_query(FirebaseFirestore.instance.collection('po
 List<PostSource> ofType(String type) =>
     [_query(FirebaseFirestore.instance.collection('posts').where('type', isEqualTo: type))];
 
+/// Posts that [uid] was tagged in.
+List<PostSource> tagging(String uid) => [
+      _query(
+        FirebaseFirestore.instance.collection('posts').where('taggedPeople', arrayContains: uid),
+      ),
+    ];
+
+/// Posts that [uid] likes, the newest post first.
+List<PostSource> likedBy(String uid) =>
+    [_query(FirebaseFirestore.instance.collection('posts').where('likes', arrayContains: uid))];
+
 /// Everyone's posts with one sound from the library.
 List<PostSource> withSound(String soundId) => [
       _query(

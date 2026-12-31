@@ -3,6 +3,7 @@ import 'package:myapp/services/comment_service.dart';
 import 'package:myapp/services/feed.dart' show blockedPeople;
 import 'package:myapp/services/people.dart';
 import 'package:myapp/widgets/caption.dart';
+import 'package:myapp/widgets/mention_text.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
@@ -147,6 +148,7 @@ class _CommentThreadViewState extends State<CommentThreadView> {
             username: name,
             imageUrl: snapshot.data?.imageUrl,
             text: comment.text,
+            mentions: comment.mentions,
             age: shortAge(comment.postedAt),
             indented: reply,
             onReply: () => widget.onReply(
@@ -198,6 +200,7 @@ class CommentTile extends StatelessWidget {
     required this.username,
     required this.text,
     this.imageUrl,
+    this.mentions = const {},
     this.age,
     this.indented = false,
     this.onReply,
@@ -207,6 +210,9 @@ class CommentTile extends StatelessWidget {
   final String username;
   final String text;
   final String? imageUrl;
+
+  /// Who [text] mentions, by username.
+  final Map<String, String> mentions;
   final String? age;
   final bool indented;
   final VoidCallback? onReply;
@@ -250,7 +256,11 @@ class CommentTile extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(text, style: const TextStyle(fontSize: 15, height: 1.35)),
+                MentionText(
+                  text: text,
+                  mentions: mentions,
+                  style: const TextStyle(fontSize: 15, height: 1.35),
+                ),
                 if (onReply != null || onDelete != null)
                   Transform.translate(
                     // Lines the words up with the comment above them.

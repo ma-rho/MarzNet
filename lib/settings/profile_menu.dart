@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:myapp/pages/saved_page.dart';
 import 'package:myapp/settings/cases_page.dart';
 import 'package:myapp/settings/held_sounds_page.dart';
 import 'package:myapp/settings/help_page.dart';
 import 'package:myapp/settings/legal_page.dart';
 import 'package:myapp/settings/settings_page.dart';
+import 'package:myapp/settings/your_activity_page.dart';
 import 'package:myapp/shop/delivery_settings_page.dart';
 import 'package:myapp/shop/earnings_page.dart';
 import 'package:myapp/shop/orders_page.dart';
@@ -75,6 +75,11 @@ class _ProfileMenuState extends State<ProfileMenu> {
                     builder: (context, snapshot) => _Owner(snapshot.data),
                   ),
                   const Divider(height: 1),
+                  MenuEntry(
+                    icon: Icons.insights_outlined,
+                    title: 'Your Activity',
+                    onTap: () => _open(const YourActivityPage()),
+                  ),
                   const MenuHeading('Buying'),
                   MenuEntry(
                     icon: Icons.receipt_long_outlined,
@@ -85,11 +90,6 @@ class _ProfileMenuState extends State<ProfileMenu> {
                     icon: Icons.local_shipping_outlined,
                     title: 'Live tracking',
                     onTap: () => _open(const OrdersPage.onTheWay()),
-                  ),
-                  MenuEntry(
-                    icon: Icons.bookmark_border,
-                    title: 'Saved',
-                    onTap: () => _open(const SavedPage()),
                   ),
                   const MenuHeading('Selling'),
                   MenuEntry(

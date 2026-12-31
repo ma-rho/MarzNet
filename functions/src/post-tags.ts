@@ -1,7 +1,7 @@
 import { FieldValue, type DocumentData } from 'firebase-admin/firestore';
 import { onDocumentCreated } from 'firebase-functions/firestore';
 import { id, InputError, type Input } from './input.js';
-import { countToday } from './limits.js';
+import { mayAlert, mentionsIn, noteMentions, whoAllows } from './interactions.js';
 import { tell } from './notifications.js';
 import { db } from './sound-endpoints.js';
 
@@ -48,58 +48,46 @@ export function readTags(input: Input, uid: string) {
   };
 }
 
-/** Takes someone off a post, and off its pictures. */
-export const untag = (postId: string, uid: string) => db().runTransaction(async (transaction) => {
-  const ref = db().doc(`posts/${postId}`);
-  const post = (await transaction.get(ref)).data();
-  if (!post?.taggedPeople?.includes(uid)) return;
-  const spots = Array.isArray(post.spots) ? post.spots.filter((spot) => spot?.kind !== 'person' || spot.id !== uid) : null;
-  transaction.update(ref, { taggedPeople: post.taggedPeople.filter((one: unknown) => one !== uid), ...(spots && { spots }) });
-});
-
 /**
  * Takes tags off a new post that should not be there: people who blocked the
- * author, and things that are not for sale. Then tells the people who are left.
+ * author or do not let them, and things that are not for sale. Links the people
+ * its words mention. Then tells the people who are left.
  */
 export const postShared = onDocumentCreated({ document: 'posts/{id}', retry: true, maxInstances: 5 }, async (event) => {
   const first = event.data?.data();
-  if (!first || (!first.taggedPeople?.length && !first.taggedItems?.length && first.spots === undefined)) return;
+  if (!first) return;
   const postId = event.params.id, author = String(first.authorId);
+  const mentions = await mentionsIn(first.caption, author);
   const people: string[] = first.taggedPeople ?? [], items: string[] = first.taggedItems ?? [];
+  if (people.length === 0 && items.length === 0 && first.spots === undefined && Object.keys(mentions).length === 0) return;
 
   const some = async (refs: string[]) => refs.length === 0 ? [] : db().getAll(...refs.map((path) => db().doc(path)));
-  const [known, blocks, found] = await Promise.all([
-    some(people.map((uid) => `users/${uid}`)),
-    some(people.map((uid) => `users/${uid}/blocked/${author}`)),
-    some(items.map((item) => `posts/${item}`)),
-  ]);
+  const [welcome, found] = await Promise.all([whoAllows(author, people, 'tag'), some(items.map((item) => `posts/${item}`))]);
   const sellers = found.map((item) => item.data()?.type === 'product' ? String(item.data()!.authorId) : null);
   const shut = await some(sellers.map((seller) => `users/${seller ?? '-'}/blocked/${author}`));
-  const welcome = people.filter((uid, i) => uid !== author && known[i]!.exists && !blocks[i]!.exists);
   const real = items.filter((_, i) => sellers[i] !== null && !shut[i]!.exists);
 
-  let mayTell = welcome.length > 0;
-  try {
-    if (mayTell) await countToday(author, 'tagged', 50, 'Too many');
-  } catch {
-    // Someone who tags all day no longer sends alerts. The tags stay.
-    mayTell = false;
-  }
+  // Someone who tags all day no longer sends alerts. The tags stay.
+  const mayTell = welcome.length > 0 && await mayAlert(author, 'tagged');
+  const alert = Object.keys(mentions).length > 0 && await mayAlert(author, 'mentioned');
   await db().runTransaction(async (transaction) => {
     const ref = db().doc(`posts/${postId}`);
     const post: DocumentData | undefined = (await transaction.get(ref)).data();
     if (!post) return;
     const told = await Promise.all(welcome.map((uid) => transaction.get(db().doc(`users/${uid}/notifications/tagged-${postId}`))));
     const by = (await transaction.get(db().doc(`users/${author}`))).data()?.username ?? 'Someone';
+    const note = await noteMentions(transaction, { mentions, author, postId, alert });
     // Someone may have taken themselves off already.
     const now: string[] = (post.taggedPeople ?? []).filter((uid: string) => welcome.includes(uid));
     const main = typeof post.productId === 'string' ? [post.productId] : [];
     const spots = readSpots(post.spots, { person: now, item: [...real, ...main] });
     transaction.update(ref, {
+      ...(Object.keys(mentions).length > 0 && { mentions }),
       ...(post.spots !== undefined && { spots: spots.length > 0 ? spots : FieldValue.delete() }),
       ...(people.length > 0 && { taggedPeople: now.length > 0 ? now : FieldValue.delete() }),
       ...(items.length > 0 && { taggedItems: real.length > 0 ? real : FieldValue.delete() }),
     });
+    note();
     if (!mayTell) return;
     welcome.forEach((uid, i) => {
       if (told[i]!.exists || !now.includes(uid)) return;

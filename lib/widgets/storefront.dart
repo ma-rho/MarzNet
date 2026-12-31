@@ -1,31 +1,38 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:myapp/pages/follow_listings_page.dart';
-import 'package:myapp/pages/home_page.dart' show FeedTabs;
 import 'package:myapp/pages/photo_viewer_page.dart';
 import 'package:myapp/pages/saved_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/profile_service.dart';
+import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_grid.dart';
 import 'package:myapp/widgets/user_avatar.dart';
 
 /// The parts of someone's profile.
 enum StorefrontTab {
-  posts('Posts', null, PostLayout.squares),
-  videos('Videos', 'video', PostLayout.tall),
-  music('Music', 'music', PostLayout.tracks),
-  shop('Shop', 'product', PostLayout.items),
+  posts('Posts', MarzIcons.grid, null, PostLayout.squares),
+  videos('Videos', MarzIcons.videos, 'video', PostLayout.tall),
+  music('Music', MarzIcons.music, 'music', PostLayout.tracks),
+  shop('Shop', MarzIcons.bag, 'product', PostLayout.items),
 
   /// Only on your own profile, and only you can see it.
-  saved('Saved', null, PostLayout.squares);
+  saved('Saved', MarzIcons.bookmark, null, PostLayout.squares),
 
-  const StorefrontTab(this.label, this.type, this.layout);
+  /// Posts by others that this person was tagged in.
+  tagged('Tagged', MarzIcons.tagged, null, PostLayout.squares);
+
+  const StorefrontTab(this.label, this.icon, this.type, this.layout);
 
   final String label;
+  final MarzIcons icon;
 
   /// The type of post it shows. Null for all of them.
   final String? type;
@@ -46,6 +53,10 @@ enum StorefrontTab {
             isOwn ? 'Tap +, then Sell, to list an item.' : 'Check back soon.',
           ),
         saved => ('Nothing saved yet', ''),
+        tagged => (
+            'No tagged posts yet',
+            isOwn ? 'Posts that others tag you in show up here.' : 'Check back soon.',
+          ),
       };
 }
 
@@ -112,7 +123,11 @@ class _StorefrontState extends State<Storefront> {
 
   FeedController _feed(StorefrontTab tab) => FeedController(
         () async => MergedPager(
-          tab.type == null ? postsBy([widget.uid]) : ofTypeBy(widget.uid, tab.type!),
+          switch (tab) {
+            StorefrontTab.tagged => tagging(widget.uid),
+            _ when tab.type == null => postsBy([widget.uid]),
+            _ => ofTypeBy(widget.uid, tab.type!),
+          },
           pageSize: 24,
           showPaused: widget.isOwn,
           keep: (post) => !post.isStory,
@@ -186,6 +201,40 @@ class StorefrontView extends StatefulWidget {
 class _StorefrontViewState extends State<StorefrontView> {
   final Map<StorefrontTab, FeedController> _feeds = {};
   StorefrontTab _tab = StorefrontTab.posts;
+  final _scroll = ScrollController();
+  final _header = GlobalKey();
+
+  /// How far each tab was scrolled.
+  final Map<StorefrontTab, double> _places = {};
+
+  /// Where a filter with little in it had to stop, though the profile was
+  /// scrolled away.
+  double? _stoppedAt;
+
+  void _select(StorefrontTab tab) {
+    if (tab == _tab) return;
+    HapticFeedback.selectionClick();
+    final now = _scroll.hasClients ? _scroll.offset : 0.0;
+    final header = _header.currentContext?.size?.height ?? 0;
+    final below = now >= header || now <= (_stoppedAt ?? -1);
+    _places[_tab] = now;
+    setState(() => _tab = tab);
+    // The profile itself stays where it is. Below it, each tab has its place.
+    final to = below ? math.max(header, _places[tab] ?? header) : now;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final place = _scroll.position;
+      final at = to.clamp(place.minScrollExtent, place.maxScrollExtent).toDouble();
+      _stoppedAt = below && at < to ? at : null;
+      _scroll.jumpTo(at);
+    });
+  }
+
+  void _step(int by) {
+    final tabs = StorefrontTab.of(isOwn: widget.isOwn);
+    final next = tabs.indexOf(_tab) + by;
+    if (next >= 0 && next < tabs.length) _select(tabs[next]);
+  }
 
   @override
   void initState() {
@@ -196,6 +245,7 @@ class _StorefrontViewState extends State<StorefrontView> {
   @override
   void dispose() {
     widget.refreshed?.removeListener(_reload);
+    _scroll.dispose();
     for (final feed in _feeds.values) {
       feed.dispose();
     }
@@ -217,20 +267,17 @@ class _StorefrontViewState extends State<StorefrontView> {
     final (title, message) = _tab.empty(isOwn: widget.isOwn);
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
-      child: CustomScrollView(
+      child: _FilterSwipe(
+        // On the first one, a swipe to the right belongs to the main pages.
+        canGoBack: _tab != tabs.first,
+        onStep: _step,
+        child: CustomScrollView(
+        controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(child: widget.header),
+          SliverToBoxAdapter(child: KeyedSubtree(key: _header, child: widget.header)),
           PinnedHeaderSliver(
-            child: FeedTabs(
-              labels: [for (final tab in tabs) tab.label],
-              selected: tabs.indexOf(_tab),
-              onSelected: (index) {
-                if (tabs[index] == _tab) return;
-                HapticFeedback.selectionClick();
-                setState(() => _tab = tabs[index]);
-              },
-            ),
+            child: StorefrontTabs(tabs: tabs, selected: _tab, onSelected: _select),
           ),
           if (_tab == StorefrontTab.saved)
             const SavedPosts()
@@ -243,9 +290,113 @@ class _StorefrontViewState extends State<StorefrontView> {
               emptyMessage: message,
             ),
         ],
+        ),
       ),
     );
   }
+}
+
+/// The parts of a profile as a row of icons, each with a name for whoever
+/// cannot see it or holds it.
+class StorefrontTabs extends StatelessWidget {
+  const StorefrontTabs({
+    super.key,
+    required this.tabs,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<StorefrontTab> tabs;
+  final StorefrontTab selected;
+  final ValueChanged<StorefrontTab> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          for (final tab in tabs)
+            Expanded(
+              child: Tooltip(
+                message: tab.label,
+                excludeFromSemantics: true,
+                child: Semantics(
+                  button: true,
+                  selected: tab == selected,
+                  label: tab.label,
+                  excludeSemantics: true,
+                  onTap: () => onSelected(tab),
+                  child: InkWell(
+                    onTap: () => onSelected(tab),
+                    child: Container(
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            width: 2,
+                            color: tab == selected ? scheme.secondary : Colors.transparent,
+                          ),
+                        ),
+                      ),
+                      child: MarzIcon(
+                        tab.icon,
+                        on: tab == selected,
+                        size: 24,
+                        color: tab == selected ? scheme.onSurface : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Steps through the filters with a sideways swipe anywhere on the profile.
+class _FilterSwipe extends StatelessWidget {
+  const _FilterSwipe({required this.canGoBack, required this.onStep, required this.child});
+
+  final bool canGoBack;
+  final ValueChanged<int> onStep;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => RawGestureDetector(
+        gestures: {
+          _SidewaysRecognizer: GestureRecognizerFactoryWithHandlers<_SidewaysRecognizer>(
+            _SidewaysRecognizer.new,
+            (swipe) => swipe
+              ..canGoBack = canGoBack
+              ..onEnd = (details) {
+                final speed = details.primaryVelocity ?? 0;
+                if (speed.abs() > 200) onStep(speed < 0 ? 1 : -1);
+              },
+          ),
+        },
+        child: child,
+      );
+}
+
+/// Leaves a swipe to the right alone while there is nothing to go back to.
+class _SidewaysRecognizer extends HorizontalDragGestureRecognizer {
+  bool canGoBack = true;
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) =>
+      (canGoBack || globalDistanceMoved < 0) &&
+      super.hasSufficientGlobalDistanceToAccept(pointerDeviceKind, deviceTouchSlop);
 }
 
 /// Who this is: picture, numbers, names and bio.
