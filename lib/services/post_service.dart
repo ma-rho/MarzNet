@@ -54,6 +54,7 @@ class MusicDraft extends PostDraft {
     required this.title,
     required this.artist,
     required this.caption,
+    this.library,
     super.tags,
   });
 
@@ -61,6 +62,10 @@ class MusicDraft extends PostDraft {
   final String title;
   final String artist;
   final String caption;
+
+  /// Whether a rights group may be involved, when it also goes in the sound
+  /// library. Null keeps it out.
+  final String? library;
 }
 
 class ProductDraft extends PostDraft {
@@ -81,7 +86,8 @@ typedef ShareProgress = void Function(String step, double? done);
 class PostService {
   final _videos = VideoPrep();
 
-  Future<void> share(PostDraft draft, {required String uid, required ShareProgress onProgress}) async {
+  /// Answers with something to tell the person, when there is anything.
+  Future<String?> share(PostDraft draft, {required String uid, required ShareProgress onProgress}) async {
     final uploads = MediaUploadService();
     var fields = <String, dynamic>{};
     SoundChoice? sound;
@@ -105,7 +111,7 @@ class PostService {
             'media': [for (final photo in media) photo.toMap()],
           });
           postAdded.value++;
-          return;
+          return null;
         case VideoDraft(:final video, :final caption, :final cover):
           sound = draft.sound;
           onProgress('Preparing your video', 0);
@@ -149,7 +155,7 @@ class PostService {
         onProgress('Adding the sound', null);
         await shareWithSound('sharePost', post, {...fields, 'sound': sound.toMap()});
         postAdded.value++;
-        return;
+        return null;
       }
       onProgress('Sharing', null);
       await post.set({
@@ -162,10 +168,30 @@ class PostService {
         'commentCount': 0,
       });
       postAdded.value++;
+      if (draft case MusicDraft(library: final collecting?)) {
+        onProgress('Adding it to Sounds', null);
+        return await _toLibrary(post.id, collecting);
+      }
+      return null;
     } catch (_) {
       // Nothing shows these files, so do not keep paying for them.
       await uploads.deleteFiles(PostMedia.filesOf(fields));
       rethrow;
+    }
+  }
+
+  /// The post is there whatever happens here, so nothing is thrown.
+  static Future<String?> _toLibrary(String postId, String collecting) async {
+    try {
+      final like = await Server.trackToLibrary(postId, collecting);
+      return like == null
+          ? 'Shared, and added to Sounds.'
+          : 'Shared. It sounds like \u201c$like\u201d, so MarzNet checks it before it is in Sounds.';
+    } on ServerException catch (e) {
+      return 'Shared, but it is not in Sounds. ${e.message}';
+    } catch (e) {
+      debugPrint('Could not add a track to Sounds: $e');
+      return 'Shared, but it could not be added to Sounds.';
     }
   }
 

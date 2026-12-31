@@ -211,7 +211,8 @@ test('a seller signs up at Stripe, and can sell once it has checked them', async
   assert.equal(accounts.size, 1);
   assert.equal(seen.find((one) => one.path === '/accounts').said['individual[dob][year]'], '1990');
   const mine = () => db.doc(`users/${sue.uid}/private/seller`).get().then((one) => one.data());
-  assert.ok(!JSON.stringify(await mine()).includes('1990'), 'the date of birth is not kept');
+  // Not only the year, as the digits of a time can hold that by chance.
+  assert.ok(!/1990-05|"born"|"dob"|"birth/.test(JSON.stringify(await mine())), 'the date of birth is not kept');
   await fails(bob.call('startCheckout', order('vase')), 'failed-precondition', /signing up/);
 
   Object.assign(accounts.get('acct_1'), { details_submitted: true, payouts_enabled: true, capabilities: { transfers: 'active' } });
@@ -831,6 +832,12 @@ test('staff settle a problem, and until then the money stays put', async () => {
   for (const who of [bob, sue, cat]) {
     await fails(who.call('staffCases'), 'permission-denied');
     await fails(decide('refund', chair, who), 'permission-denied');
+  }
+  for (const who of [bob, sue]) {
+    await db.doc(`staff/${who.uid}`).set({});
+    assert.equal((await who.call('staffCases')).cases.some((one) => one.orderId === chair.ref.id), false);
+    await fails(decide('refund', chair, who), 'permission-denied', /about you/);
+    await db.doc(`staff/${who.uid}`).delete();
   }
   await db.doc(`staff/${cat.uid}`).set({});
   const { cases } = await cat.call('staffCases');

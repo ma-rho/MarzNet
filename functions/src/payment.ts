@@ -9,6 +9,8 @@ import { InputError, id, type Input } from './input.js';
 import { tell } from './notifications.js';
 import { syncAccount } from './selling.js';
 import { clearOldPositions } from './live.js';
+import { clearUploads } from './digital.js';
+import { clearLinks, letGoOf, paymentOfPage, placeDigital } from './digital-sales.js';
 import { catchUpDisputes, syncDispute } from './disputes.js';
 import { syncPayout } from './money.js';
 import { payBackRest } from './orders.js';
@@ -61,6 +63,7 @@ async function close(checkoutId: string) {
   await db.runTransaction(async (transaction) => {
     const checkout = await transaction.get(checkoutOf(checkoutId));
     if (checkout.data()?.status !== 'paying') return;
+    if (checkout.data()!.digital) return letGoOf(transaction, checkoutId);
     const posts = await transaction.getAll(...(checkout.data()!.itemIds as string[]).map((one) => db.doc(`posts/${one}`)));
     for (const post of posts) {
       if (post.exists) transaction.update(post.ref, { stock: FieldValue.increment(1) });
@@ -80,6 +83,11 @@ async function complete(checkoutId: string, payment: Payment) {
     if (checkout.status !== 'paying') return;
     if (payment.amount_received !== checkout.totalPence || payment.currency !== 'gbp') {
       throw new Error(`Payment ${payment.id} is not for the amount of its checkout`);
+    }
+    if (checkout.digital) {
+      await placeDigital(transaction, checkoutId, checkout);
+      transaction.update(snapshot.ref, { status: 'paid' satisfies Status, paidAt: FieldValue.serverTimestamp() });
+      return;
     }
     const posts = await transaction.getAll(...(checkout.itemIds as string[]).map((one) => db.doc(`posts/${one}`)));
     const soldOut = await soldOutOf(transaction, checkoutId, posts.filter((post) => post.data()?.stock === 0).map((post) => post.id));
@@ -157,10 +165,18 @@ function placeOrder(transaction: Transaction, checkoutId: string, index: number,
  * Brings a checkout in line with its payment at Stripe, whoever asked. With
  * [giveUp] an unfinished payment is stopped and the items go back.
  */
-async function settle(checkoutId: string, { giveUp = false } = {}): Promise<Status> {
+async function settle(checkoutId: string, { giveUp = false, paymentId = '' } = {}): Promise<Status> {
   const checkout = (await checkoutOf(checkoutId).get()).data();
   if (!checkout) return 'closed';
   if (checkout.status !== 'paying') return checkout.status;
+  if (checkout.sessionId && !checkout.paymentId) {
+    // Stripe can tell about the payment before its page says that it is finished.
+    if (paymentId) await checkoutOf(checkoutId).update({ paymentId });
+    const found = paymentId || await paymentOfPage(checkoutId, checkout.sessionId, giveUp);
+    if (found === 'closed') await close(checkoutId);
+    if (found === 'closed' || !found) return found ? 'closed' : 'paying';
+    checkout.paymentId = found;
+  }
   if (!checkout.paymentId) {
     // Nobody was ever given a way to pay for it.
     if (giveUp) await close(checkoutId);
@@ -191,6 +207,18 @@ async function readLockerChoice(input: Input): Promise<{ locker: Locker; mobile:
   return { locker, mobile };
 }
 
+/** One at a time, so going back and paying again does not hold things twice. */
+export async function giveUpOld(uid: string) {
+  const open = await getFirestore().collection('checkouts').where('buyerId', '==', uid).where('status', '==', 'paying').get();
+  for (const old of open.docs) {
+    if (await settle(old.id, { giveUp: true }) === 'paid') {
+      throw new HttpsError('failed-precondition', old.data().digital
+        ? 'You have just paid for something. See it in your Purchases on the website.'
+        : 'You have just paid for an order. See it in Settings, under Orders.');
+    }
+  }
+}
+
 /** Holds the items, and answers with what the app needs to take the payment. */
 export const startCheckout = endpoint(async (uid, input) => {
   if (!publicKey.value()) throw new HttpsError('failed-precondition', 'Payments are not open yet.');
@@ -205,13 +233,7 @@ export const startCheckout = endpoint(async (uid, input) => {
   }
 
   const db = getFirestore();
-  // One at a time, so going back and paying again does not hold things twice.
-  const open = await db.collection('checkouts').where('buyerId', '==', uid).where('status', '==', 'paying').get();
-  for (const old of open.docs) {
-    if (await settle(old.id, { giveUp: true }) === 'paid') {
-      throw new HttpsError('failed-precondition', 'You have just paid for an order. See it in Settings, under Orders.');
-    }
-  }
+  await giveUpOld(uid);
 
   const itemIds = parts.flatMap((part) => part.items.map((item) => item.id));
   const checkout = db.collection('checkouts').doc();
@@ -282,6 +304,8 @@ export async function releaseOld() {
       console.error(`Checkout ${checkout.id} could not be released:`, error instanceof Error ? error.message : 'unknown'));
   }
   await payBackRest();
+  await clearLinks().catch((error) => console.error('Old links were not cleared:', error instanceof Error ? error.message : 'unknown'));
+  await clearUploads().catch((error) => console.error('Unused files were not cleared:', error instanceof Error ? error.message : 'unknown'));
 }
 
 /**
@@ -301,7 +325,7 @@ export const stripeWebhook = onRequest({ secrets: [stripeKey], maxInstances: 3, 
         await syncDispute(about);
       } else if (typeof type === 'string' && type.startsWith('payment_intent.') && /^pi_\w{1,60}$/.test(about)) {
         const checkoutId = (await stripe<Payment>('GET', `/payment_intents/${about}`)).metadata?.checkoutId;
-        if (checkoutId && /^\w{1,40}$/.test(checkoutId)) await settle(checkoutId);
+        if (checkoutId && /^\w{1,40}$/.test(checkoutId)) await settle(checkoutId, { paymentId: about });
       }
     }
     response.status(204).end();

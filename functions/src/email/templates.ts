@@ -176,11 +176,47 @@ export const designs = {
   digitalPurchase: {
     subject: 'Your MarzNet download is ready',
     heading: 'Your download is ready',
-    body: [{ text: 'It is in your Purchases, where you can download it whenever you are signed in.' }],
+    body: [
+      { text: 'You asked for the files now, and agreed that this ends your right to change your mind. This email confirms it.' },
+      { text: 'They are in your Purchases, where you can download them whenever you are signed in. If something is wrong with them, you can still report a problem.' },
+    ],
     item: true,
     facts: [order, ['By', 'seller'], ['Licence', 'licence'], ['Total paid', 'total']],
     button: 'Open Purchases',
     why: 'order',
+  },
+
+  digitalBought: {
+    subject: 'Your MarzNet purchase',
+    heading: 'Thanks, {{ params.name }}. It is yours',
+    body: [
+      { text: 'We have your payment. This is also your receipt.' },
+      { text: 'Your files and your licence are in your Purchases. You have 14 days to change your mind for a full refund, as long as you have not downloaded anything.' },
+    ],
+    item: true,
+    facts: [order, ['By', 'seller'], ['Licence', 'licence'], ['Price', 'itemTotal'], ['MarzNet buyer fee', 'buyerFee'], ['Total paid', 'total']],
+    button: 'Open Purchases',
+    why: 'order',
+  },
+  digitalSold: {
+    subject: 'You sold something on MarzNet',
+    heading: 'You made a sale, {{ params.name }}',
+    body: [{ text: 'There is nothing to send. Your money is held for 14 days, and joins your payment on the Friday after that.' }],
+    item: true,
+    facts: [order, ['You receive', 'sellerTotal']],
+    button: 'See your items',
+    why: 'sale',
+    choice: 'sales',
+  },
+  decision: {
+    subject: 'A decision about your MarzNet account',
+    heading: 'MarzNet made a decision',
+    body: [
+      { text: '{{ params.message }}', needs: 'message' },
+      { text: 'Our reason: {{ params.reason }}', needs: 'reason' },
+      { text: 'If you think this is wrong, reply to this email. A person will look at it again.' },
+    ],
+    why: 'account',
   },
 
   // --- Delivery ---

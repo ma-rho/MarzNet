@@ -6,7 +6,7 @@ import { FieldValue, type DocumentData, type DocumentReference, type Transaction
 import { onDocumentDeleted, onDocumentWritten } from 'firebase-functions/firestore';
 import { HttpsError } from 'firebase-functions/https';
 import { makeClip, makeDraft, mixVideo, muteVideo } from './audio.js';
-import { isStaff } from './cases.js';
+import { isStaff, notAbout, reportersOf } from './cases.js';
 import { endpoint } from './endpoint.js';
 import { asInput, id, InputError, oneOf, text, whole, type Input } from './input.js';
 import { countToday } from './limits.js';
@@ -254,9 +254,11 @@ export const judgeSound = endpoint(async (uid, input) => {
   const soundId = id(input.id);
   const status = oneOf(input.status, ['disputed', 'removed', 'live'], 'Choose what to do.');
   const ref = db().doc(`sounds/${soundId}`), entry = db().collection('staffLog').doc();
+  notAbout(uid, ...await reportersOf('sound', soundId));
   await db().runTransaction(async (transaction) => {
     const sound = (await transaction.get(ref)).data();
     if (!sound) throw new HttpsError('not-found', 'That sound could not be found.');
+    notAbout(uid, sound.creatorId);
     if (sound.status === status) return;
     if (sound.status === 'removed') throw new InputError('This was removed for good.');
     if (status === 'live' && sound.status !== 'disputed') throw new InputError('Only its creator can bring this back.');
@@ -281,7 +283,7 @@ const reportsOf = async (soundId: string) => (await openReports().where('subject
 export const staffSounds = endpoint(async (uid) => {
   if (!(await isStaff(uid))) throw new HttpsError('permission-denied', 'Only MarzNet\u2019s staff can do this.');
   const [videos, held, reports] = await Promise.all([
-    askedVideos(),
+    askedVideos(uid),
     db().collection('sounds').where('status', '==', 'disputed').limit(50).get(), openReports().limit(100).get(),
   ]);
   const ids = [...new Set([...held.docs.map((one) => one.id), ...reports.docs.map((one) => String(one.data().subjectId))])];
@@ -289,13 +291,16 @@ export const staffSounds = endpoint(async (uid) => {
     const ref = db().doc(`sounds/${soundId}`);
     const [sound, check] = await db().getAll(ref, ref.collection('private').doc('check'));
     if (!sound!.exists) return null;
-    const { title, artist, status } = sound!.data()!;
+    const { title, artist, status, creatorId, fromItem } = sound!.data()!, reported = reports.docs.filter((one) => one.data().subjectId === soundId);
+    // It follows the item for sale that it came from, which staff look at by itself.
+    if (fromItem && reported.length === 0) return null;
+    // Their own, or one that they reported, is for somebody else.
+    if (creatorId === uid || reported.some((one) => one.data().reporterId === uid)) return null;
     const like = check!.data()?.like;
     return {
       id: soundId, title, artist, status,
       like: like ? { title: like.title, artist: like.artist, by: like.by } : null,
-      reports: reports.docs.filter((one) => one.data().subjectId === soundId)
-        .map((one) => ({ reason: one.data().reason, details: one.data().details })),
+      reports: reported.map((one) => ({ reason: one.data().reason, details: one.data().details })),
     };
   }));
   return { sounds: sounds.filter((one) => one !== null), videos };

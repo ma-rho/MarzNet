@@ -42,6 +42,15 @@ test('recordings go in once, and nobody can open them', async () => {
   await assertFails(put('ann', 'sound_uploads/ann/c.wav', 'audio/wav', 50 * 1024 * 1024));
   await assertFails(getBytes(ref(env.authenticatedContext('ann').storage(), 'sound_uploads/ann/a.wav')));
 });
+test('beats and packs for sale go in once, and nobody can open them', async () => {
+  await assertSucceeds(put('ann', 'digital_uploads/ann/a.wav', 'audio/wav'));
+  await assertSucceeds(put('ann', 'digital_uploads/ann/a.zip', 'application/zip'));
+  await assertFails(put('ann', 'digital_uploads/ann/a.zip', 'application/zip'));
+  await assertFails(put('eve', 'digital_uploads/ann/b.zip', 'application/zip'));
+  await assertFails(put('ann', 'digital_uploads/ann/c.exe', 'application/octet-stream'));
+  await assertFails(put('ann', 'digital_files/item/wav.wav', 'audio/wav'));
+  await assertFails(getBytes(ref(env.authenticatedContext('ann').storage(), 'digital_uploads/ann/a.wav')));
+});
 test('previews and posts can be opened, and nothing else can', async () => {
   await env.withSecurityRulesDisabled(async (admin) => {
     for (const path of ['sound_previews/s1/p.m4a', 'sound_files/s1/social.m4a', 'user_uploads/ann/z.jpg', 'loose.txt']) {

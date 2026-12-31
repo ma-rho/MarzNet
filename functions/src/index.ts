@@ -7,6 +7,7 @@ import { countToday } from './limits.js';
 import { listingFields, readListing, readPhotos, readStatus } from './listing.js';
 import { isPrivate } from './privacy.js';
 import { readReport, reportsADay } from './report.js';
+import { holdDigital } from './staff.js';
 
 export { findLockers, getDeliveryOptions, saveDeliveryMethod } from './checkout.js';
 export { answerProblem, decideCase, staffCases } from './cases.js';
@@ -30,10 +31,14 @@ export { hearSound, judgeSound, staffSounds, sharePost, shareStory, soundChanged
 export { askAboutVideo, judgeVideo, shareVideoSound, soundFromVideo, storyShared, videoShared } from './video-audio.js';
 export { boostChoices, endBoosts, promotionSeen, startBoost, stopBoost } from './boosts.js';
 export { appleNotices, confirmPurchase, plusState, saveLinks } from './plus.js';
+export { addDigital, changeDigital, deleteDigital, digitalItem, digitalShop, myDigital, proveDigital } from './digital.js';
+export { buyDigital, cancelPurchase, digitalSales, getPurchase, myPurchases, openPurchase } from './digital-sales.js';
+export { inspectDigital, judgeDigital, judgeReport, staffDesk, undoDecision } from './staff.js';
 export { leaveReview } from './reviews.js';
 export { answerFollow, followAsked, setPrivate } from './privacy.js';
 export { postShared } from './post-tags.js';
 export { canTag, commentAdded, profileChanged, takeMeOff } from './interactions.js';
+export { trackToLibrary } from './library.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
 
 const db = getFirestore();
@@ -96,10 +101,10 @@ export const setListingStatus = endpoint(async (uid, input) => {
 /** Tells MarzNet about a post or a person. Only staff can read reports. */
 export const report = endpoint(async (uid, input) => {
   const { kind, subjectId, reason, details } = readReport(input);
-  const folder = { post: 'posts', person: 'users', sound: 'sounds', review: 'reviews' }[kind];
+  const folder = { post: 'posts', person: 'users', sound: 'sounds', review: 'reviews', digital: 'digital' }[kind];
   const subject = (await db.doc(`${folder}/${subjectId}`).get()).data();
   if (!subject) throw new HttpsError('not-found', 'That is no longer on MarzNet.');
-  const personId = kind === 'person' ? subjectId : String(subject.authorId ?? subject.creatorId ?? subject.by ?? '');
+  const personId = kind === 'person' ? subjectId : String(subject.authorId ?? subject.creatorId ?? subject.sellerId ?? subject.by ?? '');
   if (personId === uid) throw new InputError('You cannot report yourself.');
 
   await countToday(uid, 'reports', reportsADay, 'That is a lot of reports for one day. Please try tomorrow.');
@@ -110,5 +115,6 @@ export const report = endpoint(async (uid, input) => {
     status: 'open',
     createdAt: Timestamp.now(),
   });
+  if (kind === 'digital' && reason === 'copyright') await holdDigital(subjectId);
   return {};
 });

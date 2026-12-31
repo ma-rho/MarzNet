@@ -55,6 +55,7 @@ class Server {
       'failed-precondition' ||
       'resource-exhausted' ||
       'unauthenticated' ||
+      'permission-denied' ||
       'not-found' when chosen =>
         message,
       // Not published yet, or published in the last few minutes.
@@ -254,6 +255,19 @@ class Server {
   /// Asks staff to give a silenced post its sound back.
   static Future<void> askAboutVideo(String postId, String words) =>
       _call('askAboutVideo', {'id': postId, 'words': words});
+
+  /// Music for sale on the website: see functions/src/digital.ts.
+  static Future<Map<String, dynamic>> digitalShop(Map<String, dynamic> input) =>
+      _call('digitalShop', input);
+
+  /// Puts a track that was just posted in the sound library too. Answers with
+  /// the released song it sounds like, when staff have to look at it first.
+  static Future<String?> trackToLibrary(String postId, String collecting) async =>
+      (await _call(
+        'trackToLibrary',
+        {'id': postId, 'library': {'collecting': collecting}, 'confirmed': true},
+        wait: const Duration(minutes: 3),
+      ))['like'] as String?;
 
   static Future<void> changeSound(String id, Map<String, dynamic> change) =>
       _call('changeSound', {...change, 'id': id});

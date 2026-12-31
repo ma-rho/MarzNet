@@ -1,6 +1,5 @@
 import { FieldValue, getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/https';
-import { projectID } from 'firebase-functions/params';
 import { chargeSeller } from './charges.js';
 import { endpoint } from './endpoint.js';
 import { InputError, id, oneOf, text } from './input.js';
@@ -14,6 +13,16 @@ import { stripeKey } from './stripe.js';
 
 /** Problems with orders, which MarzNet's own staff settle. People become staff only by hand, in the Firebase console. */
 export const isStaff = async (uid: string) => (await getFirestore().doc(`staff/${uid}`).get()).exists;
+
+/** Nobody at MarzNet decides about themselves, or about something they were part of. */
+export function notAbout(uid: string, ...people: unknown[]) {
+  if (people.includes(uid)) throw new HttpsError('permission-denied', 'This is about you, so somebody else at MarzNet has to decide.');
+}
+
+/** Who sent the open reports about one thing. */
+export const reportersOf = async (kind: string, subjectId: string) =>
+  (await getFirestore().collection('reports').where('kind', '==', kind).where('status', '==', 'open').where('subjectId', '==', subjectId).limit(400).get())
+    .docs.map((one) => one.data().reporterId as string);
 
 async function staffOnly(uid: string) {
   if (!(await isStaff(uid))) throw new HttpsError('permission-denied', 'Only MarzNet\u2019s staff can do this.');
@@ -44,7 +53,9 @@ export const staffCases = endpoint(async (uid) => {
     db.collection('orders').where('problem.open', '==', true).limit(50).get(),
     db.collection('orders').where('dispute.state', '==', 'open').limit(50).get(),
   ]);
-  const open = [...new Map([...problems.docs, ...disputes.docs].map((one) => [one.id, one])).values()];
+  const all = [...new Map([...problems.docs, ...disputes.docs].map((one) => [one.id, one])).values()];
+  // Their own orders are for somebody else.
+  const open = all.filter((one) => ![one.data().buyerId, one.data().sellerId].includes(uid));
   const people = [...new Set(open.flatMap((one) => [one.data().buyerId as string, one.data().sellerId as string]))];
   const names = new Map((people.length === 0 ? [] : await db.getAll(...people.map((one) => db.doc(`users/${one}`))))
     .map((one) => [one.id, String(one.data()?.username ?? 'Someone who left')]));
@@ -62,7 +73,7 @@ export const staffCases = endpoint(async (uid) => {
       events: events.docs.map((event) => ({ what: event.data().what, by: event.data().by, more: event.data().more, at: when(event.data().at) })),
     };
   }));
-  return { cases: cases.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')) };
+  return { yours: all.length - open.length, cases: cases.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')) };
 });
 
 const pounds = (pence: number) => `\u00a3${(pence / 100).toFixed(2)}`;
@@ -80,10 +91,7 @@ export const decideCase = endpoint(async (uid, input) => {
   await db.runTransaction(async (transaction) => {
     const order = (await transaction.get(ref)).data();
     if (!order?.problem?.open) throw new HttpsError('failed-precondition', 'This has already been settled.');
-    // On the test project one person plays every part.
-    if (projectID.value() === 'marznet-live' && [order.buyerId, order.sellerId].includes(uid)) {
-      throw new HttpsError('permission-denied', 'This is your own order, so somebody else has to decide.');
-    }
+    notAbout(uid, order.buyerId, order.sellerId);
     if (order.dispute?.state === 'open' && outcome === 'refund') {
       throw new HttpsError('failed-precondition', 'The buyer\u2019s bank is already deciding about this payment. A refund now would pay them twice.');
     }

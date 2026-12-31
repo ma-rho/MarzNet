@@ -86,6 +86,8 @@ class Order {
     this.at,
     this.deliveredAt,
     this.reviewed = const {},
+    this.isDigital = false,
+    this.reportUntil,
   });
 
   factory Order.read(Map<String, dynamic> data, {String id = ''}) {
@@ -151,6 +153,11 @@ class Order {
       trackingUrl: link != null && link.isScheme('https') ? link : null,
       at: at is Timestamp ? at.toDate() : null,
       deliveredAt: switch (data['deliveredAt']) {
+        final Timestamp time => time.toDate(),
+        _ => null,
+      },
+      isDigital: data['digital'] is Map,
+      reportUntil: switch (data['reportUntil']) {
         final Timestamp time => time.toDate(),
         _ => null,
       },
@@ -228,6 +235,12 @@ class Order {
   final DateTime? at;
   final DateTime? deliveredAt;
 
+  /// Bought on the website, such as a beat. There is nothing to send.
+  final bool isDigital;
+
+  /// Until when a problem can be reported.
+  final DateTime? reportUntil;
+
   /// Who left a review already: "buyer", "seller" or both.
   final Set<String> reviewed;
 
@@ -275,6 +288,7 @@ class Order {
         OrderStep.arrived => selling ? 'You have arrived' : 'Your delivery is here',
         OrderStep.onTheWay => 'On the way',
         OrderStep.atLocker => selling ? 'In the buyer\u2019s locker' : 'Ready in your locker',
+        OrderStep.delivered when isDigital => selling ? 'Sold' : 'Yours',
         OrderStep.delivered => isToLocker ? 'Collected' : 'Delivered',
         OrderStep.cancelled => 'Cancelled',
       };
@@ -543,10 +557,16 @@ class _OrderPageState extends State<OrderPage> {
       return switch (order.money) {
         'released' => 'Your money joins your next Friday payment. See it in Settings, under Earnings.',
         'paying' || 'paid' => 'Your money is in a payment. See it in Settings, under Earnings.',
+        _ when order.isDigital && step == OrderStep.delivered =>
+          'Your money is held for 14 days, unless the buyer reports a problem. Then it joins your '
+              'next Friday payment.',
         _ when step == OrderStep.delivered =>
           'Your money is released 48 hours after delivery, unless the buyer reports a problem.',
         _ => 'Your money is released after the buyer has the order.',
       };
+    }
+    if (order.isDigital) {
+      return 'It is in your Purchases on the MarzNet website, with its files and licence.';
     }
     return step == OrderStep.delivered
         ? 'If something is wrong, report it within 48 hours of delivery.'
@@ -786,7 +806,7 @@ class _OrderPageState extends State<OrderPage> {
             ),
           if (order.isLocal && !selling && step.rank >= OrderStep.onTheWay.rank && step != OrderStep.delivered)
             DeliveryProof(orderId: order.id, watch: widget.watchSecret, step: widget.step),
-          if (step != OrderStep.cancelled) _Progress(order: order),
+          if (step != OrderStep.cancelled && !order.isDigital) _Progress(order: order),
           if (order.at case final at?)
             Text('Ordered ${DateFormat('EEEE d MMMM').format(at)}', style: quiet),
           const SizedBox(height: 16),
@@ -803,7 +823,7 @@ class _OrderPageState extends State<OrderPage> {
                 ],
               ),
             ),
-          heading('Delivery'),
+          if (!order.isDigital) heading('Delivery'),
           if (delivery != null) ...[
             Text(delivery.label, style: const TextStyle(fontSize: 16)),
             Text(delivery.when, style: quiet),

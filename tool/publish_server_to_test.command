@@ -73,6 +73,11 @@ if ! grep -q '^STRIPE_PUBLISHABLE_KEY=.' "$email_settings" 2>/dev/null; then
   done
 fi
 
+# Where people go after paying on the website, and what emails link to.
+if ! grep -q '^SITE_URL=' "$email_settings"; then
+  printf 'SITE_URL=https://marznet-test.web.app\n' >> "$email_settings"
+fi
+
 echo "Preparing the server..."
 npm --prefix functions install --no-fund --no-audit ||
   stop "The server's parts could not be downloaded. Check your connection, then try again."
@@ -104,6 +109,19 @@ if ! publish; then
   echo "Waiting two minutes, then trying once more. Leave this window open."
   sleep 120
   publish || stop "Publishing did not finish. Copy the text in this window and send it to Claude."
+fi
+
+# Google can leave out a part without the whole thing failing. Then a button
+# in the app or on the website does nothing, so this makes sure they all arrived.
+missing() { firebase functions:list --project marznet-test --json 2>/dev/null | node tool/missing_functions.mjs; }
+echo "Checking that every part arrived..."
+left="$(missing)" || stop "The list of what is published could not be read. Copy the text in this window and send it to Claude."
+if [ -n "$left" ]; then
+  echo "These did not arrive: $left"
+  echo "Sending them again..."
+  firebase deploy --project marznet-test --only "functions:${left//,/,functions:}"
+  left="$(missing)" || stop "The list of what is published could not be read. Copy the text in this window and send it to Claude."
+  [ -z "$left" ] || stop "Google did not accept these parts: $left. Copy the text in this window and send it to Claude."
 fi
 
 printf '\nThe test server is published. Give Google about five minutes to switch it on before you try it.\n'

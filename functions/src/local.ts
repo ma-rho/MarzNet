@@ -264,8 +264,8 @@ export const reportProblem = endpoint(async (uid, input) => {
   const { ref, by } = await theirs(uid, input);
   await change(ref, ['on_the_way', 'at_locker', 'arrived', 'attempted', 'delivered'], (transaction, order) => {
     if (order.problem?.open) throw new HttpsError('failed-precondition', 'A problem with this order is already being looked at.');
-    if (order.status === 'delivered' && order.deliveredAt && order.deliveredAt.toMillis() + reportFor < Date.now()) {
-      throw new HttpsError('failed-precondition', 'Problems can be reported for 48 hours after delivery. Write to MarzNet for help.');
+    if (order.status === 'delivered' && order.deliveredAt && (order.digital ? order.reportUntil.toMillis() : order.deliveredAt.toMillis() + reportFor) < Date.now()) {
+      throw new HttpsError('failed-precondition', `Problems can be reported for ${order.digital ? '14 days after you buy' : '48 hours after delivery'}. Write to MarzNet for help.`);
     }
     transaction.update(ref, { releaseAt: FieldValue.delete(), problem: { open: true, by, words, at: FieldValue.serverTimestamp() } });
     note(transaction, ref, 'problem', by);
