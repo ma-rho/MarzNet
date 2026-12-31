@@ -74,11 +74,20 @@ final _quote = Quote(
     ),
   ],
   unavailable: const {'gone': 'This is no longer for sale.'},
+  publicKey: 'pk_test_x',
 );
 
 /// Stands in for the server and Stripe, and notes what happened.
 class _Shop {
-  _Shop({this.finishes = true, this.breaks = false, this.refuses, this.status = 'paid'});
+  _Shop({
+    this.finishes = true,
+    this.breaks = false,
+    this.refuses,
+    this.status = 'paid',
+    this.applePay = false,
+  });
+
+  final bool applePay;
 
   final bool finishes;
   final bool breaks;
@@ -93,7 +102,13 @@ class _Shop {
       if (refuses case final words?) throw ServerException(words);
       return (checkoutId: 'c1', clientSecret: 'secret', publicKey: 'pk_test_x');
     },
-    show: (payment, {required dark}) async {
+    hasApplePay: (publicKey) async => applePay && publicKey == 'pk_test_x',
+    showApplePay: (payment, {required summary}) async {
+      said.add('apple ${summary.lines}');
+      if (breaks) throw Exception('declined');
+      return finishes;
+    },
+    show: (payment, {required dark, required summary}) async {
       said.add('show');
       if (breaks) throw Exception('declined');
       return finishes;
@@ -109,7 +124,11 @@ class _Shop {
     pause: Duration.zero,
   );
 
-  Future<List<String>> pay(WidgetTester tester, {Future<void> Function()? first}) async {
+  Future<List<String>> pay(
+    WidgetTester tester, {
+    Future<void> Function()? first,
+    String press = 'Pay £',
+  }) async {
     final bought = <String>[];
     await _pump(
       tester,
@@ -119,6 +138,7 @@ class _Shop {
         sellerName: (_) async => 'sam.makes',
         price: (_, __) async => _quote,
         till: till,
+        appleButton: (onPressed) => TextButton(onPressed: onPressed, child: const Text('Apple')),
         onBought: (ids) async => bought.addAll(ids),
         lockers: (addressId) async => const [
           Locker(id: '11', name: 'Tesco Express', place: '2 Rye Lane, London, SE15 5BS', metres: 500),
@@ -127,7 +147,7 @@ class _Shop {
       ),
     );
     if (first != null) await first();
-    await tester.tap(find.textContaining('Pay £'));
+    await tester.tap(find.textContaining(press));
     await _settle(tester);
     return bought;
   }
@@ -169,6 +189,35 @@ void main() {
     expect(shop.said, ['start [jacket] home {sam: royal_mail} 2478', 'show', 'check c1']);
     expect(find.text('Order confirmed'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Apple Pay takes the same steps, and lists the charges', (tester) async {
+    final shop = _Shop(applePay: true);
+    expect(await shop.pay(tester, press: 'Apple'), ['jacket']);
+    expect(shop.said, [
+      'start [jacket] home {sam: royal_mail} 2478',
+      'apple [(Items, 2000), (Buyer fee, 149), (Delivery, 329), (MarzNet, 2478)]',
+      'check c1',
+    ]);
+    expect(find.text('Order confirmed'), findsOneWidget);
+  });
+
+  testWidgets('closing Apple Pay puts the items back, and cards still work', (tester) async {
+    final shop = _Shop(applePay: true, finishes: false);
+    expect(await shop.pay(tester, press: 'Apple'), isEmpty);
+    expect(shop.said.last, 'cancel c1');
+    expect(find.textContaining('did not go through'), findsNothing);
+    shop.said.clear();
+    await tester.tap(find.textContaining('another way'));
+    await _settle(tester);
+    expect(shop.said, contains('show'));
+  });
+
+  testWidgets('a phone without Apple Pay does not mention it', (tester) async {
+    final shop = _Shop();
+    await shop.pay(tester);
+    expect(find.text('Apple'), findsNothing);
+    expect(shop.said.any((words) => words.startsWith('apple')), isFalse);
   });
 
   testWidgets('InPost needs a locker and a mobile number before paying', (tester) async {

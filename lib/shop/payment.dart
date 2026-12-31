@@ -11,12 +11,34 @@ typedef StartedPayment = ({String checkoutId, String clientSecret, String public
 /// How paying went. Without a message, the person simply changed their mind.
 typedef PayResult = ({bool paid, String? message});
 
+/// What someone pays, as Apple Pay lists it: the charges, and not each item.
+class PaySummary {
+  const PaySummary({required this.items, required this.fee, required this.delivery});
+
+  /// In pence.
+  final int items;
+  final int fee;
+  final int delivery;
+
+  int get total => items + fee + delivery;
+
+  /// The last line is who is paid and how much, which Apple puts after "Pay".
+  List<(String, int)> get lines => [
+        ('Items', items),
+        ('Buyer fee', fee),
+        if (delivery > 0) ('Delivery', delivery),
+        ('MarzNet', total),
+      ];
+}
+
 /// Takes a payment, from holding the items to hearing that Stripe has the
 /// money. Card details go straight to Stripe.
 class Till {
   const Till({
     this.start = Server.startCheckout,
     this.show = _showForm,
+    this.showApplePay = _showApplePay,
+    this.hasApplePay = _hasApplePay,
     this.check = Server.checkPayment,
     this.cancel = Server.cancelCheckout,
     this.pause = const Duration(seconds: 2),
@@ -31,7 +53,13 @@ class Till {
   }) start;
 
   /// Shows Stripe's form. False when the person closes it.
-  final Future<bool> Function(StartedPayment payment, {required bool dark}) show;
+  final Future<bool> Function(StartedPayment payment, {required bool dark, required PaySummary summary}) show;
+
+  /// Shows Apple Pay alone. False when the person closes it.
+  final Future<bool> Function(StartedPayment payment, {required PaySummary summary}) showApplePay;
+
+  /// Whether this phone can pay with Apple Pay, so its button is worth showing.
+  final Future<bool> Function(String publicKey) hasApplePay;
   final Future<String> Function(String checkoutId) check;
   final Future<String> Function(String checkoutId) cancel;
 
@@ -44,6 +72,8 @@ class Till {
     required Map<String, String> delivery,
     required int totalPence,
     required bool dark,
+    required PaySummary summary,
+    bool withApplePay = false,
     LockerChoice? locker,
   }) async {
     final StartedPayment payment;
@@ -65,7 +95,10 @@ class Till {
 
     String? problem;
     try {
-      if (await show(payment, dark: dark)) return await _confirm(payment.checkoutId);
+      final finished = withApplePay
+          ? await showApplePay(payment, summary: summary)
+          : await show(payment, dark: dark, summary: summary);
+      if (finished) return await _confirm(payment.checkoutId);
     } catch (e) {
       debugPrint('The payment form failed: $e');
       problem = 'The payment did not go through. Nothing was taken.';
@@ -100,10 +133,65 @@ class Till {
   /// and the form then leaves Apple Pay out.
   static const _appleMerchant = String.fromEnvironment('APPLE_MERCHANT_ID');
 
-  static Future<bool> _showForm(StartedPayment payment, {required bool dark}) async {
-    Stripe.publishableKey = payment.publicKey;
+  static Future<void> _setUp(String publicKey) async {
+    Stripe.publishableKey = publicKey;
     if (_appleMerchant.isNotEmpty) Stripe.merchantIdentifier = _appleMerchant;
     await Stripe.instance.applySettings();
+  }
+
+  static Future<bool> _hasApplePay(String publicKey) async {
+    if (kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.iOS ||
+        _appleMerchant.isEmpty ||
+        publicKey.isEmpty) {
+      return false;
+    }
+    try {
+      await _setUp(publicKey);
+      return await Stripe.instance.isPlatformPaySupported();
+    } catch (e) {
+      // The ordinary form still works.
+      debugPrint('Could not look for Apple Pay: $e');
+      return false;
+    }
+  }
+
+  static List<ApplePayCartSummaryItem> _appleLines(PaySummary summary) => [
+        for (final (label, pence) in summary.lines)
+          ApplePayCartSummaryItem.immediate(
+            label: label,
+            amount: (pence / 100).toStringAsFixed(2),
+          ),
+      ];
+
+  static Future<bool> _showApplePay(StartedPayment payment, {required PaySummary summary}) async {
+    await _setUp(payment.publicKey);
+    try {
+      // Stripe takes the money for MarzNet, as with a card. The seller is paid
+      // in the same way, once the buyer has the order.
+      final done = await Stripe.instance.confirmPlatformPayPaymentIntent(
+        clientSecret: payment.clientSecret,
+        confirmParams: PlatformPayConfirmParams.applePay(
+          applePay: ApplePayParams(
+            cartItems: _appleLines(summary),
+            merchantCountryCode: 'GB',
+            currencyCode: 'GBP',
+          ),
+        ),
+      );
+      return done.status != PaymentIntentsStatus.Canceled;
+    } on StripeException catch (e) {
+      if (e.error.code == FailureCode.Canceled) return false;
+      rethrow;
+    }
+  }
+
+  static Future<bool> _showForm(
+    StartedPayment payment, {
+    required bool dark,
+    required PaySummary summary,
+  }) async {
+    await _setUp(payment.publicKey);
     await Stripe.instance.initPaymentSheet(
       paymentSheetParameters: SetupPaymentSheetParameters(
         paymentIntentClientSecret: payment.clientSecret,
@@ -111,7 +199,10 @@ class Till {
         style: dark ? ThemeMode.dark : ThemeMode.light,
         applePay: _appleMerchant.isEmpty
             ? null
-            : const PaymentSheetApplePay(merchantCountryCode: 'GB'),
+            : PaymentSheetApplePay(
+                merchantCountryCode: 'GB',
+                cartItems: _appleLines(summary),
+              ),
         googlePay: PaymentSheetGooglePay(
           merchantCountryCode: 'GB',
           currencyCode: 'GBP',
