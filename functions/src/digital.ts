@@ -185,7 +185,8 @@ export const addDigital = endpoint(async (uid, input) => {
   const folder = await mkdtemp(join(tmpdir(), 'digital-'));
   const ref = db().collection('digital').doc(), made: string[] = [];
   try {
-    const local = (name: string) => join(folder, name);
+    // FFmpeg goes by the ending when it writes an MP3.
+    const local = (name: string) => join(folder, name === 'mp3' ? 'whole.mp3' : name);
     for (const { name, path } of uploads) {
       const file = bucket().file(path);
       if (!(await file.exists())[0]) throw new InputError('One of the files did not arrive. Please choose it again.');
@@ -197,14 +198,16 @@ export const addDigital = endpoint(async (uid, input) => {
     const twin = (await db().doc(`digitalPrints/${hash}`).get()).data();
     if (twin?.sellerId === uid) throw new InputError('You already added this file.');
 
+    // What costs nothing comes first.
+    const zip = kind === 'beat' && !input.stems ? null : await checkZip(local(kind === 'beat' ? 'stems' : 'pack'), kind === 'presets' ? 'presets' : 'sounds');
     const heard = await listen(uid, local(kind === 'beat' ? 'wav' : 'demo'), folder, { everyMinute: true });
     const found = [heard.found];
     let contents: DocumentData | null = null;
     if (kind === 'beat') {
       await makeMp3(local('wav'), local('mp3'));
-      if (input.stems) contents = { stems: (await checkZip(local('stems'), 'sounds')).files.length };
+      if (zip) contents = { stems: zip.files.length };
     } else {
-      const { files, sounds } = await checkZip(local('pack'), kind === 'samples' ? 'sounds' : 'presets');
+      const { files, sounds } = zip!;
       const short = (name: string) => name.split('/').at(-1)!.slice(0, 80);
       contents = { files: files.length, names: files.slice(0, 200).map((one) => short(one.name)) };
       // Long ones hold the most, so songs are likeliest there. The server chooses among them, not the seller.

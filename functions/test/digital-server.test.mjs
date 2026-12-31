@@ -102,6 +102,8 @@ before(async () => {
 });
 after(async () => {
   await db.doc('settings/promotions').delete();
+  // Other tests count what staff decided.
+  await db.recursiveDelete(db.collection('staffLog'));
   await Promise.all(apps.map(deleteApp));
   for (const server of [stripe, songs]) { server.closeAllConnections(); server.close(); }
 });
