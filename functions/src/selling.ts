@@ -53,12 +53,12 @@ async function change(uid: string, now: DocumentData) {
   await db.runTransaction(async (tx) => {
     const seller: DocumentData = { ...(await tx.get(recordOf(uid))).data(), ...now };
     tx.set(recordOf(uid), now, { merge: true });
-    tx.set(db.doc(`sellers/${uid}`), { canSell: seller.checksPassed === true && hasAgreed(seller) && seller.closing !== true && seller.hidden !== true }, { merge: true });
+    tx.set(db.doc(`sellers/${uid}`), { canSell: seller.checksPassed === true && hasAgreed(seller) && seller.closing !== true && seller.hidden !== true && seller.suspended !== true }, { merge: true });
   });
 }
 
 /** Stops people buying from someone while their account waits to be deleted or is private, or lets them again. */
-export async function pauseSelling(uid: string, why: { closing: boolean } | { hidden: boolean }) {
+export async function pauseSelling(uid: string, why: { closing: boolean } | { hidden: boolean } | { suspended: boolean }) {
   if ((await recordOf(uid).get()).exists) await change(uid, why);
 }
 

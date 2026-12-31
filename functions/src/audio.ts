@@ -84,6 +84,19 @@ export function makePreview(from: string, to: string, start: number, seconds: nu
   return ffmpeg(['-y', '-ss', String(start), '-t', String(length), ...audioOnly, '-i', from, ...fades, ...plainAudio, '-b:a', '128k', to]);
 }
 
+/** The whole track as an MP3, for buyers. */
+export const makeMp3 = (from: string, to: string) =>
+  ffmpeg(['-y', ...audioOnly, '-i', from, '-map', '0:a:0', '-map_metadata', '-1', '-ac', '2', '-ar', '44100', '-c:a', 'libmp3lame', '-b:a', '320k', to]);
+
+/** Up to a minute for the shop. Two soft notes every 12 seconds mark it, so that it is no use as the real thing. */
+export function makeShopPreview(from: string, to: string, start: number, seconds: number) {
+  const length = Math.min(60, seconds - start);
+  const mark = `sine=frequency=880:duration=0.18,apad=whole_dur=0.2[a];sine=frequency=1320:duration=0.3,apad=whole_dur=12[b];[a][b]concat=n=2:v=0:a=1,atrim=0:12,volume=0.55,aloop=loop=-1:size=${12 * 44100},adelay=3000|3000,atrim=0:${length.toFixed(2)}[mark]`;
+  return ffmpeg(['-y', '-ss', String(start), '-t', length.toFixed(2), ...audioOnly, '-i', from, '-filter_complex',
+    `[0:a:0]aresample=44100,aformat=channel_layouts=mono,afade=t=in:d=0.3,afade=t=out:st=${Math.max(0, length - 1).toFixed(2)}:d=1[own];${mark};[own][mark]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:level=false[mix]`,
+    '-map', '[mix]', '-map_metadata', '-1', '-ac', '1', '-ar', '44100', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', to]);
+}
+
 /** A small copy of the whole sound, for choosing a part of it on the phone. */
 export const makeDraft = (from: string, to: string) =>
   ffmpeg(['-y', ...audioOnly, '-i', from, '-map', '0:a:0', '-map_metadata', '-1', '-ac', '1', '-ar', '32000', '-c:a', 'aac', '-b:a', '48k', '-movflags', '+faststart', to]);

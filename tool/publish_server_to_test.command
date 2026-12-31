@@ -73,6 +73,11 @@ if ! grep -q '^STRIPE_PUBLISHABLE_KEY=.' "$email_settings" 2>/dev/null; then
   done
 fi
 
+# Where people go after paying on the website, and what emails link to.
+if ! grep -q '^SITE_URL=' "$email_settings"; then
+  printf 'SITE_URL=https://marznet-test.web.app\n' >> "$email_settings"
+fi
+
 echo "Preparing the server..."
 npm --prefix functions install --no-fund --no-audit ||
   stop "The server's parts could not be downloaded. Check your connection, then try again."

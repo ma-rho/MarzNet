@@ -33,12 +33,22 @@ service firebase.storage {
         request.resource.size < 50 * 1024 * 1024;
     }
 
+    // Beats, sample packs and presets on their way to the server, from the
+    // website. Nobody can open them, not even the person who sent them.
+    match /digital_uploads/{userId}/{fileName} {
+      allow create: if isUser(userId) && resource == null &&
+        ((isAudio() && request.resource.size < 150 * 1024 * 1024) ||
+         (request.resource.contentType.matches('application/(zip|x-zip-compressed)') &&
+          request.resource.size < 250 * 1024 * 1024));
+    }
+
     // Short previews for the sound library, made by the server.
     match /sound_previews/{soundId}/{fileName} {
       allow get: if true;
     }
 
-    // Everything else is closed, including sound_files, which holds the
+    // Everything else is closed, including digital_files, which people pay for,
+    // taken_down, which holds what staff removed, sound_files, which holds the
     // copies that the server joins to posts, post_audio, which
     // holds the finished ones that posts have the address of, and delivery_photos, which the
     // server shows only to the buyer and seller of that order.

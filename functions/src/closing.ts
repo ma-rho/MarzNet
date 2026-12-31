@@ -10,6 +10,7 @@ import { pauseSelling } from './selling.js';
 import { bucket, removeSound } from './sound-endpoints.js';
 import { stripe, StripeError, stripeKey } from './stripe.js';
 import { stopAll } from './boosts.js';
+import { forgetSeller } from './digital.js';
 import { unmention, untag } from './interactions.js';
 
 /**
@@ -239,13 +240,19 @@ export async function erase(uid: string) {
   await each(db().collectionGroup('mentions').where('by', '==', uid), remove);
   await each(person.collection('following'), ({ id }) => db().doc(`users/${id}/followers/${uid}`).delete());
   await each(db().collectionGroup('followRequests').where('from', '==', uid), remove);
-  // Their stars still count for the people they reviewed, but no longer say who gave them.
   await stopAll(uid);
+  await forgetSeller(uid);
+  await each(db().collection('takenDown').where('authorId', '==', uid), async ({ ref, id }) => {
+    await db().recursiveDelete(db().doc(`posts/${id}`));
+    await bucket().deleteFiles({ prefix: `taken_down/${id}/`, force: true });
+    await ref.delete();
+  });
   await each(db().collection('boosts').where('ownerId', '==', uid), (one) => db().recursiveDelete(one.ref));
   await each(db().collection('boostStats').where('ownerId', '==', uid), remove);
   await each(db().collectionGroup('people').where('uid', '==', uid), remove);
   // Apple keeps the payments themselves. Nothing here leads back to this account any more.
   for (const name of ['storePurchases', 'storeTransactions', 'storeTokens']) await each(db().collection(name).where('uid', '==', uid), remove);
+  // Their stars still count for the people they reviewed, but no longer say who gave them.
   const reviews = db().collection('reviews');
   await each(reviews.where('about', '==', uid), remove);
   await each(reviews.where('by', '==', uid), ({ ref }) => ref.update({ by: '', words: '' }));

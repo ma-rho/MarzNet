@@ -27,7 +27,7 @@ const auddAddress = (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.AU
 export interface Likeness { by: 'marznet' | 'audd'; title: string; artist: string; soundId?: string; removed?: boolean }
 
 /** A recording on MarzNet that this one shares at least eight seconds with. */
-export async function findKnown(samples: Buffer, skip: (sound: DocumentData) => boolean = () => false) {
+export async function findKnown(samples: Buffer, skip: (sound: DocumentData) => boolean = () => false, { shop = false } = {}) {
   const all = variants(samples);
   const ask = probes(all, 240);
   const prints = db().collection('audioPrints');
@@ -40,7 +40,10 @@ export async function findKnown(samples: Buffer, skip: (sound: DocumentData) => 
   }
   for (const [soundId, { data }] of [...hits].sort((a, b) => b[1].count - a[1].count).slice(0, 10)) {
     if (!sameRecording(unpack(data.codes), all)) continue;
-    const sound = (await db().doc(`sounds/${soundId}`).get()).data();
+    // Beats in the web shop are only compared with each other and with the sounds, when one is added to it.
+    if (data.shop === true && !shop) continue;
+    const item = (await db().doc(`${data.shop === true ? 'digital' : 'sounds'}/${soundId}`).get()).data();
+    const sound = item && data.shop === true ? { ...item, artist: item.by, creatorId: item.sellerId } as DocumentData : item;
     if (sound && !skip(sound)) return { soundId, sound };
   }
   return null;
@@ -50,18 +53,21 @@ export async function findKnown(samples: Buffer, skip: (sound: DocumentData) => 
 const questionsADay = 500;
 
 /** Asks AudD which released song this is. 'unknown' when it could not be asked. */
-export async function released(file: string, folder: string, seconds: number, { samples = 2 } = {}): Promise<Likeness | null | 'unknown'> {
+export async function released(file: string, folder: string, seconds: number, { samples = 2, everyMinute = false } = {}): Promise<Likeness | null | 'unknown'> {
   const key = auddKey.value().trim();
   if (key === '' || key === 'none') return 'unknown';
   // Two short pieces, as songs can start with something that is not in them.
-  const places = seconds < 25 || samples === 1 ? [Math.max(0, (seconds - 10) / 2)] : [seconds * 0.25, seconds * 0.65];
+  const listen = everyMinute ? 12 : 10;
+  const places = everyMinute && seconds >= 25
+    ? Array.from({ length: Math.ceil(seconds / 60) }, (_, minute) => Math.min(minute * 60 + 24, seconds - listen)).filter((at, i, all) => i === 0 || at - all[i - 1]! >= listen)
+    : seconds < 25 || samples === 1 ? [Math.max(0, (seconds - 10) / 2)] : [seconds * 0.25, seconds * 0.65];
   for (const [i, start] of places.entries()) {
     if (!(await countForAll('audd', questionsADay))) {
       console.error('Released music was not checked: today\'s questions are used up.');
       return 'unknown';
     }
     const sample = join(folder, `sample${i}.mp3`);
-    await cutSample(file, sample, { start, length: Math.min(10, seconds - start) });
+    await cutSample(file, sample, { start, length: Math.min(listen, seconds - start) });
     const form = new FormData();
     form.set('api_token', key);
     form.set('file', new Blob([await readFile(sample)], { type: 'audio/mpeg' }), 'sample.mp3');
