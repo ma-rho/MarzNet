@@ -48,6 +48,7 @@ service firebase.storage {
     }
 
     // Everything else is closed, including digital_files, which people pay for,
+    // digital_lent, which holds copies for an hour,
     // taken_down, which holds what staff removed, sound_files, which holds the
     // copies that the server joins to posts, post_audio, which
     // holds the finished ones that posts have the address of, and delivery_photos, which the

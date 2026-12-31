@@ -246,27 +246,23 @@ export const openPurchase = endpoint(async (uid, input) => {
 
 const linkLasts = 60 * minute;
 
-/** An address for one file that stops working after an hour. */
+/**
+ * An address for one file that stops working after an hour. It opens a copy,
+ * which is then deleted, so an old address leads nowhere.
+ */
 export async function lendFile(path: string): Promise<string> {
-  const token = randomUUID(), links = db().collection('digitalLinks');
-  await links.doc(token).create({ path, expiresAt: Timestamp.fromMillis(Date.now() + linkLasts) });
-  await setTokens(path);
-  return publicUrl(path, token);
-}
-
-/** A file opens only for the links that are still good. */
-async function setTokens(path: string) {
-  const good = await db().collection('digitalLinks').where('path', '==', path).get();
-  const tokens = good.docs.filter((one) => one.data().expiresAt.toMillis() > Date.now()).map((one) => one.id);
-  // A file has to have one, so it gets one that nobody knows.
-  await bucket().file(path).setMetadata({ metadata: { firebaseStorageDownloadTokens: (tokens.length > 0 ? tokens : [randomUUID()]).join(',') } });
+  const token = randomUUID(), copy = `digital_lent/${token}/${path.split('/').at(-1)}`;
+  await db().doc(`digitalLinks/${token}`).create({ path: copy, expiresAt: Timestamp.fromMillis(Date.now() + linkLasts) });
+  await bucket().file(path).copy(bucket().file(copy));
+  await bucket().file(copy).setMetadata({ metadata: { firebaseStorageDownloadTokens: token } });
+  return publicUrl(copy, token);
 }
 
 export async function clearLinks(now = Date.now()) {
   const old = await db().collection('digitalLinks').where('expiresAt', '<=', Timestamp.fromMillis(now)).limit(100).get();
-  for (const { ref } of old.docs) await ref.delete();
-  for (const path of new Set<string>(old.docs.map((one) => one.data().path as string))) {
-    await setTokens(path).catch((error: { code?: number }) => { if (error.code !== 404) throw error; });
+  for (const { ref, ...one } of old.docs.map((found) => ({ ref: found.ref, path: String(found.data().path) }))) {
+    await bucket().file(one.path).delete({ ignoreNotFound: true });
+    await ref.delete();
   }
 }
 

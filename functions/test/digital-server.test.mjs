@@ -236,7 +236,7 @@ test('a sale is one order and one licence, and the files open only after the buy
   // The address stops working after an hour.
   const { clearLinks } = await import('../lib/digital-sales.js');
   await clearLinks(Date.now() + 2 * 3_600_000);
-  assert.equal((await fetch(file)).status, 403);
+  assert.ok([403, 404].includes((await fetch(file)).status));
   assert.equal((await db.collection('digitalLinks').get()).size, 0);
 });
 
