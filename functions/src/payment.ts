@@ -1,4 +1,5 @@
 import { FieldValue, getFirestore, Timestamp, type DocumentData, type Transaction } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
 import { HttpsError, onRequest } from 'firebase-functions/https';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { priceBasket, type SellerPart } from './checkout.js';
@@ -10,10 +11,11 @@ import { tell } from './notifications.js';
 import { syncAccount } from './selling.js';
 import { clearOldPositions } from './live.js';
 import { clearUploads } from './digital.js';
-import { clearLinks, letGoOf, paymentOfPage, placeDigital } from './digital-sales.js';
+import { clearLinks, heldFor, letGoOf, pageLasts, paymentOfPage, placeDigital } from './digital-sales.js';
 import { catchUpDisputes, syncDispute } from './disputes.js';
 import { syncPayout } from './money.js';
 import { payBackRest } from './orders.js';
+import { inWebApp } from './site.js';
 import { tidyPhone } from './pickup.js';
 import { findLocker, shippingKey, type Locker } from './shipping.js';
 import { connectWebhooks, stripe, StripeError, stripeKey, publicKey } from './stripe.js';
@@ -213,7 +215,7 @@ export async function giveUpOld(uid: string) {
   for (const old of open.docs) {
     if (await settle(old.id, { giveUp: true }) === 'paid') {
       throw new HttpsError('failed-precondition', old.data().digital
-        ? 'You have just paid for something. See it in your Purchases on the website.'
+        ? 'You have just paid for something. See it in your Purchases, in the MarzNet web app.'
         : 'You have just paid for an order. See it in Settings, under Orders.');
     }
   }
@@ -253,12 +255,17 @@ export const startCheckout = endpoint(async (uid, input) => {
       // The mobile number stays here, where the seller cannot see it.
       locker: toLocker?.locker ?? null, mobile: toLocker?.mobile ?? null,
       createdAt: FieldValue.serverTimestamp(),
-      holdUntil: Timestamp.fromMillis(Date.now() + holdMinutes * 60_000),
+      // Stripe's page stays open for a little longer than the app's form.
+      holdUntil: Timestamp.fromMillis(Date.now() + (input.onPage === true ? heldFor : holdMinutes * 60_000)),
     });
   });
 
   try {
     await connectWebhooks();
+    if (input.onPage === true) {
+      const url = await payOnPage(uid, checkout.id, parts, Date.now());
+      return { checkoutId: checkout.id, url };
+    }
     const payment = await stripe<Payment>('POST', '/payment_intents', {
       amount: totalPence,
       currency: 'gbp',
@@ -277,6 +284,34 @@ export const startCheckout = endpoint(async (uid, input) => {
   }
 }, { secrets: [stripeKey, shippingKey], timeoutSeconds: 60 });
 
+/** Stripe's own page, for browsers. The app has a form of its own. */
+async function payOnPage(uid: string, checkoutId: string, parts: Part[], now: number): Promise<string> {
+  const email = (await getAuth().getUser(uid)).email;
+  const line = (name: string, pence: number, photo?: string | null) => ({
+    quantity: 1, price_data: { currency: 'gbp', unit_amount: pence, product_data: { name, ...(photo && { images: { 0: photo } }) } },
+  });
+  const sum = (of: (part: Part) => number) => parts.reduce((total, part) => total + of(part), 0);
+  const fee = sum((part) => part.feePence), delivery = sum((part) => part.delivery.pence);
+  const lines = [
+    ...parts.flatMap((part) => part.items.map((item) => line(item.name, item.pence, item.photo))),
+    ...(fee > 0 ? [line('MarzNet buyer fee', fee)] : []), ...(delivery > 0 ? [line('Delivery', delivery)] : []),
+  ];
+  const page = await stripe<{ id: string; url: string }>('POST', '/checkout/sessions', {
+    mode: 'payment',
+    // Cards with Apple Pay and Google Pay. Nothing that settles days later.
+    payment_method_types: { 0: 'card' },
+    line_items: Object.fromEntries(lines.entries()),
+    ...(email && { customer_email: email }),
+    success_url: inWebApp(`/paid?checkout=${checkoutId}`),
+    cancel_url: inWebApp(`/cart?stopped=${checkoutId}`),
+    expires_at: Math.floor((now + pageLasts) / 1000),
+    metadata: { checkoutId },
+    payment_intent_data: { transfer_group: checkoutId, metadata: { checkoutId } },
+  }, `page-${checkoutId}`);
+  await checkoutOf(checkoutId).update({ sessionId: page.id });
+  return page.url;
+}
+
 async function ownCheckout(uid: string, input: Input) {
   const checkoutId = id(input.checkoutId);
   if ((await checkoutOf(checkoutId).get()).data()?.buyerId !== uid) throw new HttpsError('not-found', 'That checkout could not be found.');
@@ -285,7 +320,12 @@ async function ownCheckout(uid: string, input: Input) {
 
 /** Whether a payment went through. Only Stripe's word counts, not the app's. */
 export const checkPayment = endpoint(
-  async (uid, input) => ({ status: await settle(await ownCheckout(uid, input)) }), { secrets: [stripeKey] });
+  async (uid, input) => {
+    const checkoutId = await ownCheckout(uid, input), status = await settle(checkoutId);
+    // A browser comes back from Stripe without knowing what it was paying for.
+    const { sessionId, itemIds } = (await checkoutOf(checkoutId).get()).data()!;
+    return { status, ...(sessionId && { items: itemIds }) };
+  }, { secrets: [stripeKey] });
 
 /** Gives up on paying, so others can buy the items again. */
 export const cancelCheckout = endpoint(

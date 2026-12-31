@@ -701,6 +701,25 @@ test('the sound in a video is checked, then kept, credited or silenced', async (
   await db.doc(`staff/${tom.uid}`).delete();
   await deleteApp(tom.app);
 
+  // A browser sends its video here, and gets one that every phone can play.
+  const raw = async (uid, name, from) => {
+    const path = `video_uploads/${uid}/${name}`;
+    await adminStorage().bucket().file(path).save(readFileSync(from), { contentType: 'video/mp4' });
+    return path;
+  };
+  const sent = await raw(ann.uid, 'raw.mp4', at('hit.mp4'));
+  await fails(ben.call('makeVideo', { path: sent }), 'invalid-argument', /Choose the file/);
+  const dot = execFileSync(ffmpeg, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:s=90x160', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1']);
+  const done = await ann.call('makeVideo', { path: sent, over: dot.toString('base64'), edit: { startMs: 1000, endMs: 3000, size: { width: 90, height: 160 }, coverMs: 500 } });
+  assert.deepEqual([done.width, done.height, Math.round(done.ms / 1000), done.still.startsWith('/9j/')], [90, 160, 2, true]);
+  assert.match(done.url, new RegExp(`user_uploads%2F${ann.uid}%2F`));
+  assert.equal(await stored(sent), false, 'what was sent does not stay');
+  await fails(ann.call('makeVideo', { path: sent }), 'invalid-argument', /Choose the file/);
+  await fails(ann.call('makeVideo', { path: await raw(ann.uid, 'odd.mp4', at('hit.raw')) }), 'invalid-argument', /could not be read/);
+  const wav = await record(ann.uid, 'webtrack', 640);
+  assert.match((await ann.call('makeMusic', { path: wav })).url, /\.m4a/);
+  assert.equal(await stored(wav), false);
+
   // A track can go in the library with one choice, once.
   audd.result = null;
   const own = { type: 'music', authorId: ann.uid, title: 'Low Tide', artist: 'Lo Waves', caption: '', audience: 'everyone', likes: [], commentCount: 0 };

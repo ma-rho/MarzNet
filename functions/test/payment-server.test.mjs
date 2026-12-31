@@ -15,7 +15,7 @@ initializeAdmin({ projectId: 'demo-marznet' }, 'payment');
 const db = getFirestore(getApp('payment'));
 
 // Remembers accounts and payments, as Stripe does.
-const accounts = new Map();
+const accounts = new Map(), pages = new Map();
 const payments = new Map();
 const seen = [];
 const refunds = [];
@@ -39,6 +39,16 @@ const stand = createServer(async (request, response) => {
     return answer(account);
   }
   if (path === '/account_links') return answer({ url: `https://connect.stripe.com/setup/${said.account}` });
+  if (path === '/checkout/sessions') {
+    const page = { id: `cs_${pages.size + 1}`, url: `https://checkout.stripe.com/c/${pages.size + 1}`, status: 'open', payment_status: 'unpaid', payment_intent: null, said };
+    pages.set(page.id, page);
+    return answer(page);
+  }
+  if (path.startsWith('/checkout/sessions/')) {
+    const page = pages.get(path.split('/')[3]);
+    if (path.endsWith('/expire')) page.status = 'expired';
+    return answer(page);
+  }
   if (path === '/payment_intents') {
     const payment = { id: `pi_${payments.size + 1}`, status: 'requires_payment_method', amount: Number(said.amount), amount_received: 0, currency: said.currency, client_secret: 'pi_secret', latest_charge: `ch_${payments.size + 1}`, metadata: { checkoutId: said['metadata[checkoutId]'] } };
     payments.set(payment.id, payment);
@@ -281,6 +291,30 @@ test('an item from before statuses and quantities can be bought once', async () 
   pay(paymentOf(checkoutId));
   assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paid' });
   assert.equal((await post('heirloom')).status, 'sold');
+});
+
+test('a browser pays on a page at Stripe, and comes back to the web app', async () => {
+  await item('lamp');
+  const stopped = await bob.call('startCheckout', order('lamp', { onPage: true }));
+  assert.match(stopped.url, /^https:\/\/checkout\.stripe\.com/);
+  assert.equal((await post('lamp')).stock, 0);
+  assert.deepEqual(await bob.call('cancelCheckout', { checkoutId: stopped.checkoutId }), { status: 'closed' });
+  assert.equal((await post('lamp')).stock, 1);
+
+  const { checkoutId, url } = await bob.call('startCheckout', order('lamp', { onPage: true }));
+  const page = [...pages.values()].find((one) => one.url === url), { said } = page;
+  assert.match(said.success_url, new RegExp(`/app/paid\\?checkout=${checkoutId}$`));
+  assert.match(said.cancel_url, new RegExp(`/app/cart\\?stopped=${checkoutId}$`));
+  const amounts = Object.entries(said).filter(([name]) => name.endsWith('[unit_amount]')).map(([, pence]) => Number(pence));
+  assert.equal(amounts.reduce((sum, one) => sum + one, 0), 2498, 'Stripe asks for exactly the total');
+  assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paying', items: ['lamp'] });
+  await fails(cat.call('checkPayment', { checkoutId }), 'not-found');
+  const payment = { id: 'pi_page', status: 'succeeded', amount: 2498, amount_received: 2498, currency: 'gbp', latest_charge: 'ch_page', metadata: { checkoutId } };
+  payments.set(payment.id, payment);
+  Object.assign(page, { status: 'complete', payment_status: 'paid', payment_intent: payment.id });
+  assert.deepEqual(await bob.call('checkPayment', { checkoutId }), { status: 'paid', items: ['lamp'] });
+  assert.equal((await post('lamp')).status, 'sold');
+  assert.equal((await db.collection('orders').where('checkoutId', '==', checkoutId).get()).size, 1);
 });
 
 test('two people cannot buy the last one', async () => {

@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
 import { InputError } from './input.js';
@@ -9,11 +11,11 @@ export const rate = 8000;
 const bars = 100;
 
 /** Runs FFmpeg on files only, never on addresses inside them. */
-function ffmpeg(args: string[]): Promise<Buffer> {
+function ffmpeg(args: string[], timeout = 90_000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const program = process.env.FFMPEG_PATH ?? (ffmpegPath as unknown as string | null) ?? 'ffmpeg';
     const run = spawn(program, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe', ...args],
-      { timeout: 90_000 });
+      { timeout });
     const output: Buffer[] = [];
     let problem = '';
     run.stdout.on('data', (data: Buffer) => output.push(data));
@@ -71,6 +73,9 @@ export async function measure(file: string) {
   }
   return { seconds: Math.round(seconds * 10) / 10, waveform, previewStart, samples };
 }
+
+// Browsers that record video use the last of these.
+const videoOnly = ['-format_whitelist', 'mp3,wav,mov,matroska'];
 
 const plainAudio = ['-map', '0:a:0', '-map_metadata', '-1', '-ac', '2', '-ar', '44100', '-c:a', 'aac', '-movflags', '+faststart'];
 
@@ -135,15 +140,20 @@ export async function lookAt(video: string) {
   let said = '';
   // Without an output, FFmpeg describes the file and stops with an error.
   try {
-    await ffmpeg(['-loglevel', 'info', ...audioOnly, '-i', video]);
+    await ffmpeg(['-loglevel', 'info', ...videoOnly, '-i', video]);
   } catch (error) {
     said = String(error);
   }
   const length = /Duration: (\d+):(\d+):([\d.]+)/.exec(said);
   if (!length || !/Stream #0:.*Video:/.test(said)) throw new InputError('That video could not be read. Please try another one.');
+  const picture = /Stream #0:.*Video:.*/.exec(said)![0], size = / (\d{2,5})x(\d{2,5})/.exec(picture);
   return {
     seconds: Number(length[1]) * 3600 + Number(length[2]) * 60 + Number(length[3]),
     hasSound: /Stream #0:.*Audio:/.test(said),
+    width: Number(size?.[1] ?? 0), height: Number(size?.[2] ?? 0),
+    // The brighter colours of new phones, which ordinary screens show wrongly.
+    hdr: /arib-std-b67|smpte2084/.test(picture),
+    bytes: (await stat(video)).size,
   };
 }
 
@@ -173,3 +183,66 @@ export const takeAudio = (video: string, to: string) =>
 /** The same video without its sound. */
 export const muteVideo = (video: string, to: string) =>
   ffmpeg(['-y', ...audioOnly, '-i', video, '-map', '0:v:0', '-an', '-map_metadata', '-1', '-c:v', 'copy', '-movflags', '+faststart', to]);
+
+/** The whole track at a high quality, for posts. */
+export const makeTrack = (from: string, to: string) =>
+  ffmpeg(['-y', ...audioOnly, '-i', from, ...plainAudio, '-b:a', '256k', to]);
+
+/**
+ * A table that changes colours exactly as the app shows it. FFmpeg's own ways
+ * cut off values part of the way through.
+ */
+export function colourTable(matrix: number[], steps = 33): string {
+  const lines = [`LUT_3D_SIZE ${steps}`];
+  const at = (one: number) => (one / (steps - 1)) * 255;
+  for (let b = 0; b < steps; b++) for (let g = 0; g < steps; g++) for (let r = 0; r < steps; r++) {
+    lines.push([0, 5, 10].map((row) => {
+      // The fourth number is for see-through parts, which a video has none of.
+      const value = matrix[row]! * at(r) + matrix[row + 1]! * at(g) + matrix[row + 2]! * at(b) + matrix[row + 3]! * 255 + matrix[row + 4]!;
+      return (Math.min(255, Math.max(0, value)) / 255).toFixed(6);
+    }).join(' '));
+  }
+  return lines.join('\n');
+}
+
+interface Making {
+  start: number; length: number; sound: boolean; hdr: boolean; turns: number; flipped: boolean; colours: number[] | null;
+  crop: { x: number; y: number; width: number; height: number } | null; size: { width: number; height: number } | null;
+  drawing: string | null; folder: string;
+}
+const flatten = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p';
+
+/** A video that plays everywhere, at most 1080 wide the short way, with what was done to it in the editor. */
+export async function editVideo(from: string, to: string, edit: Making) {
+  const table = join(edit.folder, 'colours.cube');
+  if (edit.colours) await writeFile(table, colourTable(edit.colours));
+  const steps = (hdr: boolean) => [
+    ...(hdr ? [flatten] : []),
+    ...(edit.crop ? [`crop=${edit.crop.width}:${edit.crop.height}:${edit.crop.x}:${edit.crop.y}`] : []),
+    ...Array.from({ length: edit.turns }, () => 'transpose=clock'),
+    ...(edit.flipped ? ['hflip'] : []),
+    // Both sides have to be even.
+    edit.size
+      ? `scale=${edit.size.width}:${edit.size.height}`
+      : "scale='if(gt(iw,ih),-2,trunc(min(1080,iw)/2)*2)':'if(gt(iw,ih),trunc(min(1080,ih)/2)*2,-2)'",
+    'setsar=1',
+    ...(edit.colours ? [`format=gbrp,lut3d=file=${table}:interp=trilinear`] : []),
+  ].join(',');
+  const run = (hdr: boolean) => ffmpeg(['-y', '-ss', edit.start.toFixed(3), '-t', edit.length.toFixed(3), ...videoOnly, '-i', from,
+    ...(edit.drawing ? ['-i', edit.drawing] : []), '-filter_complex',
+    edit.drawing ? `[0:v:0]${steps(hdr)}[own];[own][1:v:0]overlay=0:0:format=auto,format=yuv420p[made]` : `[0:v:0]${steps(hdr)},format=yuv420p[made]`,
+    '-map', '[made]', ...(edit.sound ? ['-map', '0:a:0', '-c:a', 'aac', '-ac', '2', '-ar', '44100', '-b:a', '160k'] : ['-an']),
+    '-map_metadata', '-1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-maxrate', '4M', '-bufsize', '8M', '-g', '60', '-fpsmax', '30',
+    '-t', edit.length.toFixed(3), '-movflags', '+faststart', to], 480_000);
+  try {
+    await run(edit.hdr);
+  } catch (error) {
+    if (!edit.hdr) throw error;
+    // The colours look paler this way, which is better than no video.
+    await run(false);
+  }
+}
+
+/** One moment of a video as a picture. */
+export const stillOf = (video: string, to: string, at: number) =>
+  ffmpeg(['-y', '-ss', at.toFixed(3), ...videoOnly, '-i', video, '-frames:v', '1', '-q:v', '3', to]);

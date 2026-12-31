@@ -42,6 +42,14 @@ service firebase.storage {
           request.resource.size < 250 * 1024 * 1024));
     }
 
+    // Videos from a browser, on their way to the server. Browsers cannot shrink
+    // them first. Nobody can open them, not even the person who sent them.
+    match /video_uploads/{userId}/{fileName} {
+      allow create: if isUser(userId) && resource == null &&
+        request.resource.contentType.matches('video/(mp4|quicktime|x-m4v|webm)') &&
+        request.resource.size < 300 * 1024 * 1024;
+    }
+
     // Short previews for the sound library, made by the server.
     match /sound_previews/{soundId}/{fileName} {
       allow get: if true;

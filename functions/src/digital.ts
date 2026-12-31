@@ -457,7 +457,9 @@ export const deleteDigital = endpoint(async (uid, input) => {
 
 /** Files that were sent and never used. */
 export async function clearUploads(now = Date.now()) {
-  const [files] = await bucket().getFiles({ prefix: 'digital_uploads/', maxResults: 200, autoPaginate: false });
+  // Things that people sent, and then left.
+  const found = await Promise.all(['digital_uploads/', 'video_uploads/'].map((prefix) => bucket().getFiles({ prefix, maxResults: 200, autoPaginate: false })));
+  const files = found.flatMap(([some]) => some);
   for (const file of files) {
     if (now - Date.parse(String(file.metadata.timeCreated ?? 0)) > 24 * 60 * 60_000) await file.delete({ ignoreNotFound: true });
   }
@@ -474,6 +476,7 @@ export async function forgetSeller(uid: string) {
   const prints = await db().collection('digitalPrints').where('sellerId', '==', uid).get();
   await Promise.all(prints.docs.map((one) => one.ref.update({ sellerId: '' })));
   await bucket().deleteFiles({ prefix: `digital_uploads/${uid}/`, force: true });
+  await bucket().deleteFiles({ prefix: `video_uploads/${uid}/`, force: true });
   await digitalSeller(uid).delete();
 }
 

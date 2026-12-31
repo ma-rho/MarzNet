@@ -38,6 +38,7 @@ export { leaveReview } from './reviews.js';
 export { answerFollow, followAsked, setPrivate } from './privacy.js';
 export { postShared } from './post-tags.js';
 export { canTag, commentAdded, profileChanged, takeMeOff } from './interactions.js';
+export { makeMusic, makeVideo } from './media.js';
 export { trackToLibrary } from './library.js';
 export { changeSound, createSound, deleteSound } from './sound-endpoints.js';
 
