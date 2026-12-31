@@ -111,5 +111,18 @@ if ! publish; then
   publish || stop "Publishing did not finish. Copy the text in this window and send it to Claude."
 fi
 
+# Google can leave out a part without the whole thing failing. Then a button
+# in the app or on the website does nothing, so this makes sure they all arrived.
+missing() { firebase functions:list --project marznet-test --json 2>/dev/null | node tool/missing_functions.mjs; }
+echo "Checking that every part arrived..."
+left="$(missing)" || stop "The list of what is published could not be read. Copy the text in this window and send it to Claude."
+if [ -n "$left" ]; then
+  echo "These did not arrive: $left"
+  echo "Sending them again..."
+  firebase deploy --project marznet-test --only "functions:${left//,/,functions:}"
+  left="$(missing)" || stop "The list of what is published could not be read. Copy the text in this window and send it to Claude."
+  [ -z "$left" ] || stop "Google did not accept these parts: $left. Copy the text in this window and send it to Claude."
+fi
+
 printf '\nThe test server is published. Give Google about five minutes to switch it on before you try it.\n'
 read -r -p "Press Return to close."

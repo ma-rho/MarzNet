@@ -143,6 +143,7 @@ const beat = async (seed, change = {}) => ({
   main: await upload(pro, wav(song(seed, 70)), 'wav'), stems: await upload(pro, zip({ 'drums.wav': wav(song(seed + 1, 3)) }), 'zip'), ownsRights: true, ...change,
 });
 const itemOf = async (id) => (await db.doc(`digital/${id}`).get()).data();
+const soundOf = async (id) => (await db.doc(`sounds/${(await itemOf(id)).soundId}`).get()).data();
 const buy = (who, id, licence = 'basic', totalPence = 2198) => who.call('buyDigital', { id, licence, name: 'Bob Jones', totalPence });
 const slow = { timeout: 120_000 };
 let night;
@@ -164,15 +165,28 @@ test('only checked sellers with Plus can add something, and only what is theirs'
 
 test('a new seller waits for staff, and then people can hear it but not have it', slow, async () => {
   audd.asked = 0;
-  const added = await pro.call('addDigital', await beat(700));
+  await fails(pro.call('addDigital', await beat(700, { library: { collecting: 'maybe' } })), 'invalid-argument', /PRS/);
+  audd.asked = 0;
+  const added = await pro.call('addDigital', await beat(700, { library: { collecting: 'no' } }));
   night = added.id;
   assert.deepEqual([added.status, added.like, audd.asked], ['waiting', null, 2], 'one question for each minute');
+  // It is in Sounds too, for posts that do not sell anything.
+  assert.equal(added.library, 'added');
+  const lent = await soundOf(night);
+  assert.deepEqual([lent.status, lent.kind, lent.allowReuse, lent.allowCommercial, lent.maxClipSeconds, lent.creatorId], ['live', 'beat', true, false, 60, pro.uid]);
   await fails(guest.call('digitalItem', { id: night }), 'not-found');
   await fails(pro.call('staffDesk'), 'permission-denied');
   const [waiting] = (await boss.call('staffDesk')).digital;
   assert.deepEqual([waiting.id, waiting.seller, waiting.asked, waiting.files.map((one) => one.name).sort()], [night, 'pro', true, ['mp3', 'stems', 'wav']]);
   assert.equal((await fetch((await boss.call('inspectDigital', { id: night, file: 'stems' })).url)).status, 200);
   await fails(pro.call('judgeDigital', { id: night, decision: 'approve' }), 'permission-denied');
+  // Staff never look at what is theirs. They only see that there is something.
+  await db.doc(`staff/${pro.uid}`).set({});
+  const own = await pro.call('staffDesk');
+  assert.deepEqual([own.digital, own.yours], [[], 1]);
+  await fails(pro.call('judgeDigital', { id: night, decision: 'approve' }), 'permission-denied', /about you/);
+  await fails(pro.call('inspectDigital', { id: night, file: 'wav' }), 'permission-denied', /about you/);
+  await db.doc(`staff/${pro.uid}`).delete();
   await boss.call('judgeDigital', { id: night, decision: 'approve' });
 
   const shop = await guest.call('digitalShop', { kind: 'beat', genre: 'drill', search: 'night' });
@@ -180,6 +194,12 @@ test('a new seller waits for staff, and then people can hear it but not have it'
   assert.deepEqual(shop.items[0].licences.map((one) => [one.id, one.totalPence]), [['basic', 2198], ['unlimited', 5348], ['exclusive', 21098]]);
   assert.ok(!/digital_files|sellerId/.test(JSON.stringify(shop)), 'nothing says where the files are');
   assert.equal((await fetch(shop.items[0].previewUrl)).status, 200);
+  // The app only shows these on phones that may link to the website.
+  assert.deepEqual(await guest.call('digitalShop', { phone: 'ios' }), { open: false, items: [], next: null, site: null });
+  await db.doc('settings/promotions').update({ digitalLinks: { ios: false, android: true } });
+  const app = await guest.call('digitalShop', { phone: 'android' });
+  assert.deepEqual([app.items.map((one) => one.id), app.site.startsWith('https://')], [[night], true]);
+  assert.equal((await guest.call('digitalShop', { phone: 'ios' })).open, false);
   const { files: kept } = (await db.doc(`digital/${night}/private/files`).get()).data();
   const open = await fetch(`http://127.0.0.1:9199/v0/b/demo-marznet.appspot.com/o/${encodeURIComponent(kept.wav.path)}?alt=media`);
   assert.equal(open.status, 403);
@@ -248,9 +268,11 @@ test('a buyer can change their mind until they download', slow, async () => {
   payOn(checkoutId);
   await cat.call('checkPayment', { checkoutId });
   assert.equal((await itemOf(night)).status, 'sold');
+  assert.equal((await soundOf(night)).status, 'withdrawn', 'nobody new may use what one person bought');
   await fails(guest.call('digitalItem', { id: night }), 'not-found');
   await cat.call('cancelPurchase', { orderId: `${checkoutId}-1` });
   assert.deepEqual([refunds.at(-1).amount, (await itemOf(night)).status, (await itemOf(night)).sold], [21098, 'live', 1]);
+  assert.equal((await soundOf(night)).status, 'live');
   const [mine] = (await cat.call('myPurchases')).purchases;
   assert.deepEqual([mine.state, mine.canCancel], ['refunded', false]);
   await fails(cat.call('openPurchase', { orderId: `${checkoutId}-1`, agreed: true }), 'failed-precondition', /refunded/);
@@ -306,6 +328,14 @@ test('a song that is out already waits, and three strikes end it, with the buyer
   // Someone says the first one is theirs. It comes off sale until staff have looked.
   await cat.call('report', { kind: 'digital', id: night, reason: 'copyright', details: 'This is my melody' });
   assert.equal((await itemOf(night)).status, 'waiting');
+  assert.equal((await soundOf(night)).status, 'disputed');
+  // Neither the one who reported it nor one who bought it decides.
+  for (const who of [cat, bob]) {
+    await db.doc(`staff/${who.uid}`).set({});
+    assert.equal((await who.call('staffDesk')).digital.some((one) => one.id === night), false);
+    await fails(who.call('judgeDigital', { id: night, decision: 'strike', words: 'It is not theirs.' }), 'permission-denied', /about you/);
+    await db.doc(`staff/${who.uid}`).delete();
+  }
   await db.doc(`digitalSellers/${pro.uid}`).update({ strikes: [1, 2].map((i) => ({ itemId: `x${i}`, title: 'Old', at: Timestamp.now() })) });
   const before = refunds.length;
   assert.deepEqual(await boss.call('judgeDigital', { id: night, decision: 'strike', words: 'The melody is from a released song.' }), { back: 1, left: 0 });
@@ -321,6 +351,7 @@ test('a song that is out already waits, and three strikes end it, with the buyer
   assert.ok((await boss.call('staffDesk')).digital.some((one) => one.id === night && one.status === 'removed'));
   await boss.call('judgeDigital', { id: night, decision: 'approve' });
   assert.deepEqual([(await itemOf(night)).status, (await db.doc(`digitalSellers/${pro.uid}`).get()).data().stopped], ['live', false]);
+  assert.equal((await soundOf(night)).status, 'live');
 });
 
 test('staff settle reports about posts, reviews and people, and can undo it', slow, async () => {
@@ -332,6 +363,12 @@ test('staff settle reports about posts, reviews and people, and can undo it', sl
   const about = (await boss.call('staffDesk')).reports.find((one) => one.id === 'rude');
   assert.deepEqual([about.person, about.words, about.said.length, about.urgent, about.media[0].url], ['cat', 'Something rude', 2, true, url]);
   await fails(bob.call('judgeReport', { kind: 'post', id: 'rude', decision: 'act', words: 'It is hateful.' }), 'permission-denied');
+  for (const who of [bob, cat]) {
+    await db.doc(`staff/${who.uid}`).set({});
+    assert.equal((await who.call('staffDesk')).reports.some((one) => one.id === 'rude'), false);
+    for (const decision of ['keep', 'act']) await fails(who.call('judgeReport', { kind: 'post', id: 'rude', decision, words: 'It is hateful.' }), 'permission-denied', /about you/);
+    await db.doc(`staff/${who.uid}`).delete();
+  }
   await boss.call('judgeReport', { kind: 'post', id: 'rude', decision: 'act', words: 'It is hateful.' });
   assert.equal((await db.doc('posts/rude').get()).exists, false);
   assert.deepEqual(await Promise.all([photo, 'taken_down/rude/p.jpg'].map((path) => files.file(path).exists().then(([there]) => there))), [false, true]);
@@ -342,6 +379,9 @@ test('staff settle reports about posts, reviews and people, and can undo it', sl
   assert.ok(!desk.reports.some((one) => one.id === 'rude'));
   const entry = desk.history.find((one) => one.outcome === 'post_removed');
   assert.equal(entry.canUndo, true);
+  await db.doc(`staff/${cat.uid}`).set({});
+  await fails(cat.call('undoDecision', { id: entry.id }), 'permission-denied', /about you/);
+  await db.doc(`staff/${cat.uid}`).delete();
   await boss.call('undoDecision', { id: entry.id });
   assert.equal((await db.doc('posts/rude').get()).data().caption, 'Something rude');
   assert.equal((await files.file(photo).exists())[0], true);

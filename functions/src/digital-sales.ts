@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, type DocumentData, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/https';
-import { defineString, projectID } from 'firebase-functions/params';
 import { notClosing } from './closing-state.js';
 import { backOnSale, itemOf, needShop, openSellers, ownItem, priceFor } from './digital.js';
 import { endpoint } from './endpoint.js';
 import { buyerFee, currentFees, smallFee } from './fees.js';
 import { id, InputError, oneOf, text, type Input } from './input.js';
+import { moveInLibrary } from './library.js';
 import { licencePdf, licences, licenceVersion, type FileName, type Kind, type LicenceName } from './licences.js';
 import { countToday } from './limits.js';
 import { neverPaid, tried } from './money.js';
@@ -15,6 +15,7 @@ import { tell } from './notifications.js';
 import { note, payBack } from './orders.js';
 import { giveUpOld } from './payment.js';
 import { fits } from './pdf.js';
+import { site } from './site.js';
 import { bucket, db, publicUrl } from './sound-endpoints.js';
 import { connectWebhooks, publicKey, stripe, stripeKey } from './stripe.js';
 
@@ -32,9 +33,6 @@ const pageLasts = 31 * minute, heldFor = 40 * minute;
 const pounds = (pence: number) => `\u00a3${(pence / 100).toFixed(2)}`;
 const licenceOf = (orderId: string) => db().doc(`digitalLicences/${orderId}`);
 
-/** Set when the website has an address of its own. */
-const siteUrl = defineString('SITE_URL', { default: '' });
-export const site = () => (/^https:\/\/[a-z0-9.-]+$/.test(siteUrl.value()) ? siteUrl.value() : `https://${projectID.value()}.web.app`);
 
 export const consent = 'I want the files now. I understand that I lose my right to change my mind once I download them.';
 
@@ -145,6 +143,8 @@ export async function placeDigital(transaction: Transaction, checkoutId: string,
   // Taken down while they were paying.
   const lost = !item || !['live', 'paused'].includes(item.status);
   const until = Timestamp.fromMillis(now + holdDays * day);
+  // Nobody new may use a part of it once it belongs to one buyer.
+  const lent = await moveInLibrary(transaction, licence === 'exclusive' ? item?.soundId : null, 'sold');
   transaction.create(db().doc(`orders/${orderId}`), {
     number, checkoutId, buyerId: checkout.buyerId, sellerId: part.sellerId, items: part.items, itemsPence: part.itemsPence,
     feePence: part.feePence, smallPence: part.smallPence, deliveryPence: 0, totalPence: checkout.totalPence, sellerPence: part.itemsPence,
@@ -169,9 +169,11 @@ export async function placeDigital(transaction: Transaction, checkoutId: string,
     buyerId: checkout.buyerId, sellerId: part.sellerId, buyer, seller: item.by, software: item.software ?? '', coverUrl: item.coverUrl ?? '',
     paidPence: part.itemsPence, openedAt: null, createdAt: Timestamp.fromMillis(now),
   });
+  lent.write();
   transaction.update(itemRef, {
     sold: FieldValue.increment(1), heldBy: FieldValue.delete(), heldUntil: FieldValue.delete(),
-    ...(licence === 'exclusive' && { status: 'sold' }),
+    // Whether it was open to others, in case this sale is called off.
+    ...(licence === 'exclusive' && { status: 'sold', lent: lent.changes }),
   });
   const shown = { orderNumber: number, itemName: name, ...(photo && { itemPhoto: photo }) };
   tell(transaction, {
@@ -285,7 +287,7 @@ export const getPurchase = endpoint(async (uid, input) => {
   const files = (await itemOf(licence.itemId).collection('private').doc('files').get()).data()?.files as Partial<Record<FileName, { path: string }>> | undefined;
   if (!files?.[file]) throw new HttpsError('not-found', 'That file is missing. Please report a problem, and we will put it right.');
   return { url: await lendFile(files[file].path) };
-}, { memory: '512MiB' });
+});
 
 /** The buyer changed their mind before they downloaded anything. */
 export const cancelPurchase = endpoint(async (uid, input) => {
@@ -300,6 +302,8 @@ export const cancelPurchase = endpoint(async (uid, input) => {
       throw new HttpsError('failed-precondition', 'This can no longer be cancelled.');
     }
     const itemRef = itemOf(licence.itemId), item = (await transaction.get(itemRef)).data();
+    const lent = await moveInLibrary(transaction, licence.licence === 'exclusive' && item?.lent === true ? item.soundId : null, 'back');
+    lent.write();
     if (licence.licence === 'exclusive') backOnSale(transaction, itemRef, item);
     else if (item) transaction.update(itemRef, { sold: FieldValue.increment(-1) });
     transaction.update(ref, {

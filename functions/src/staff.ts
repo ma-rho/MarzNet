@@ -1,8 +1,8 @@
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/https';
-import { projectID } from 'firebase-functions/params';
-import { isStaff } from './cases.js';
+import { isStaff, notAbout, reportersOf } from './cases.js';
+import { moveInLibrary } from './library.js';
 import { chargeSeller } from './charges.js';
 import { digitalSeller, itemOf, strikesAllowed, strikesOf } from './digital.js';
 import { lendFile } from './digital-sales.js';
@@ -28,10 +28,13 @@ import { stripeKey } from './stripe.js';
 const staffOnly = async (uid: string) => {
   if (!(await isStaff(uid))) throw new HttpsError('permission-denied', 'Only MarzNet\u2019s staff can do this.');
 };
-/** On the test project one person plays every part. */
-const notYours = (uid: string, personId: unknown) => {
-  if (projectID.value() === 'marznet-live' && uid === personId) throw new HttpsError('permission-denied', 'This is about you, so somebody else has to decide.');
-};
+/** Whether this person has a licence for an item. Then they would get money back for a strike. */
+const bought = async (uid: string, itemId: string) => !(await db().collection('digitalLicences').where('buyerId', '==', uid).where('itemId', '==', itemId).limit(1).get()).empty;
+/** Nobody decides about an item that they sell, bought or reported, or gets its files. */
+async function notPartOf(uid: string, itemId: string) {
+  notAbout(uid, (await itemOf(itemId).get()).data()?.sellerId, ...await reportersOf('digital', itemId));
+  if (await bought(uid, itemId)) notAbout(uid, uid);
+}
 const when = (value: unknown) => (value instanceof Timestamp ? value.toDate().toISOString() : null);
 function readReason(input: Input): string {
   const words = text(input.words, 500, 'reason');
@@ -79,12 +82,17 @@ export const staffDesk = endpoint(async (uid) => {
     if (!(reportKinds as readonly string[]).includes(kind)) continue;
     groups.set(`${kind}/${subjectId}`, [...groups.get(`${kind}/${subjectId}`) ?? [], one.data()]);
   }
+  // What is about this person, or came from them, is for somebody else. They only see that there is some.
+  const everything = groups.size;
+  for (const [key, all] of groups) if (all.some((one) => one.personId === uid || one.reporterId === uid)) groups.delete(key);
   const keys = [...groups.keys()];
   const subjects = keys.length === 0 ? [] : await db().getAll(...keys.map((key) => {
     const [kind, subjectId] = key.split('/') as [About, string];
     return db().doc(`${folders[kind]}/${subjectId}`);
   }));
-  const items = [...new Map([...waiting.docs, ...appeals.docs].map((one) => [one.id, one])).values()];
+  const found = [...new Map([...waiting.docs, ...appeals.docs].map((one) => [one.id, one])).values()];
+  const theirs = await Promise.all(found.map(async (one) => one.data().sellerId === uid || await bought(uid, one.id)));
+  const items = found.filter((_, i) => !theirs[i]);
   const checks = await Promise.all(items.map(async ({ ref }) => {
     const [check, files] = await db().getAll(ref.collection('private').doc('check'), ref.collection('private').doc('files'));
     return { check: check!.data(), files: Object.entries((files!.data()?.files ?? {}) as Record<string, { size: number }>).map(([name, { size }]) => ({ name, size })) };
@@ -98,6 +106,7 @@ export const staffDesk = endpoint(async (uid) => {
   // What can hurt somebody comes first, then what most people reported.
   const urgent = ['self_harm', 'violence', 'nudity', 'hate', 'harassment'];
   return {
+    yours: everything - groups.size + found.length - items.length,
     elsewhere: { orders: cases.data().count, sounds: sounds.data().count }, strikesAllowed,
     reports: keys.map((key, i) => {
       const [kind, subjectId] = key.split('/') as [About, string], all = groups.get(key)!, data = subjects[i]!.data();
@@ -123,7 +132,7 @@ export const staffDesk = endpoint(async (uid) => {
         id: one.id, at: when(entry.at), outcome: String(entry.outcome ?? ''), about: String(entry.about ?? (entry.orderId ? 'order' : entry.soundId ? 'sound' : '')),
         title: String(entry.title ?? entry.number ?? ''), person: name.get(String(entry.personId)) ?? null, words: String(entry.words ?? ''),
         // Whether it can be undone here, which is once.
-        canUndo: ['post_removed', 'suspended'].includes(entry.outcome) && entry.undone !== true,
+        canUndo: ['post_removed', 'suspended'].includes(entry.outcome) && entry.undone !== true && entry.personId !== uid,
       };
     }),
   };
@@ -165,7 +174,7 @@ async function removePost(uid: string, postId: string, words: string) {
   const post = await db().runTransaction(async (transaction) => {
     const post = (await transaction.get(ref)).data();
     if (!post) return null;
-    notYours(uid, post.authorId);
+    notAbout(uid, post.authorId);
     transaction.set(db().doc(`takenDown/${postId}`), { post, authorId: post.authorId, words, by: uid, at: FieldValue.serverTimestamp() });
     // Its comments stay where they are, closed, and are there again if it comes back.
     transaction.delete(ref);
@@ -182,8 +191,8 @@ async function removeReview(uid: string, reviewId: string, words: string) {
   await db().runTransaction(async (transaction) => {
     const review = (await transaction.get(ref)).data();
     if (!review) return;
-    notYours(uid, review.by);
-    notYours(uid, review.about);
+    notAbout(uid, review.by);
+    notAbout(uid, review.about);
     const person = db().doc(`users/${review.about}`), exists = (await transaction.get(person)).exists;
     transaction.delete(ref);
     if (exists) {
@@ -201,7 +210,7 @@ const suspension = (personId: string) => db().doc(`suspensions/${personId}`);
 
 /** Stops someone from signing in and selling. Orders that are under way still finish. */
 async function suspend(uid: string, personId: string, words: string) {
-  notYours(uid, personId);
+  notAbout(uid, personId);
   if (await isStaff(personId)) throw new HttpsError('failed-precondition', 'Staff cannot be suspended here.');
   await db().runTransaction(async (transaction) => {
     const [person, there] = await transaction.getAll(db().doc(`users/${personId}`), suspension(personId));
@@ -222,6 +231,8 @@ export const judgeReport = endpoint(async (uid, input) => {
   const kind = oneOf(input.kind, ['post', 'person', 'review'] as const, 'Choose what this is about.');
   const subjectId = id(input.id);
   const decision = oneOf(input.decision, ['keep', 'act'] as const, 'Choose what happens.');
+  const about = (await db().doc(`${folders[kind]}/${subjectId}`).get()).data();
+  notAbout(uid, kind === 'person' ? subjectId : about?.authorId, about?.by, about?.about, ...await reportersOf(kind, subjectId));
   if (decision === 'keep') {
     await db().runTransaction(async (transaction) => log(transaction, uid, { outcome: 'kept', about: kind, subjectId, title: text(input.title, 80, 'title') }));
     await settleReports(uid, kind, subjectId, 'kept');
@@ -238,6 +249,7 @@ export const undoDecision = endpoint(async (uid, input) => {
   await staffOnly(uid);
   const ref = db().doc(`staffLog/${id(input.id)}`), entry = (await ref.get()).data();
   if (!entry || entry.undone === true) throw new HttpsError('failed-precondition', 'This cannot be undone.');
+  notAbout(uid, entry.personId);
   if (entry.outcome === 'post_removed') {
     const taken = db().doc(`takenDown/${entry.subjectId}`), kept = (await taken.get()).data();
     if (!kept) throw new HttpsError('not-found', 'That post is gone, as its author left MarzNet.');
@@ -276,10 +288,11 @@ export const undoDecision = endpoint(async (uid, input) => {
 export const inspectDigital = endpoint(async (uid, input) => {
   await staffOnly(uid);
   const files = (await itemOf(id(input.id)).collection('private').doc('files').get()).data()?.files as Partial<Record<FileName, { path: string }>> | undefined;
+  await notPartOf(uid, id(input.id));
   const file = files?.[input.file as FileName];
   if (!file) throw new HttpsError('not-found', 'That file could not be found.');
   return { url: await lendFile(file.path) };
-}, { memory: '512MiB' });
+});
 
 /** Pays back everyone who bought something that was never the seller's to sell. Those already paid out are left for staff to do in Stripe. */
 async function returnSales(itemId: string, words: string) {
@@ -324,13 +337,15 @@ export const judgeDigital = endpoint(async (uid, input) => {
   const itemId = id(input.id), ref = itemOf(itemId);
   const decision = oneOf(input.decision, ['approve', 'refuse', 'strike'] as const, 'Choose what happens.');
   const words = decision === 'approve' ? '' : readReason(input);
+  await notPartOf(uid, itemId);
   const reported = !(await db().collection('reports').where('kind', '==', 'digital').where('status', '==', 'open').where('subjectId', '==', itemId).limit(1).get()).empty;
   await db().runTransaction(async (transaction) => {
     const [found, check] = await transaction.getAll(ref, ref.collection('private').doc('check')), item = found!.data();
     if (!item || item.status === 'withdrawn') throw new HttpsError('not-found', 'That item could not be found.');
-    notYours(uid, item.sellerId);
+    notAbout(uid, item.sellerId);
     const record = (await transaction.get(digitalSeller(item.sellerId))).data();
     const strikes = strikesOf(record), before = (record?.strikes ?? []) as DocumentData[];
+    const lent = await moveInLibrary(transaction, item.soundId, decision === 'approve' ? 'approved' : 'held');
     const change = { appeal: FieldValue.delete(), matched: false, updatedAt: FieldValue.serverTimestamp() };
     transaction.set(check!.ref, { decision: { outcome: decision, words, by: uid, at: Timestamp.now() } }, { merge: true });
     log(transaction, uid, { outcome: `digital_${decision}`, about: 'digital', subjectId: itemId, personId: item.sellerId, title: item.title, words });
@@ -338,18 +353,21 @@ export const judgeDigital = endpoint(async (uid, input) => {
       // An appeal that was right takes its strike away again.
       const rest = before.filter((one) => one.itemId !== itemId);
       const stopped = strikesOf({ strikes: rest }).length >= strikesAllowed;
+      lent.write();
       transaction.update(ref, { ...change, status: item.status === 'sold' ? 'sold' : 'live', ...(reported && { vouched: true }) });
       transaction.set(digitalSeller(item.sellerId), { approved: FieldValue.increment(1), strikes: rest, stopped }, { merge: true });
       tell(transaction, { uid: item.sellerId, event: `digital-${ref.id}-${Date.now()}`, kind: 'account', inApp: { title: 'Your item is in the shop', body: `We checked \u201c${item.title}\u201d. People can buy it on the MarzNet website now.` } });
       return;
     }
     if (decision === 'refuse') {
+      lent.write();
       transaction.update(ref, { ...change, status: 'refused' });
       decided(transaction, item.sellerId, 'Your item was turned down', `\u201c${item.title}\u201d cannot be sold on MarzNet. You can still explain why it should be, on your selling page.`, words);
       return;
     }
     if (item.status === 'removed') throw new HttpsError('failed-precondition', 'This already has a strike.');
     const count = strikes.length + 1, stopped = count >= strikesAllowed;
+    lent.write();
     transaction.update(ref, { ...change, status: 'removed', heldBy: FieldValue.delete(), heldUntil: FieldValue.delete() });
     transaction.set(digitalSeller(item.sellerId), { strikes: [...before, { itemId, title: item.title, at: Timestamp.now() }], stopped }, { merge: true });
     decided(transaction, item.sellerId, stopped ? 'You can no longer sell digital items' : 'You have a strike', stopped
@@ -367,7 +385,9 @@ export async function holdDigital(itemId: string) {
     const ref = itemOf(itemId), item = (await transaction.get(ref)).data();
     // Once staff have looked at a report like this, another one does not take it off sale.
     if (item && item.vouched !== true && ['live', 'paused'].includes(item.status)) {
+      const lent = await moveInLibrary(transaction, item.soundId, 'held');
       transaction.update(ref, { status: 'waiting', updatedAt: FieldValue.serverTimestamp() });
+      lent.write();
       tell(transaction, { uid: item.sellerId, event: `digital-${ref.id}-${Date.now()}`, kind: 'account', inApp: { title: 'Your item is off sale for now', body: `Someone says that \u201c${item.title}\u201d belongs to them. A person at MarzNet will look at it. You can explain your side on your selling page.` } });
     }
   });

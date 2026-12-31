@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
 import { InputError } from './input.js';
 
@@ -88,12 +89,21 @@ export function makePreview(from: string, to: string, start: number, seconds: nu
 export const makeMp3 = (from: string, to: string) =>
   ffmpeg(['-y', ...audioOnly, '-i', from, '-map', '0:a:0', '-map_metadata', '-1', '-ac', '2', '-ar', '44100', '-c:a', 'libmp3lame', '-b:a', '320k', to]);
 
-/** Up to a minute for the shop. Two soft notes every 12 seconds mark it, so that it is no use as the real thing. */
+/** A voice that says "MarzNet". Put another recording in its place to change it. */
+const voiceTag = fileURLToPath(new URL('../assets/marznet-tag.wav', import.meta.url));
+const tagFirst = 2, tagEvery = 10;
+
+/** Up to a minute for the shop. The voice says "MarzNet" over it every ten seconds, with the music turned down under it. */
 export function makeShopPreview(from: string, to: string, start: number, seconds: number) {
   const length = Math.min(60, seconds - start);
-  const mark = `sine=frequency=880:duration=0.18,apad=whole_dur=0.2[a];sine=frequency=1320:duration=0.3,apad=whole_dur=12[b];[a][b]concat=n=2:v=0:a=1,atrim=0:12,volume=0.55,aloop=loop=-1:size=${12 * 44100},adelay=3000|3000,atrim=0:${length.toFixed(2)}[mark]`;
-  return ffmpeg(['-y', '-ss', String(start), '-t', length.toFixed(2), ...audioOnly, '-i', from, '-filter_complex',
-    `[0:a:0]aresample=44100,aformat=channel_layouts=mono,afade=t=in:d=0.3,afade=t=out:st=${Math.max(0, length - 1).toFixed(2)}:d=1[own];${mark};[own][mark]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:level=false[mix]`,
+  // Very short ones have it once, at the start.
+  const first = length < tagFirst + 1 ? 0 : tagFirst, spoken = 0.9;
+  const under = `volume='if(gte(t,${first})*lt(mod(t-${first},${tagEvery}),${spoken}),0.22,1)':eval=frame`;
+  return ffmpeg(['-y', '-ss', String(start), '-t', length.toFixed(2), ...audioOnly, '-i', from, '-i', voiceTag, '-filter_complex',
+    `[0:a:0]aresample=44100,aformat=channel_layouts=mono,${under},afade=t=in:d=0.3,afade=t=out:st=${Math.max(0, length - 1).toFixed(2)}:d=1[own];`
+    + `[1:a:0]aresample=44100,aformat=channel_layouts=mono,volume=1.2,apad=whole_len=${tagEvery * 44100},atrim=0:${tagEvery},aloop=loop=-1:size=${tagEvery * 44100},`
+    + `adelay=${first * 1000}|${first * 1000},atrim=0:${length.toFixed(2)}[tag];`
+    + '[own][tag]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:level=false[mix]',
     '-map', '[mix]', '-map_metadata', '-1', '-ac', '1', '-ar', '44100', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', to]);
 }
 

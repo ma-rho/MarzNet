@@ -13,6 +13,7 @@ import { endpoint, openEndpoint } from './endpoint.js';
 import { buyerFee, currentFees, type Fees } from './fees.js';
 import { codesOf, keysOf, pack } from './fingerprint.js';
 import { id, InputError, oneOf, plain, text, whole, wordStarts, type Input } from './input.js';
+import { lendToLibrary, readOffer } from './library.js';
 import { kinds, licences, licencesFor, type FileName, type Kind, type LicenceName } from './licences.js';
 import { countToday } from './limits.js';
 import { highestPrice, lowestPrice, ownUpload } from './listing.js';
@@ -21,6 +22,7 @@ import { fits } from './pdf.js';
 import { isPlus, mayListDigital } from './plus.js';
 import { auddKey, findKnown, released, type Likeness } from './sound-check.js';
 import { bucket, db, publicUrl } from './sound-endpoints.js';
+import { site } from './site.js';
 import { genres } from './sound.js';
 import { checkZip, takeOut } from './zip.js';
 
@@ -168,6 +170,7 @@ export const addDigital = endpoint(async (uid, input) => {
   if (problem) throw new HttpsError('failed-precondition', problem);
   const details = readItem(input, uid);
   const { kind } = details;
+  const offer = kind === 'presets' ? null : readOffer(input.library);
   const uploads: { name: FileName | 'demo'; path: string }[] = kind === 'beat'
     ? [
       { name: 'wav', path: readFile(input.main, uid, ['wav'], 'Add the beat as a WAV file.') },
@@ -261,7 +264,18 @@ export const addDigital = endpoint(async (uid, input) => {
       return waits ? 'waiting' : 'live';
     });
     await Promise.allSettled(uploads.map(({ path }) => bucket().file(path).delete()));
-    return { id: ref.id, status, like: like ? [like.title, like.artist].filter(Boolean).join(' by ') : null };
+    // It is on sale whatever happens here. They can add it to Sounds in the app too.
+    const library = offer && await lendToLibrary({
+      uid, folder, about, offer, local: local(kind === 'beat' ? 'wav' : 'demo'), title: details.title, artist: details.by, genre: details.genre,
+      kind: kind === 'beat' ? 'beat' : 'music', artworkUrl: details.coverUrl, from: { fromItem: ref.id }, checked: { like, askedDatabase: asked },
+    }).then(async (soundId) => {
+      await ref.update({ soundId });
+      return 'added';
+    }).catch((error) => {
+      console.error(`Item ${ref.id} is not in the library:`, error instanceof Error ? error.message : 'unknown');
+      return 'failed';
+    });
+    return { id: ref.id, status, library, like: like ? [like.title, like.artist].filter(Boolean).join(' by ') : null };
   } catch (error) {
     await Promise.allSettled(made.map((path) => bucket().file(path).delete({ ignoreNotFound: true })));
     throw error;
@@ -292,9 +306,20 @@ const people = async (uids: string[]) => {
 
 const onePage = 24;
 
+/**
+ * Whether the app may send people to the website to buy music. The app stores
+ * have rules about that, so each one is off on the live project until
+ * settings/promotions says otherwise, such as { digitalLinks: { ios: true } }.
+ */
+const mayLink = async (phone: 'ios' | 'android') => tried() || (await promotionsRef().get()).data()?.digitalLinks?.[phone] === true;
+
 /** What is for sale, the newest first. */
 export const digitalShop = openEndpoint(async (_uid, input) => {
-  if (!(await shopOpen())) return { open: false, items: [], next: null };
+  if (!(await shopOpen())) return { open: false, items: [], next: null, site: null };
+  // The app only shows these where it may link to the website.
+  const from = input.phone === undefined ? null : oneOf(input.phone, ['ios', 'android'] as const, 'Choose a phone.');
+  if (from && !(await mayLink(from))) return { open: false, items: [], next: null, site: null };
+  if (input.count === 0) return { open: true, items: [], next: null, site: site() };
   let query = db().collection('digital').where('status', '==', 'live');
   if (input.kind) query = query.where('kind', '==', oneOf(input.kind, kinds, 'Choose what to look for.'));
   if (input.genre) query = query.where('genre', '==', oneOf(input.genre, genres, 'Choose a genre.'));
@@ -309,7 +334,7 @@ export const digitalShop = openEndpoint(async (_uid, input) => {
   const sellers = page.docs.map((one) => one.data().sellerId as string);
   const [open, who] = await Promise.all([openSellers(sellers), people(sellers)]);
   return {
-    open: true,
+    open: true, site: site(),
     items: page.docs.filter((one) => open.has(one.data().sellerId)).map((one) => shown(one.id, one.data(), fees, who.get(one.data().sellerId))),
     next: page.size === onePage ? page.docs.at(-1)!.id : null,
   };

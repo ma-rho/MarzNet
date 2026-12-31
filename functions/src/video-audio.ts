@@ -6,7 +6,7 @@ import { FieldValue, type DocumentData, type DocumentReference } from 'firebase-
 import { onDocumentCreated } from 'firebase-functions/firestore';
 import { HttpsError } from 'firebase-functions/https';
 import { lookAt, measure, muteVideo, takeAudio } from './audio.js';
-import { isStaff } from './cases.js';
+import { isStaff, notAbout } from './cases.js';
 import { endpoint } from './endpoint.js';
 import { id, InputError, oneOf, text } from './input.js';
 import { countToday } from './limits.js';
@@ -344,9 +344,9 @@ export const askAboutVideo = endpoint(async (uid, input) => {
 });
 
 /** Videos whose sound people want back, oldest first. */
-export async function askedVideos() {
+export async function askedVideos(staffId: string) {
   const asked = await db().collection('videoChecks').where('asked', '==', true).limit(50).get();
-  return asked.docs.map((one) => ({ id: one.id, like: one.data().like, words: one.data().words }));
+  return asked.docs.filter((one) => one.data().uid !== staffId).map((one) => ({ id: one.id, like: one.data().like, words: one.data().words }));
 }
 
 /** Staff give a video its sound back, or keep it muted. Others still cannot reuse it. */
@@ -358,6 +358,7 @@ export const judgeVideo = endpoint(async (uid, input) => {
   await db().runTransaction(async (transaction) => {
     const [check, now] = [(await transaction.get(ref)).data(), (await transaction.get(post)).data()];
     if (!check || !now) throw new HttpsError('not-found', 'That video could not be found.');
+    notAbout(uid, check.uid);
     if (!check.asked) return;
     transaction.update(ref, { asked: false, answer, state: answer === 'allow' ? 'allowed' : 'muted' });
     if (answer === 'allow') {

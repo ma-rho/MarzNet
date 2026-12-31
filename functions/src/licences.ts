@@ -30,7 +30,7 @@ export const licences: Record<LicenceName, Licence> = {
   },
   exclusive: {
     name: 'Exclusive', files: ['mp3', 'wav', 'stems'], short: 'Nobody else can license it after you. MP3, WAV and stems.',
-    may: ['Use the beat in as many new songs as you like, and earn money from them, with no limit.', 'Be the last person to license it. The seller takes it off sale for good. Licences sold before yours stay valid.'],
+    may: ['Use the beat in as many new songs as you like, and earn money from them, with no limit.', 'Be the last person to license it. The seller takes it off sale for good. Licences sold before yours stay valid, and so do posts on MarzNet that already use a part of it.'],
     mayNot: [...beatRules, 'Say that the copyright in the beat is yours. It stays with the seller, unless you both sign a separate transfer.', 'Register anything with Content ID that would make claims against people with an earlier licence.'],
   },
   royalty_free: {

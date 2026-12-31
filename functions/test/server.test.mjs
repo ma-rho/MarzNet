@@ -535,16 +535,24 @@ test('sounds that belong to someone else are held back, and removed ones stay aw
 
   await fails(ben.call('staffSounds', {}), 'permission-denied');
   await ben.call('report', { kind: 'sound', id: first.id, reason: 'copyright', details: 'I wrote this' });
-  await db.doc(`staff/${ann.uid}`).set({});
-  const { sounds } = await ann.call('staffSounds', {});
+  // Neither its creator nor the one who reported it decides.
+  for (const who of [ann, ben]) {
+    await db.doc(`staff/${who.uid}`).set({});
+    assert.equal((await who.call('staffSounds', {})).sounds.some((one) => one.id === first.id), false);
+    await fails(who.call('judgeSound', { id: first.id, status: 'live' }), 'permission-denied', /about you/);
+    await db.doc(`staff/${who.uid}`).delete();
+  }
+  const sam = await visitor('sam');
+  await db.doc(`staff/${sam.uid}`).set({});
+  const { sounds } = await sam.call('staffSounds', {});
   assert.match(sounds.find((one) => one.id === copy.id).like.title, /^Harbour/);
   assert.equal(sounds.find((one) => one.id === first.id).reports[0].details, 'I wrote this');
   // Staff find nothing wrong, which settles the report.
-  await ann.call('judgeSound', { id: first.id, status: 'live' });
-  assert.equal((await ann.call('staffSounds', {})).sounds.some((one) => one.id === first.id), false);
+  await sam.call('judgeSound', { id: first.id, status: 'live' });
+  assert.equal((await sam.call('staffSounds', {})).sounds.some((one) => one.id === first.id), false);
 
   // Once it is removed, another copy of it cannot come back.
-  await ann.call('judgeSound', { id: copy.id, status: 'removed' });
+  await sam.call('judgeSound', { id: copy.id, status: 'removed' });
   await ann.call('deleteSound', { id: first.id });
   const mine = (await db.collection('sounds').where('title', '==', 'Harbour, short').get()).docs[0].id;
   await ann.call('deleteSound', { id: mine });
@@ -560,7 +568,8 @@ test('sounds that belong to someone else are held back, and removed ones stay aw
   assert.deepEqual([free.like, await status(free.id)], [null, 'live']);
   assert.equal((await db.doc(`sounds/${free.id}/private/check`).get()).data().askedDatabase, false);
   audd.broken = false;
-  await db.doc(`staff/${ann.uid}`).delete();
+  await db.doc(`staff/${sam.uid}`).delete();
+  await deleteApp(sam.app);
 });
 
 test('a short sound needs no questions, and songs are turned away', async () => {
@@ -656,8 +665,12 @@ test('the sound in a video is checked, then kept, credited or silenced', async (
   await fails(ann.call('askAboutVideo', { id: 'v-hit', words: 'Mine' }), 'not-found');
   await ben.call('askAboutVideo', { id: 'v-hit', words: 'I wrote it' });
   await fails(ann.call('judgeVideo', { id: 'v-hit', answer: 'allow' }), 'permission-denied');
-  assert.deepEqual((await ben.call('staffSounds', {})).videos, [{ id: 'v-hit', like: 'Big Hit by Famous', words: 'I wrote it' }]);
-  await ben.call('judgeVideo', { id: 'v-hit', answer: 'allow' });
+  assert.deepEqual((await ben.call('staffSounds', {})).videos, [], 'not their own');
+  await fails(ben.call('judgeVideo', { id: 'v-hit', answer: 'allow' }), 'permission-denied', /about you/);
+  const tom = await visitor('tom');
+  await db.doc(`staff/${tom.uid}`).set({});
+  assert.deepEqual((await tom.call('staffSounds', {})).videos, [{ id: 'v-hit', like: 'Big Hit by Famous', words: 'I wrote it' }]);
+  await tom.call('judgeVideo', { id: 'v-hit', answer: 'allow' });
   assert.deepEqual([(await post('v-hit')).audio, (await post('v-hit')).media[0].url], [{ state: 'allowed' }, hit]);
   await fails(ann.call('soundFromVideo', { id: 'v-hit' }), 'failed-precondition');
 
@@ -683,8 +696,29 @@ test('the sound in a video is checked, then kept, credited or silenced', async (
   await until('hearing a track', async () => (await post('v-track')).audio?.state === 'muted');
   assert.equal((await post('v-track')).musicUrl, undefined);
   await ben.call('askAboutVideo', { id: 'v-track', words: 'I made it' });
-  await ben.call('judgeVideo', { id: 'v-track', answer: 'allow' });
+  await tom.call('judgeVideo', { id: 'v-track', answer: 'allow' });
   assert.equal((await post('v-track')).musicUrl, track);
+  await db.doc(`staff/${tom.uid}`).delete();
+  await deleteApp(tom.app);
+
+  // A track can go in the library with one choice, once.
+  audd.result = null;
+  const own = { type: 'music', authorId: ann.uid, title: 'Low Tide', artist: 'Lo Waves', caption: '', audience: 'everyone', likes: [], commentCount: 0 };
+  await db.doc('posts/v-tide').set({ ...own, musicUrl: await film(ann.uid, 'tide', 82_701) });
+  await db.doc(`limits/${ann.uid}`).delete();
+  const lend = (who, more = {}) => who.call('trackToLibrary', { id: 'v-tide', library: { collecting: 'no' }, confirmed: true, ...more });
+  await fails(lend(ben), 'not-found');
+  await fails(lend(ann, { confirmed: false }), 'invalid-argument', /made it/);
+  const lent = await lend(ann);
+  assert.equal(lent.like, null);
+  const inLibrary = (await db.doc(`sounds/${lent.id}`).get()).data();
+  assert.deepEqual([inLibrary.title, inLibrary.artist, inLibrary.status, inLibrary.allowReuse, inLibrary.allowCommercial, inLibrary.fromTrack], ['Low Tide', 'Lo Waves', 'live', true, false, 'v-tide']);
+  assert.equal((await lend(ann)).id, lent.id);
+  // One that sounds like a released song waits for staff.
+  audd.result = { title: 'Big Hit', artist: 'Famous' };
+  await db.doc('posts/v-tide2').set({ ...own, musicUrl: await film(ann.uid, 'tide2', 82_901) });
+  const waits = await lend(ann, { id: 'v-tide2' });
+  assert.deepEqual([waits.like, (await db.doc(`sounds/${waits.id}`).get()).data().status], ['Big Hit by Famous', 'disputed']);
 
   // When AudD cannot answer, the video stays as it is, but nobody else gets its sound.
   Object.assign(audd, { result: null, broken: true });

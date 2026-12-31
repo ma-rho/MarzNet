@@ -832,6 +832,12 @@ test('staff settle a problem, and until then the money stays put', async () => {
     await fails(who.call('staffCases'), 'permission-denied');
     await fails(decide('refund', chair, who), 'permission-denied');
   }
+  for (const who of [bob, sue]) {
+    await db.doc(`staff/${who.uid}`).set({});
+    assert.equal((await who.call('staffCases')).cases.some((one) => one.orderId === chair.ref.id), false);
+    await fails(decide('refund', chair, who), 'permission-denied', /about you/);
+    await db.doc(`staff/${who.uid}`).delete();
+  }
   await db.doc(`staff/${cat.uid}`).set({});
   const { cases } = await cat.call('staffCases');
   const mine = cases.find((one) => one.orderId === chair.ref.id);
