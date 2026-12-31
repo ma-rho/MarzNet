@@ -15,9 +15,10 @@ import 'package:myapp/services/post_service.dart';
 import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/shop/digital_shop.dart';
 import 'package:myapp/shop/listing_form.dart';
+import 'package:myapp/shop/shop_filters.dart' show ChoiceChips;
 import 'package:myapp/sounds/post_sound.dart';
-import 'package:myapp/sounds/sound_library_page.dart';
 import 'package:myapp/sounds/sound_part_page.dart';
 import 'package:myapp/sounds/sound_trim_page.dart';
 import 'package:myapp/studio/photo_edit.dart';
@@ -64,6 +65,9 @@ class _PostPageState extends State<PostPage> {
   final _caption = TextEditingController();
   final _title = TextEditingController();
   final _artist = TextEditingController();
+  bool _toLibrary = false;
+  String? _collecting;
+  bool _ownsTrack = false;
   final _listing = ListingForm();
 
   PostKind _kind = PostKind.photos;
@@ -298,12 +302,17 @@ class _PostPageState extends State<PostPage> {
           error = 'Choose a song, beat or sound.';
         } else if (_title.text.trim().isEmpty) {
           error = 'Give the track a title.';
+        } else if (_toLibrary && _collecting == null) {
+          error = 'Answer the question about PRS for Music.';
+        } else if (_toLibrary && !_ownsTrack) {
+          error = 'Confirm that you made it, or have permission.';
         } else {
           draft = MusicDraft(
             file: _music!,
             title: _title.text.trim(),
             artist: _artist.text.trim(),
             caption: caption,
+            library: _toLibrary ? _collecting : null,
             tags: _tags.copyWith(reuseOff: false, spots: const []),
           );
         }
@@ -338,9 +347,9 @@ class _PostPageState extends State<PostPage> {
     final draft = _draft();
     if (draft == null) return;
     setState(() => _step = 'Getting ready');
-    String? error;
+    String? error, note;
     try {
-      await _posts.share(
+      note = await _posts.share(
         draft,
         uid: uid,
         onProgress: (step, done) {
@@ -371,7 +380,7 @@ class _PostPageState extends State<PostPage> {
     });
     if (error == null) {
       HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Shared.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(note ?? 'Shared.')));
       if (Navigator.of(context).canPop()) Navigator.of(context).pop();
     }
   }
@@ -421,6 +430,9 @@ class _PostPageState extends State<PostPage> {
     _music = null;
     _wholeMusic = null;
     _musicPart = null;
+    _toLibrary = false;
+    _collecting = null;
+    _ownsTrack = false;
     _tags = const PostTags();
     _sound = null;
   }
@@ -681,16 +693,47 @@ class _PostPageState extends State<PostPage> {
         const SizedBox(height: 14),
         WordsField(label: 'Artist', controller: _artist, limit: 120),
         const SizedBox(height: 14),
-        ListTile(
+        SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          leading: const MarzIcon(MarzIcons.sound, size: 26),
-          title: const Text('Add it to Sounds instead'),
-          subtitle: const Text('For the sound library, where others can find and use it.'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _sharing ? null : () => openSounds(context),
+          secondary: const MarzIcon(MarzIcons.sound, size: 26),
+          title: const Text('Add it to Sounds too'),
+          subtitle: const Text(
+            'Others can use up to 60 seconds of it in posts that do not sell anything.',
+          ),
+          value: _toLibrary,
+          onChanged: _sharing ? null : (on) => setState(() => _toLibrary = on),
         ),
-        const SizedBox(height: 6),
-        const _SellingSoon(),
+        if (_toLibrary) ...[
+          const SizedBox(height: 6),
+          const Text(
+            'Does anyone who wrote or performed it belong to PRS for Music, PPL or a similar group?',
+            style: TextStyle(fontSize: 15, height: 1.4),
+          ),
+          const SizedBox(height: 8),
+          ChoiceChips<String>(
+            options: const ['no', 'yes', 'unsure'],
+            label: (answer) => switch (answer) { 'no' => 'No', 'yes' => 'Yes', _ => 'Not sure' },
+            selected: {if (_collecting case final answer?) answer},
+            onTap: (answer) => setState(() => _collecting = answer),
+          ),
+          if (_collecting == 'yes' || _collecting == 'unsure')
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'People can listen to it in Sounds, but nobody else can use it in posts for now. '
+                'The group may control some of the rights.',
+                style: TextStyle(fontSize: 14, height: 1.4),
+              ),
+            ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('I made it, or I have permission from everyone who did.'),
+            value: _ownsTrack,
+            onChanged: _sharing ? null : (on) => setState(() => _ownsTrack = on ?? false),
+          ),
+        ],
+        const SellMusicTile(),
       ];
 
   List<Widget> _productFields() => [
@@ -863,43 +906,6 @@ class PhotoStrip extends StatelessWidget {
             ],
           ),
       ],
-    );
-  }
-}
-
-/// Selling files is planned. Until buyers can pay and the full file can be
-/// kept from people who have not, this only says that it is coming.
-class _SellingSoon extends StatelessWidget {
-  const _SellingSoon();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return MergeSemantics(
-      child: Row(
-        children: [
-          MarzIcon(MarzIcons.tag, on: false, size: 22, color: scheme.onSurfaceVariant),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'Sell this song, beat or sound',
-              style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Text(
-              'Coming soon',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

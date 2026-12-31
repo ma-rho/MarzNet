@@ -288,14 +288,6 @@ class _FilterSheetState extends State<FilterSheet> {
                     value: _followedOnly,
                     onChanged: (on) => setState(() => _followedOnly = on),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Digital items: coming soon',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
                 ],
               ),
             ),

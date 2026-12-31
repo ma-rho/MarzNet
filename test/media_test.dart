@@ -372,6 +372,26 @@ void main() {
     expect(find.text('List item'), findsOneWidget);
   });
 
+  testWidgets('a track can go in Sounds too, once its rights are clear', (tester) async {
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: const PostPage()));
+    await tester.tap(find.text('Music'));
+    await tester.pumpAndSettle();
+    final choice = find.widgetWithText(SwitchListTile, 'Add it to Sounds too');
+    await tester.ensureVisible(choice);
+    expect(tester.widget<SwitchListTile>(choice).value, isFalse);
+    expect(find.text('Not sure'), findsNothing);
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Not sure'));
+    await tester.tap(find.text('Not sure'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('nobody else can use it in posts'), findsOneWidget);
+    expect(find.byType(CheckboxListTile), findsOneWidget);
+    // The server did not say that this phone may go to the website.
+    expect(find.text('Sell this song, beat or sound'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('chosen photos can be taken out again', (tester) async {
     final removed = <int>[];
     final pixel = base64Decode(

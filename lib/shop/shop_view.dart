@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
+import 'package:myapp/shop/digital_shop.dart';
 import 'package:myapp/shop/listing.dart';
 import 'package:myapp/shop/shop_filters.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -10,7 +13,7 @@ import 'package:myapp/widgets/post_grid.dart';
 
 /// Everything for sale, by category, with filters. Part of Discover.
 class ShopView extends StatefulWidget {
-  const ShopView({super.key, this.query = '', this.open, this.following});
+  const ShopView({super.key, this.query = '', this.open, this.following, this.music = DigitalShop.load});
 
   final String query;
 
@@ -19,6 +22,9 @@ class ShopView extends StatefulWidget {
 
   /// Who the person follows. Tests give their own.
   final Future<Set<String>> Function()? following;
+
+  /// Loads the music that is sold on the website. Tests give their own.
+  final DigitalLoader music;
 
   @override
   State<ShopView> createState() => _ShopViewState();
@@ -29,6 +35,9 @@ class _ShopViewState extends State<ShopView> {
   static const _depth = 120;
 
   ShopFilters _filters = const ShopFilters();
+
+  /// Whether this phone may be sent to the website, and whether its music shows.
+  bool _canMusic = false, _music = false;
   late FeedController _feed = _open();
 
   FeedController _open() {
@@ -58,7 +67,17 @@ class _ShopViewState extends State<ShopView> {
 
   void _refresh() => _feed.refresh();
 
+  Future<void> _askMusic() async {
+    try {
+      final site = (await widget.music(onlySite: true)).site;
+      if (mounted) setState(() => _canMusic = site != null);
+    } catch (e) {
+      debugPrint('Could not ask about music for sale: $e');
+    }
+  }
+
   void _use(ShopFilters filters) {
+    _music = false;
     _filters = filters;
     _restart();
   }
@@ -72,6 +91,7 @@ class _ShopViewState extends State<ShopView> {
   void initState() {
     super.initState();
     postAdded.addListener(_refresh);
+    unawaited(_askMusic());
   }
 
   @override
@@ -90,12 +110,41 @@ class _ShopViewState extends State<ShopView> {
   @override
   Widget build(BuildContext context) => Column(
         children: [
-          ShopBarFilters(filters: _filters, onChanged: _use, onMore: _chooseFilters),
+          ShopBarFilters(
+            filters: _filters,
+            onChanged: _use,
+            onMore: _chooseFilters,
+            music: _music,
+            onMusic: _canMusic ? () => setState(() => _music = true) : null,
+          ),
           Expanded(
-            child: ListenableBuilder(listenable: _feed, builder: (context, _) => _items(context)),
+            child: _music
+                ? DigitalGrid(query: widget.query, load: widget.music)
+                : ListenableBuilder(listenable: _feed, builder: (context, _) => _items(context)),
           ),
         ],
       );
+
+  /// Only above everything, as the filters are for things that get posted.
+  bool get _showsShelf => _canMusic && _filters.category == null && _filters.count == 0;
+
+  Widget _shelf() => DigitalShelf(
+        query: widget.query,
+        load: widget.music,
+        onAll: () => setState(() => _music = true),
+      );
+
+  Widget _nothing() {
+    final narrowed = _filters.count > 0 || _filters.category != null;
+    return EmptyState(
+      title: widget.query.isEmpty ? 'Nothing here yet' : 'No items for \u201c${widget.query}\u201d',
+      message: narrowed || widget.query.isNotEmpty
+          ? 'Try another word or fewer filters.'
+          : 'Items appear here as people list them.',
+      actionLabel: narrowed ? 'Clear filters' : null,
+      onAction: narrowed ? () => _use(const ShopFilters()) : null,
+    );
+  }
 
   Widget _items(BuildContext context) {
     if (_feed.isFresh) return const Center(child: OrbitLoader(size: 48));
@@ -110,15 +159,8 @@ class _ShopViewState extends State<ShopView> {
         );
       }
       if (_feed.done) {
-        final narrowed = _filters.count > 0 || _filters.category != null;
-        return EmptyState(
-          title: widget.query.isEmpty ? 'Nothing here yet' : 'No items for \u201c${widget.query}\u201d',
-          message: narrowed || widget.query.isNotEmpty
-              ? 'Try another word or fewer filters.'
-              : 'Items appear here as people list them.',
-          actionLabel: narrowed ? 'Clear filters' : null,
-          onAction: narrowed ? () => _use(const ShopFilters()) : null,
-        );
+        if (_showsShelf) return ListView(children: [_shelf(), _nothing()]);
+        return _nothing();
       }
     }
     return RefreshIndicator(
@@ -127,6 +169,7 @@ class _ShopViewState extends State<ShopView> {
         physics: const AlwaysScrollableScrollPhysics(),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
+          if (_showsShelf) SliverToBoxAdapter(child: _shelf()),
           ItemGrid(items: items, onOpen: (item) => openPost(context, item)),
           SliverFeedEnd(feed: _feed),
         ],
@@ -142,11 +185,37 @@ class ShopBarFilters extends StatelessWidget {
     required this.filters,
     required this.onChanged,
     required this.onMore,
+    this.music = false,
+    this.onMusic,
   });
 
   final ShopFilters filters;
   final ValueChanged<ShopFilters> onChanged;
   final VoidCallback onMore;
+
+  /// Whether the music from the website shows, and how to get there. Null when
+  /// this phone may not be sent there.
+  final bool music;
+  final VoidCallback? onMusic;
+
+  Widget _chip(BuildContext context, String label, bool selected, VoidCallback onTap) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: selected ? scheme.primary : scheme.onSurfaceVariant,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(44, 44),
+        ),
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Text(label),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -159,22 +228,14 @@ class ShopBarFilters extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
             child: Row(
               children: [
-                for (final category in <ItemCategory?>[null, ...ItemCategory.values])
-                  Semantics(
-                    selected: category == filters.category,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor:
-                            category == filters.category ? scheme.primary : scheme.onSurfaceVariant,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        minimumSize: const Size(44, 44),
-                      ),
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        onChanged(filters.inCategory(category));
-                      },
-                      child: Text(category?.label ?? 'Everything'),
-                    ),
+                _chip(context, 'Everything', !music && filters.category == null, () => onChanged(filters.inCategory(null))),
+                if (onMusic case final open?) _chip(context, 'Music and sounds', music, open),
+                for (final category in ItemCategory.values)
+                  _chip(
+                    context,
+                    category.label,
+                    !music && category == filters.category,
+                    () => onChanged(filters.inCategory(category)),
                   ),
               ],
             ),
