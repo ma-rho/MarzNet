@@ -267,6 +267,7 @@ class TagTiles extends StatelessWidget {
     required this.onChanged,
     required this.onPeople,
     required this.onItems,
+    this.onPlace,
     this.hasOwnSound = false,
   });
 
@@ -274,6 +275,9 @@ class TagTiles extends StatelessWidget {
   final ValueChanged<PostTags> onChanged;
   final VoidCallback onPeople;
   final VoidCallback onItems;
+
+  /// Puts them on the photos or the video, once there are some.
+  final VoidCallback? onPlace;
 
   /// Whether this is a video with only its own sound, which others could use.
   final bool hasOwnSound;
@@ -297,6 +301,13 @@ class TagTiles extends StatelessWidget {
       children: [
         tile(Icons.person_add_alt, 'Tag people', names, onPeople),
         tile(Icons.sell_outlined, 'Tag items', items, onItems),
+        if (onPlace != null)
+          tile(
+            Icons.control_camera,
+            'Place tags on it',
+            tags.spotsOn(10).isEmpty ? '' : '${tags.spotsOn(10).length} placed',
+            onPlace!,
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.chat_bubble_outline),
@@ -316,6 +327,29 @@ class TagTiles extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Opens the one person who is tagged, or a list of all of them.
+void showTaggedPeople(BuildContext context, List<String> uids) {
+  if (uids.length == 1) {
+    openProfile(context, uids.single);
+    return;
+  }
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (context) => SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        child: ListView(
+          shrinkWrap: true,
+          children: [for (final uid in uids) CreatorRow(key: ValueKey(uid), uid: uid)],
+        ),
+      ),
+    ),
+  );
 }
 
 /// "With ann, ben and 2 others", under a post.
@@ -341,28 +375,6 @@ class TaggedPeopleLine extends StatelessWidget {
     };
   }
 
-  void _open(BuildContext context) {
-    if (uids.length == 1) {
-      openProfile(context, uids.single);
-      return;
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-          child: ListView(
-            shrinkWrap: true,
-            children: [for (final uid in uids) CreatorRow(key: ValueKey(uid), uid: uid)],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final shown = uids.take(2).toList();
@@ -376,7 +388,7 @@ class TaggedPeopleLine extends StatelessWidget {
         return Semantics(
           button: true,
           child: InkWell(
-            onTap: () => _open(context),
+            onTap: () => showTaggedPeople(context, uids),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 36),
               child: Row(
@@ -409,42 +421,43 @@ class TaggedPeopleLine extends StatelessWidget {
   }
 }
 
+/// Every item in a post, each a tap away.
+void showTaggedItems(BuildContext context, List<String> ids) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(0, 4, 0, 12),
+                child: Text(
+                  'Items in this post',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                ),
+              ),
+              for (final id in ids)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: LinkedItem(key: ValueKey(id), itemId: id),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+
 /// The items a post shows. The first has a card; the rest are one tap away.
 class TaggedItems extends StatelessWidget {
   const TaggedItems({super.key, required this.ids, this.overVideo = false});
 
   final List<String> ids;
   final bool overVideo;
-
-  void _openAll(BuildContext context) => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (context) => SafeArea(
-          top: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(0, 4, 0, 12),
-                  child: Text(
-                    'Items in this post',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                for (final id in ids)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: LinkedItem(key: ValueKey(id), itemId: id),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
 
   @override
   Widget build(BuildContext context) => Column(
@@ -455,7 +468,7 @@ class TaggedItems extends StatelessWidget {
           if (ids.length > 1)
             TextButton(
               style: overVideo ? TextButton.styleFrom(foregroundColor: Colors.white) : null,
-              onPressed: () => _openAll(context),
+              onPressed: () => showTaggedItems(context, ids),
               child: Text('See all ${ids.length} items'),
             ),
         ],

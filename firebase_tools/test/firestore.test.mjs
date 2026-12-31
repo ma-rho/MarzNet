@@ -592,6 +592,11 @@ test('tags and comments: only the author chooses, and people can take themselves
   await assertFails(add('t2', { taggedPeople: ['ann'] }));
   await assertFails(add('t2', { taggedItems: many(6) }));
   await assertFails(add('t2', { commentsOff: 'yes' }));
+  const spots = (count) => Array.from({ length: count }, () => ({ kind: 'person', id: 'ben', media: 0, x: 0.5, y: 0.5 }));
+  await assertSucceeds(add('placed', { taggedPeople: ['ben'], spots: spots(40) }));
+  await assertFails(add('t2', { spots: spots(41) }));
+  await assertFails(add('t2', { spots: 'here' }));
+  await assertFails(updateDoc(doc(ann, 'posts/placed'), { spots: spots(1) }));
 
   // Whether others may use a video's sound is chosen here once, then through the server.
   await assertSucceeds(add('film', { reuseOff: true }));

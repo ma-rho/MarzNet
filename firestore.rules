@@ -249,6 +249,9 @@ service cloud.firestore {
         let items = request.resource.data.get('taggedItems', []);
         return people is list && people.size() <= 10 && !(request.auth.uid in people) &&
           items is list && items.size() <= 5 &&
+          // Where they sit on the pictures. The server takes out anything odd.
+          request.resource.data.get('spots', []) is list &&
+          request.resource.data.get('spots', []).size() <= 40 &&
           request.resource.data.get('commentsOff', false) is bool &&
           request.resource.data.get('reuseOff', false) is bool;
       }
@@ -289,7 +292,7 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly([
           'type', 'authorId', 'timestamp', 'likes', 'commentCount', 'caption',
           'media', 'mediaUrl', 'musicUrl', 'title', 'artist', 'productId',
-          'taggedPeople', 'taggedItems', 'commentsOff',
+          'taggedPeople', 'taggedItems', 'spots', 'commentsOff',
           'reuseOff'
         ]) &&
         validItem() && validTags();

@@ -2,18 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
+import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/swipe_away.dart';
+import 'package:myapp/widgets/tag_layer.dart';
 
 /// Opens [photos] full screen at [start]. Gives back the one last looked at.
-Future<int> openPhotos(BuildContext context, List<PostMedia> photos, {int start = 0}) async {
+Future<int> openPhotos(
+  BuildContext context,
+  List<PostMedia> photos, {
+  int start = 0,
+  List<TagSpot> spots = const [],
+}) async {
   final last = await Navigator.of(context).push(
     PageRouteBuilder<int>(
       fullscreenDialog: true,
       transitionDuration: const Duration(milliseconds: 180),
       reverseTransitionDuration: const Duration(milliseconds: 150),
-      pageBuilder: (_, __, ___) => PhotoViewerPage(photos: photos, start: start),
+      pageBuilder: (_, __, ___) => PhotoViewerPage(photos: photos, start: start, spots: spots),
       transitionsBuilder: (_, animation, __, child) =>
           FadeTransition(opacity: animation, child: child),
     ),
@@ -25,10 +32,18 @@ Future<int> openPhotos(BuildContext context, List<PostMedia> photos, {int start 
 /// swipe sideways for the next and down to close. One photo on its own also
 /// closes with a swipe to the left.
 class PhotoViewerPage extends StatefulWidget {
-  const PhotoViewerPage({super.key, required this.photos, this.start = 0});
+  const PhotoViewerPage({
+    super.key,
+    required this.photos,
+    this.start = 0,
+    this.spots = const [],
+  });
 
   final List<PostMedia> photos;
   final int start;
+
+  /// Tags that sit on them.
+  final List<TagSpot> spots;
 
   @override
   State<PhotoViewerPage> createState() => _PhotoViewerPageState();
@@ -55,7 +70,25 @@ class _PhotoViewerPageState extends State<PhotoViewerPage> {
     if ((before > 1) != (_fingers > 1)) setState(() {});
   }
 
-  Widget _photo(int index) => _ZoomablePhoto(
+  Widget _photo(int index) {
+    final spots = [for (final spot in widget.spots) if (spot.media == index) spot];
+    final photo = _zoomable(index);
+    if (spots.isEmpty) return photo;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        photo,
+        // They make way while someone looks closer.
+        if (!_zoomed && _fingers < 2)
+          TagLayer(
+            spots: spots,
+            place: (space) => pictureIn(widget.photos[index].shape, space, BoxFit.contain),
+          ),
+      ],
+    );
+  }
+
+  Widget _zoomable(int index) => _ZoomablePhoto(
         key: ValueKey(index),
         photo: widget.photos[index],
         label: widget.photos.length > 1 ? 'Photo ${index + 1} of ${widget.photos.length}' : 'Photo',
