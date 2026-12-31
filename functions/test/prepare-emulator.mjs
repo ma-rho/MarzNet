@@ -14,6 +14,7 @@ writeFileSync(here('.env.demo-marznet'), [
   'ROUTES_URL=http://127.0.0.1:5059',
   'STRIPE_URL=http://127.0.0.1:5058',
   'STRIPE_PUBLISHABLE_KEY=pk_test_marznet',
+  'SITE_URL=https://marznet.test',
   `TEST_APPLE_ROOT=${makeSigner().root}`,
   '',
 ].join('\n'));
