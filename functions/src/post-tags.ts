@@ -3,6 +3,7 @@ import { onDocumentCreated } from 'firebase-functions/firestore';
 import { id, InputError, type Input } from './input.js';
 import { mayAlert, mentionsIn, noteMentions, whoAllows } from './interactions.js';
 import { tell } from './notifications.js';
+import { audienceOf } from './privacy.js';
 import { db } from './sound-endpoints.js';
 
 // The app has the same limits in lib/services/post_tags.dart, and so do the rules.
@@ -48,6 +49,11 @@ export function readTags(input: Input, uid: string) {
   };
 }
 
+/** The post was deleted in the meantime, which is fine. */
+const goneAlready = (error: { code?: number }) => {
+  if (error.code !== 5) throw error;
+};
+
 /**
  * Takes tags off a new post that should not be there: people who blocked the
  * author or do not let them, and things that are not for sale. Links the people
@@ -59,6 +65,9 @@ export const postShared = onDocumentCreated({ document: 'posts/{id}', retry: tru
   const postId = event.params.id, author = String(first.authorId);
   const mentions = await mentionsIn(first.caption, author);
   const people: string[] = first.taggedPeople ?? [], items: string[] = first.taggedItems ?? [];
+  // An older app does not say who a post is for, or the account just changed.
+  const audience = first.type === 'product' ? 'everyone' : await audienceOf(author);
+  if (first.audience !== audience) await event.data!.ref.update({ audience }).catch(goneAlready);
   if (people.length === 0 && items.length === 0 && first.spots === undefined && Object.keys(mentions).length === 0) return;
 
   const some = async (refs: string[]) => refs.length === 0 ? [] : db().getAll(...refs.map((path) => db().doc(path)));

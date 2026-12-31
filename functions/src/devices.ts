@@ -4,6 +4,7 @@ import { endpoint } from './endpoint.js';
 import { InputError, oneOf } from './input.js';
 import { countToday } from './limits.js';
 import { tell } from './notifications.js';
+import { markOldPosts } from './privacy.js';
 
 const platforms = ['ios', 'android'] as const;
 const names = { ios: 'iPhone or iPad', android: 'Android phone' };
@@ -74,5 +75,6 @@ export const registerDevice = endpoint(async (uid, input) => {
       ...(!seen!.exists && { firstSeenAt: FieldValue.serverTimestamp() }),
     }, { merge: true });
   });
+  await markOldPosts();
   return {};
 });

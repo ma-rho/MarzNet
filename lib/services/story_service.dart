@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:myapp/services/media_upload_service.dart';
+import 'package:myapp/services/profile_service.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/post_service.dart' show ChosenFile, PostService, ShareProgress;
 import 'package:myapp/services/video_prep.dart';
@@ -183,13 +184,15 @@ class StoryService {
       'media': [media.toMap()],
     };
     try {
+      // A private account shows its stories to followers only.
+      final seenBy = await ProfileService.isPrivate(uid) ? StoryAudience.followers : audience;
       final record = _stories.doc(uid);
       final item = record.collection('items').doc();
       if (sound != null) {
         onProgress('Adding the sound', null);
         await PostService.shareWithSound('shareStory', item, {
           ...fields,
-          'audience': audience.name,
+          'audience': seenBy.name,
           'caption': caption,
           'sound': sound.toMap(),
         });
@@ -200,7 +203,7 @@ class StoryService {
       final batch = FirebaseFirestore.instance.batch()
         ..set(item, {
           ...fields,
-          'audience': audience.name,
+          'audience': seenBy.name,
           'caption': caption,
           'postedAt': FieldValue.serverTimestamp(),
         })
@@ -209,7 +212,7 @@ class StoryService {
           {
             'latestAt': FieldValue.serverTimestamp(),
             'items': {
-              item.id: {'at': FieldValue.serverTimestamp(), 'audience': audience.name},
+              item.id: {'at': FieldValue.serverTimestamp(), 'audience': seenBy.name},
             },
           },
           SetOptions(merge: true),

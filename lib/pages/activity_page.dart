@@ -7,6 +7,7 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/services/reads_service.dart';
+import 'package:myapp/settings/privacy_page.dart';
 import 'package:myapp/shop/open_order.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
@@ -237,6 +238,7 @@ class MessageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final order = message.orderId, post = message.postId;
+    final opens = order != null || post != null || message.asksToFollow;
     final row = Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
       child: Row(
@@ -272,7 +274,7 @@ class MessageRow extends StatelessWidget {
               ),
             ),
           ),
-          if (order != null || post != null)
+          if (opens)
             Padding(
               padding: const EdgeInsets.only(left: 8, top: 2),
               child: Icon(Icons.chevron_right, size: 20, color: scheme.onSurfaceVariant),
@@ -280,9 +282,13 @@ class MessageRow extends StatelessWidget {
         ],
       ),
     );
-    if (order == null && post == null) return row;
+    if (!opens) return row;
     return InkWell(
-      onTap: () => order != null ? openOrder(context, order) : openPostById(context, post!),
+      onTap: () => message.asksToFollow
+          ? openFollowRequests(context)
+          : order != null
+              ? openOrder(context, order)
+              : openPostById(context, post!),
       child: row,
     );
   }

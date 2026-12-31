@@ -2,7 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// What everyone can see about someone.
 class Profile {
-  const Profile({required this.username, this.name = '', this.bio = '', this.imageUrl});
+  const Profile({required this.username, this.name = '', this.bio = '', this.imageUrl, this.isPrivate = false});
 
   factory Profile.of(Map<String, dynamic> user) {
     String text(String field) => user[field] is String ? (user[field] as String).trim() : '';
@@ -11,6 +11,7 @@ class Profile {
       name: text('name'),
       bio: text('bio'),
       imageUrl: text('profilePicUrl').isEmpty ? null : text('profilePicUrl'),
+      isPrivate: user['private'] == true,
     );
   }
 
@@ -18,6 +19,9 @@ class Profile {
   final String name;
   final String bio;
   final String? imageUrl;
+
+  /// Only followers see what they share.
+  final bool isPrivate;
 }
 
 typedef ProfileStats = ({int posts, int followers, int following});
@@ -34,20 +38,25 @@ abstract final class ProfileService {
 
   /// Counted by the database, so a popular profile costs a few reads and not
   /// one for every follower and post.
-  static Future<ProfileStats> stats(String uid) async {
+  ///
+  /// [all] is for themselves and their followers.
+  static Future<ProfileStats> stats(String uid, {required bool all}) async {
     Future<int> count(Query<Map<String, dynamic>> query) async =>
         (await query.count().get()).count ?? 0;
+    final theirs = FirebaseFirestore.instance
+        .collection('posts')
+        .where('authorId', isEqualTo: uid)
+        // Leaves out stories from before they had their own place.
+        .where('type', whereIn: const ['main_post', 'video', 'music', 'product']);
     final (posts, followers, following) = await (
-      count(
-        FirebaseFirestore.instance
-            .collection('posts')
-            .where('authorId', isEqualTo: uid)
-            // Leaves out stories from before they had their own place.
-            .where('type', whereIn: const ['main_post', 'video', 'music', 'product']),
-      ),
+      count(all ? theirs : theirs.where('audience', isEqualTo: 'everyone')),
       count(_user(uid).collection('followers')),
       count(_user(uid).collection('following')),
     ).wait;
     return (posts: posts, followers: followers, following: following);
   }
+
+  /// Whether [uid]'s own new posts are for followers only.
+  static Future<bool> isPrivate(String uid) async =>
+      (await _user(uid).get()).data()?['private'] == true;
 }

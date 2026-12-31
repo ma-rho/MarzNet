@@ -12,6 +12,7 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/server.dart';
+import 'package:myapp/settings/privacy_page.dart';
 import 'package:myapp/settings/profile_menu.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/linked_item.dart' show itemName;
@@ -63,6 +64,11 @@ class YourActivityPage extends StatelessWidget {
             icon: Icons.tune,
             title: 'How others can interact with you',
             onTap: () => open(const InteractionsPage()),
+          ),
+          MenuEntry(
+            icon: Icons.person_add_alt,
+            title: 'Follow requests',
+            onTap: () => openFollowRequests(context),
           ),
           const MenuHeading('Your account'),
           MenuEntry(
@@ -393,7 +399,7 @@ class YourTagsPage extends StatelessWidget {
       body: me == null
           ? const SizedBox.shrink()
           : ActivityList<FeedPost>(
-              open: () => _posts(tagging(me)),
+              open: () => _posts(tagging(me, all: true)),
               emptyTitle: 'No tags yet',
               emptyMessage: 'Posts that others tag you in show up here.',
               row: (context, post, takeOut) => PostRow(

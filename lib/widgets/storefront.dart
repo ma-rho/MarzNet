@@ -79,6 +79,8 @@ class _StorefrontState extends State<Storefront> {
   final _refreshed = ValueNotifier(0);
   ProfileStats? _stats;
   late bool _follows = FollowService.instance.follows(widget.uid);
+  bool get _seesAll => widget.isOwn || _follows;
+  bool _askedBefore = false;
 
   @override
   void initState() {
@@ -100,7 +102,7 @@ class _StorefrontState extends State<Storefront> {
 
   Future<void> _count() async {
     try {
-      final stats = await ProfileService.stats(widget.uid);
+      final stats = await ProfileService.stats(widget.uid, all: _seesAll);
       if (mounted) setState(() => _stats = stats);
     } catch (e) {
       // The old numbers, or none, are better than an error here.
@@ -113,6 +115,7 @@ class _StorefrontState extends State<Storefront> {
     final follows = FollowService.instance.follows(widget.uid);
     if (!widget.isOwn && follows == _follows) return;
     _follows = follows;
+    if (!widget.isOwn && mounted) setState(() {});
     _count();
   }
 
@@ -124,9 +127,10 @@ class _StorefrontState extends State<Storefront> {
   FeedController _feed(StorefrontTab tab) => FeedController(
         () async => MergedPager(
           switch (tab) {
-            StorefrontTab.tagged => tagging(widget.uid),
-            _ when tab.type == null => postsBy([widget.uid]),
-            _ => ofTypeBy(widget.uid, tab.type!),
+            StorefrontTab.tagged => tagging(widget.uid, all: widget.isOwn),
+            _ when tab.type == null =>
+              postsBy([widget.uid], whole: {if (_seesAll) widget.uid}),
+            _ => ofTypeBy(widget.uid, tab.type!, all: _seesAll),
           },
           pageSize: 24,
           showPaused: widget.isOwn,
@@ -156,20 +160,51 @@ class _StorefrontState extends State<Storefront> {
                   : 'The account may have been closed.',
             );
           }
+          final header = ProfileHeader(
+            profile: profile,
+            stats: _stats,
+            actions: widget.actions,
+            onFollowers: () => _openPeople('followers'),
+            onFollowing: () => _openPeople('following'),
+          );
+          if (profile.isPrivate && !_seesAll) {
+            if (!_askedBefore) {
+              _askedBefore = true;
+              FollowService.instance.checkAsked(widget.uid);
+            }
+            return PrivateProfile(header: header);
+          }
           return StorefrontView(
+            // Following someone can show more, so that starts afresh.
+            key: ValueKey(_seesAll),
             isOwn: widget.isOwn,
             openFeed: _feed,
             refreshed: _refreshed,
             onRefresh: _refresh,
-            header: ProfileHeader(
-              profile: profile,
-              stats: _stats,
-              actions: widget.actions,
-              onFollowers: () => _openPeople('followers'),
-              onFollowing: () => _openPeople('following'),
-            ),
+            header: header,
           );
         },
+      );
+}
+
+/// What someone sees of a private account that they do not follow.
+class PrivateProfile extends StatelessWidget {
+  const PrivateProfile({super.key, required this.header});
+
+  final Widget header;
+
+  @override
+  Widget build(BuildContext context) => CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(child: header),
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: EmptyState(
+              title: 'This account is private',
+              message: 'Ask to follow them to see what they share.',
+            ),
+          ),
+        ],
       );
 }
 
@@ -442,9 +477,20 @@ class ProfileHeader extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Text(
-            profile.username,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  profile.username,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (profile.isPrivate)
+                const Padding(
+                  padding: EdgeInsets.only(left: 6),
+                  child: Icon(Icons.lock_outline, size: 18, semanticLabel: 'Private account'),
+                ),
+            ],
           ),
           if (profile.name.isNotEmpty && profile.name != profile.username)
             Text(

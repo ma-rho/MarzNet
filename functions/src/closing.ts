@@ -82,7 +82,7 @@ export async function closeNow(uid: string) {
     if (!(await transaction.get(ref)).exists) transaction.create(ref, { state: 'waiting', askedAt: Timestamp.now() });
   });
   // Before looking, so that no new order arrives in between.
-  await pauseSelling(uid, true);
+  await pauseSelling(uid, { closing: true });
   const open = await whatIsOpen(uid);
   const now = mayClose(open, Date.now(), Date.now());
   if (now) await start(ref);
@@ -102,7 +102,7 @@ export async function keepNow(uid: string) {
     if (closing && closing.state !== 'waiting') throw new HttpsError('failed-precondition', 'Your account is already being deleted.');
     transaction.delete(ref);
   });
-  await pauseSelling(uid, false);
+  await pauseSelling(uid, { closing: false });
 }
 
 const start = (ref: DocumentReference) => db().runTransaction(async (transaction) => {
@@ -237,6 +237,7 @@ export async function erase(uid: string) {
   await each(person.collection('mentions'), (one) => unmention(uid, String(one.data().postId), one.data().commentId));
   await each(db().collectionGroup('mentions').where('by', '==', uid), remove);
   await each(person.collection('following'), ({ id }) => db().doc(`users/${id}/followers/${uid}`).delete());
+  await each(db().collectionGroup('followRequests').where('from', '==', uid), remove);
   await each(person.collection('followers'), ({ id }) => db().doc(`users/${id}/following/${uid}`).delete());
   await each(db().collection('chats').where('participants', 'array-contains', uid), (chat) => leaveChat(chat, uid));
 

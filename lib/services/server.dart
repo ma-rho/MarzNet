@@ -295,6 +295,16 @@ class Server {
 
   static Future<void> keepAccount() => _call('keepAccount', const {});
 
+  /// Makes the account private or public. When things are still for sale it
+  /// stays public and says how many, unless [unlist] takes them off sale.
+  static Future<({bool isPrivate, int forSale})> setPrivate(bool on, {bool unlist = false}) async {
+    final done = await _call('setPrivate', {'private': on, if (unlist) 'unlist': true});
+    return (isPrivate: done['private'] == true, forSale: (done['forSale'] as num).toInt());
+  }
+
+  static Future<void> answerFollow(String uid, {required bool accept}) =>
+      _call('answerFollow', {'from': uid, 'accept': accept});
+
   /// Which of [people] let this person tag them.
   static Future<Set<String>> canTag(List<String> people) async => {
         for (final uid in (await _call('canTag', {'people': people}))['people'] as List) '$uid',

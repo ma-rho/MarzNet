@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/follow_service.dart';
 import 'package:myapp/shop/item_page.dart';
 import 'package:myapp/widgets/create_button.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -42,7 +43,12 @@ class PostDetailPage extends StatefulWidget {
 class _PostDetailPageState extends State<PostDetailPage> {
   late final _more = FeedController(
     () async => MergedPager(
-      postsBy([widget.post.authorId]),
+      postsBy(
+        [widget.post.authorId],
+        whole: {
+          if (FollowService.instance.seesAll(widget.post.authorId)) widget.post.authorId,
+        },
+      ),
       keep: (post) => !post.isStory && post.id != widget.post.id,
     ),
   )..loadMore();

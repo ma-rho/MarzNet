@@ -56,51 +56,54 @@ PostSource _query(Query<Map<String, dynamic>> query) => (after, limit) async {
       return [for (final doc in (await page.get()).docs) FeedPost.of(doc)];
     };
 
+Query<Map<String, dynamic>> get _posts => FirebaseFirestore.instance.collection('posts');
+
+/// Posts that anyone may see. The security rules refuse a search that could
+/// find the posts of a private account, so it has to say this itself.
+Query<Map<String, dynamic>> _public(Query<Map<String, dynamic>> query) =>
+    query.where('audience', isEqualTo: 'everyone');
+
 /// Everyone's posts.
-List<PostSource> everyone() => [_query(FirebaseFirestore.instance.collection('posts'))];
+List<PostSource> everyone() => [_query(_public(_posts))];
 
 /// Everyone's posts of one [type], such as "video".
 List<PostSource> ofType(String type) =>
-    [_query(FirebaseFirestore.instance.collection('posts').where('type', isEqualTo: type))];
+    [_query(_public(_posts.where('type', isEqualTo: type)))];
 
-/// Posts that [uid] was tagged in.
-List<PostSource> tagging(String uid) => [
-      _query(
-        FirebaseFirestore.instance.collection('posts').where('taggedPeople', arrayContains: uid),
-      ),
-    ];
+/// Posts that [uid] was tagged in. [all] is for themselves.
+List<PostSource> tagging(String uid, {bool all = false}) {
+  final tagged = _posts.where('taggedPeople', arrayContains: uid);
+  return [_query(all ? tagged : _public(tagged))];
+}
 
 /// Posts that [uid] likes, the newest post first.
 List<PostSource> likedBy(String uid) =>
-    [_query(FirebaseFirestore.instance.collection('posts').where('likes', arrayContains: uid))];
+    [_query(_public(_posts.where('likes', arrayContains: uid)))];
 
 /// Everyone's posts with one sound from the library.
-List<PostSource> withSound(String soundId) => [
-      _query(
-        FirebaseFirestore.instance.collection('posts').where('sound.id', isEqualTo: soundId),
-      ),
-    ];
+List<PostSource> withSound(String soundId) =>
+    [_query(_public(_posts.where('sound.id', isEqualTo: soundId)))];
 
-/// One person's posts of one [type], such as "video".
-List<PostSource> ofTypeBy(String author, String type) => [
-      _query(
-        FirebaseFirestore.instance
-            .collection('posts')
-            .where('authorId', isEqualTo: author)
-            .where('type', isEqualTo: type),
-      ),
-    ];
+/// One person's posts of one [type], such as "video". [all] is for themselves
+/// and their followers. Things for sale are for everyone.
+List<PostSource> ofTypeBy(String author, String type, {bool all = false}) {
+  final posts = _posts.where('authorId', isEqualTo: author).where('type', isEqualTo: type);
+  return [_query(all || type == 'product' ? posts : _public(posts))];
+}
 
 /// Posts by [authors]. Firestore takes 30 people a query, so there may be
 /// several.
-List<PostSource> postsBy(Iterable<String> authors) {
-  final ids = authors.toList();
+///
+/// Those in [whole] show everything, as this person follows them or is them.
+/// Each has a query of their own, which the security rules ask for.
+List<PostSource> postsBy(Iterable<String> authors, {Set<String> whole = const {}}) {
+  final ids = [for (final uid in authors) if (!whole.contains(uid)) uid];
   return [
+    for (final uid in authors)
+      if (whole.contains(uid)) _query(_posts.where('authorId', isEqualTo: uid)),
     for (var i = 0; i < ids.length; i += 30)
       _query(
-        FirebaseFirestore.instance
-            .collection('posts')
-            .where('authorId', whereIn: ids.sublist(i, math.min(i + 30, ids.length))),
+        _public(_posts.where('authorId', whereIn: ids.sublist(i, math.min(i + 30, ids.length)))),
       ),
   ];
 }

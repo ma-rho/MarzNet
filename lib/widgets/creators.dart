@@ -45,13 +45,20 @@ class FollowButton extends StatelessWidget {
       listenable: FollowService.instance,
       builder: (context, _) {
         final follows = FollowService.instance.follows(uid);
+        final asked = FollowService.instance.asked(uid);
         if (compact) {
           return follows
               ? const SizedBox.shrink()
-              : TextButton(onPressed: () => _toggle(context), child: const Text('Follow'));
+              : TextButton(
+                  onPressed: () => _toggle(context),
+                  child: Text(asked ? 'Requested' : 'Follow'),
+                );
         }
-        return follows
-            ? OutlinedButton(onPressed: () => _toggle(context), child: const Text('Following'))
+        return follows || asked
+            ? OutlinedButton(
+                onPressed: () => _toggle(context),
+                child: Text(follows ? 'Following' : 'Requested'),
+              )
             : FilledButton(onPressed: () => _toggle(context), child: const Text('Follow'));
       },
     );

@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/video_feed_page.dart';
@@ -8,6 +7,7 @@ import 'package:myapp/services/people.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
+import 'package:myapp/settings/your_activity_page.dart' show PostRow;
 import 'package:myapp/sounds/post_sound.dart';
 import 'package:myapp/sounds/sound.dart';
 import 'package:myapp/sounds/sound_page.dart';
@@ -33,9 +33,9 @@ Future<SharedView?> loadShared(SharedThing thing) async {
         ? null
         : viewOfSound(sound);
   }
-  final doc = await FirebaseFirestore.instance.collection('posts').doc(thing.id).get();
-  if (!doc.exists) return null;
-  final post = FeedPost.of(doc);
+  // Also null when it is for the followers of a private account.
+  final post = await PostRow.loadPost(thing.id);
+  if (post == null) return null;
   if (blockedPeople.value.contains(post.authorId)) return null;
   return viewOfPost(post, (await People.instance.load(post.authorId)).name);
 }

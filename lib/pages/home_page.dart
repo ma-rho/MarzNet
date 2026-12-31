@@ -54,7 +54,10 @@ class _HomePageState extends State<HomePage> {
 
   late final _followingFeed = FeedController(() async {
     _followedInFeed = await FollowService.instance.load();
-    return MergedPager(postsBy(_followedInFeed), keep: (post) => !post.isStory);
+    return MergedPager(
+      postsBy(_followedInFeed, whole: await FollowService.privateAmong(_followedInFeed)),
+      keep: (post) => !post.isStory,
+    );
   });
 
   FeedController get _feed => _following ? _followingFeed : _forYouFeed;

@@ -62,7 +62,7 @@ const recordOf = (uid: string, postId: string, commentId?: string) =>
   db().doc(`users/${uid}/mentions/${commentId ? `${postId}_${commentId}` : postId}`);
 
 /** Whether this person may still send alerts today. The post or comment stays in any case. */
-export async function mayAlert(uid: string, what: 'tagged' | 'mentioned') {
+export async function mayAlert(uid: string, what: 'tagged' | 'mentioned' | 'asked') {
   return countToday(uid, what, 50, 'Too many').then(() => true, (error) => {
     if (error instanceof HttpsError) return false;
     throw error;
@@ -148,6 +148,7 @@ export const profileChanged = onDocumentUpdated({ document: 'users/{uid}', maxIn
     ...(['username', 'name'] as const).flatMap((what) =>
       before[what] !== after[what] ? [{ what, from: String(before[what] ?? ''), to: String(after[what] ?? '') }] : []),
     ...(['bio', 'profilePicUrl'] as const).flatMap((what) => (before[what] ?? '') !== (after[what] ?? '') ? [{ what }] : []),
+    ...((before.private === true) !== (after.private === true) ? [{ what: 'private', from: '', to: String(after.private === true) }] : []),
   ];
   const batch = db().batch();
   // The event's own ID, so running twice keeps one entry.

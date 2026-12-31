@@ -53,13 +53,13 @@ async function change(uid: string, now: DocumentData) {
   await db.runTransaction(async (tx) => {
     const seller: DocumentData = { ...(await tx.get(recordOf(uid))).data(), ...now };
     tx.set(recordOf(uid), now, { merge: true });
-    tx.set(db.doc(`sellers/${uid}`), { canSell: seller.checksPassed === true && hasAgreed(seller) && seller.closing !== true }, { merge: true });
+    tx.set(db.doc(`sellers/${uid}`), { canSell: seller.checksPassed === true && hasAgreed(seller) && seller.closing !== true && seller.hidden !== true }, { merge: true });
   });
 }
 
-/** Takes a seller's items off sale while their account waits to be deleted, or puts them back. */
-export async function pauseSelling(uid: string, closing: boolean) {
-  if ((await recordOf(uid).get()).exists) await change(uid, { closing });
+/** Stops people buying from someone while their account waits to be deleted or is private, or lets them again. */
+export async function pauseSelling(uid: string, why: { closing: boolean } | { hidden: boolean }) {
+  if ((await recordOf(uid).get()).exists) await change(uid, why);
 }
 
 /** Copies what Stripe says about a seller. */
