@@ -707,14 +707,15 @@ class _AddMusicPageState extends State<AddMusicPage> {
   }
 
   Future<void> _send() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null || _step != null) return;
+    if (_step != null) return;
     final allowed = {for (final one in widget.desk.licences[_kind]!) one.id};
     final prices = PriceFields.read({
       for (final MapEntry(:key, :value) in _prices.entries)
         if (allowed.contains(key)) key: value,
     });
     if (_missing(prices) case final missing?) return setState(() => _error = missing);
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return setState(() => _error = 'Sign in first.');
     setState(() {
       _error = null;
       _step = 'Sending the files';

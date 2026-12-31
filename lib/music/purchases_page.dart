@@ -12,7 +12,7 @@ import 'package:myapp/web/browser.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
 
-String dayOf(DateTime? time) => time == null ? '' : DateFormat('d MMMM y', 'en_GB').format(time);
+String dayOf(DateTime? time) => time == null ? '' : DateFormat('d MMMM y').format(time);
 
 /// Saves a licence that the server made, as a PDF.
 void saveLicence(Map<String, dynamic> made) => Browser.saveFile(

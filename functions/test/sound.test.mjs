@@ -18,6 +18,7 @@ const beat = {
   title: 'Night drive', artist: 'Lo Waves', kind: 'beat', genre: 'lofi', moods: ['calm', 'calm'],
   rightsHolder: 'Ann Adeyemi', collecting: 'no', confirmed: true, allowReuse: true, allowCommercial: false, maxClipSeconds: 30,
 };
+const soundOf = async (file) => { const { seconds, hasSound } = await lookAt(file); return { seconds, hasSound }; };
 const refuse = (change, words, options) => assert.throws(() => readSound({ ...beat, ...change }, 'ann', options), words);
 
 test('a sound needs a title, an owner and a clear promise', () => {
@@ -169,7 +170,7 @@ test('a sound joins a video without touching the picture', async () => {
     '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac');
   const quiet = make('quiet.mp4', '-i', video, '-an', '-c', 'copy');
   const tune = make('tune.m4a', '-f', 'lavfi', '-i', 'sine=f=1500:d=20');
-  assert.deepEqual(await lookAt(video), { seconds: 6, hasSound: true });
+  assert.deepEqual(await soundOf(video), { seconds: 6, hasSound: true });
   assert.equal((await lookAt(quiet)).hasSound, false);
   await assert.rejects(lookAt(tune), /video could not/);
   const mixed = join(folder, 'mixed.mp4');
@@ -194,7 +195,7 @@ test('a video gives up its sound, and can be shared without it', async () => {
   assert.ok(Math.abs((await measure(own)).seconds - 4) < 0.2);
   assert.ok(loud(own, 700, 1, 2) - loud(own, 2500, 1, 2) > 25, 'the same tune');
   await muteVideo(video, silent);
-  assert.deepEqual(await lookAt(silent), { seconds: 4, hasSound: false });
+  assert.deepEqual(await soundOf(silent), { seconds: 4, hasSound: false });
   assert.equal(pictureOf(silent), pictureOf(video));
 });
 
