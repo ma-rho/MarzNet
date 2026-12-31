@@ -663,6 +663,23 @@ test('private accounts: posts, comments and follows are for followers', async ()
   }
 });
 
+test('reviews are public, apart from a private account, and only the server writes them', async () => {
+  const review = { about: 'ann', role: 'seller', by: 'ben', stars: 5, topics: [], words: 'Great', at: Timestamp.now() };
+  await env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), 'reviews/r1'), review));
+  const about = (db) => getDocs(query(collection(db, 'reviews'), where('about', '==', 'ann'), where('role', '==', 'seller')));
+  await assertSucceeds(about(guest));
+  await assertFails(getDocs(collection(guest, 'reviews')));
+  for (const db of [ann, ben]) {
+    await assertFails(setDoc(doc(db, 'reviews/r2'), review));
+    await assertFails(updateDoc(doc(db, 'reviews/r1'), { stars: 1 }));
+    await assertFails(deleteDoc(doc(db, 'reviews/r1')));
+  }
+  await assertFails(updateDoc(doc(ann, 'users/ann'), { rating: { seller: { count: 9, total: 45 } } }));
+  await env.withSecurityRulesDisabled((admin) => updateDoc(doc(admin.firestore(), 'users/ann'), { private: true }));
+  await assertFails(about(eve));
+  await assertSucceeds(about(ann));
+});
+
 test('who can tag and mention someone is theirs to choose, and their activity is private', async () => {
   const choice = (db, uid, value) => setDoc(doc(db, `users/${uid}/private/interactions`), value);
   await assertSucceeds(choice(ann, 'ann', { tag: 'followers', mention: 'nobody' }));

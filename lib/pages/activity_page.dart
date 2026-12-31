@@ -9,6 +9,7 @@ import 'package:myapp/services/price.dart';
 import 'package:myapp/services/reads_service.dart';
 import 'package:myapp/settings/privacy_page.dart';
 import 'package:myapp/shop/open_order.dart';
+import 'package:myapp/shop/reviews_page.dart';
 import 'package:myapp/widgets/caption.dart';
 import 'package:myapp/widgets/creators.dart';
 import 'package:myapp/widgets/marz_icon.dart';
@@ -238,7 +239,7 @@ class MessageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final order = message.orderId, post = message.postId;
-    final opens = order != null || post != null || message.asksToFollow;
+    final opens = order != null || post != null || message.asksToFollow || message.isReview;
     final row = Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
       child: Row(
@@ -286,9 +287,11 @@ class MessageRow extends StatelessWidget {
     return InkWell(
       onTap: () => message.asksToFollow
           ? openFollowRequests(context)
-          : order != null
-              ? openOrder(context, order)
-              : openPostById(context, post!),
+          : message.isReview
+              ? openMyReviews(context)
+              : order != null
+                  ? openOrder(context, order)
+                  : openPostById(context, post!),
       child: row,
     );
   }

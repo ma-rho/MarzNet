@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/chat_page.dart';
 import 'package:myapp/services/photos.dart';
+import 'package:myapp/services/reviews.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/address.dart';
 import 'package:myapp/shop/delivery.dart';
@@ -16,6 +17,7 @@ import 'package:myapp/shop/label.dart';
 import 'package:myapp/shop/live_delivery.dart';
 import 'package:myapp/shop/local_delivery.dart';
 import 'package:myapp/shop/locker.dart';
+import 'package:myapp/shop/reviews_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -82,6 +84,8 @@ class Order {
     this.cancelledByBank = false,
     this.bankIsChecking = false,
     this.at,
+    this.deliveredAt,
+    this.reviewed = const {},
   });
 
   factory Order.read(Map<String, dynamic> data, {String id = ''}) {
@@ -146,6 +150,15 @@ class Order {
       refunded: refund is Map && refund['status'] == 'done',
       trackingUrl: link != null && link.isScheme('https') ? link : null,
       at: at is Timestamp ? at.toDate() : null,
+      deliveredAt: switch (data['deliveredAt']) {
+        final Timestamp time => time.toDate(),
+        _ => null,
+      },
+      reviewed: {
+        if (data['reviewed'] case final Map<Object?, Object?> sides)
+          for (final side in sides.entries)
+            if (side.value == true) '${side.key}',
+      },
     );
   }
 
@@ -213,6 +226,19 @@ class Order {
   /// Whether the seller's money has to wait.
   bool get onHold => hasProblem || bankIsChecking;
   final DateTime? at;
+  final DateTime? deliveredAt;
+
+  /// Who left a review already: "buyer", "seller" or both.
+  final Set<String> reviewed;
+
+  /// Whether this side can still leave one. The server decides in the end.
+  bool canReview({required bool selling, required DateTime now}) =>
+      step == OrderStep.delivered &&
+      !onHold &&
+      !refunded &&
+      deliveredAt != null &&
+      now.difference(deliveredAt!).inDays < 90 &&
+      !reviewed.contains(selling ? 'seller' : 'buyer');
 
   int get totalPence => itemsPence + feePence + deliveryPence;
 
@@ -586,6 +612,21 @@ class _OrderPageState extends State<OrderPage> {
     if (reason != null && mounted) await _do(() => widget.cancel(order.id, reason));
   }
 
+  Future<void> _review() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final sent = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => LeaveReviewPage(
+          orderId: order.id,
+          about: selling ? ReviewRole.buyer : ReviewRole.seller,
+        ),
+      ),
+    );
+    if (sent == true) {
+      messenger.showSnackBar(const SnackBar(content: Text('Thank you for your review.')));
+    }
+  }
+
   Future<void> _haveIt() async {
     final sure = await showDialog<bool>(
       context: context,
@@ -714,6 +755,14 @@ class _OrderPageState extends State<OrderPage> {
                 ),
               ),
           ],
+          if (order.canReview(selling: selling, now: DateTime.now()))
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: PrimaryButton(
+                label: selling ? 'Review the buyer' : 'Review the seller',
+                onPressed: _busy ? null : _review,
+              ),
+            ),
           if (!selling && order.buyerConfirms && !order.hasProblem && step.rank >= 0 && step != OrderStep.delivered)
             Padding(
               padding: const EdgeInsets.only(top: 16),

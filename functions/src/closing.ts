@@ -238,6 +238,10 @@ export async function erase(uid: string) {
   await each(db().collectionGroup('mentions').where('by', '==', uid), remove);
   await each(person.collection('following'), ({ id }) => db().doc(`users/${id}/followers/${uid}`).delete());
   await each(db().collectionGroup('followRequests').where('from', '==', uid), remove);
+  // Their stars still count for the people they reviewed, but no longer say who gave them.
+  const reviews = db().collection('reviews');
+  await each(reviews.where('about', '==', uid), remove);
+  await each(reviews.where('by', '==', uid), ({ ref }) => ref.update({ by: '', words: '' }));
   await each(person.collection('followers'), ({ id }) => db().doc(`users/${id}/following/${uid}`).delete());
   await each(db().collection('chats').where('participants', 'array-contains', uid), (chat) => leaveChat(chat, uid));
 

@@ -13,6 +13,7 @@ class AccountMessage {
     this.orderId,
     this.postId,
     this.asksToFollow = false,
+    this.isReview = false,
   });
 
   factory AccountMessage.read(Map<String, dynamic> data) => AccountMessage(
@@ -25,6 +26,7 @@ class AccountMessage {
         orderId: data['orderId'] is String ? data['orderId'] as String : null,
         postId: data['postId'] is String ? data['postId'] as String : null,
         asksToFollow: data['kind'] == 'follow',
+        isReview: data['kind'] == 'review',
       );
 
   final String title;
@@ -37,6 +39,9 @@ class AccountMessage {
 
   /// Someone would like to follow this private account.
   final bool asksToFollow;
+
+  /// Someone left them a review.
+  final bool isReview;
 }
 
 typedef ActivityComment = ({FeedPost post, String authorId, String text, DateTime postedAt});

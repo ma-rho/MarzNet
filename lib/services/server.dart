@@ -305,6 +305,15 @@ class Server {
   static Future<void> answerFollow(String uid, {required bool accept}) =>
       _call('answerFollow', {'from': uid, 'accept': accept});
 
+  /// Leaves stars for the other person in a finished order.
+  static Future<void> leaveReview(
+    String orderId, {
+    required int stars,
+    required List<String> topics,
+    required String words,
+  }) =>
+      _call('leaveReview', {'orderId': orderId, 'stars': stars, 'topics': topics, 'words': words});
+
   /// Which of [people] let this person tag them.
   static Future<Set<String>> canTag(List<String> people) async => {
         for (final uid in (await _call('canTag', {'people': people}))['people'] as List) '$uid',

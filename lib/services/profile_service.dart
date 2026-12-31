@@ -1,8 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:myapp/services/reviews.dart';
 
 /// What everyone can see about someone.
 class Profile {
-  const Profile({required this.username, this.name = '', this.bio = '', this.imageUrl, this.isPrivate = false});
+  const Profile({required this.username, this.name = '', this.bio = '', this.imageUrl, this.isPrivate = false, this.ratings = const {}});
 
   factory Profile.of(Map<String, dynamic> user) {
     String text(String field) => user[field] is String ? (user[field] as String).trim() : '';
@@ -12,6 +13,10 @@ class Profile {
       bio: text('bio'),
       imageUrl: text('profilePicUrl').isEmpty ? null : text('profilePicUrl'),
       isPrivate: user['private'] == true,
+      ratings: {
+        for (final role in ReviewRole.values)
+          role: Rating.of(user['rating'] is Map ? (user['rating'] as Map)[role.name] : null),
+      },
     );
   }
 
@@ -22,6 +27,9 @@ class Profile {
 
   /// Only followers see what they share.
   final bool isPrivate;
+
+  /// The stars others gave them, as a seller and as a buyer.
+  final Map<ReviewRole, Rating> ratings;
 }
 
 typedef ProfileStats = ({int posts, int followers, int following});

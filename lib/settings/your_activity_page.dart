@@ -417,7 +417,7 @@ class YourTagsPage extends StatelessWidget {
 }
 
 /// Pages through a query, newest first.
-NextPage<QueryDocumentSnapshot<Map<String, dynamic>>> _docs(Query<Map<String, dynamic>> query) {
+NextPage<QueryDocumentSnapshot<Map<String, dynamic>>> docPages(Query<Map<String, dynamic>> query) {
   const size = 20;
   QueryDocumentSnapshot<Map<String, dynamic>>? last;
   return () async {
@@ -440,7 +440,7 @@ class YourCommentsPage extends StatelessWidget {
       body: me == null
           ? const SizedBox.shrink()
           : ActivityList<QueryDocumentSnapshot<Map<String, dynamic>>>(
-              open: () => _docs(
+              open: () => docPages(
                 FirebaseFirestore.instance
                     .collectionGroup('comments')
                     .where('authorId', isEqualTo: me)
@@ -526,7 +526,7 @@ class MentionsPage extends StatelessWidget {
           ? const SizedBox.shrink()
           : ActivityList<(Mention, String?)>(
               open: () {
-                final next = _docs(
+                final next = docPages(
                   FirebaseFirestore.instance
                       .collection('users')
                       .doc(me)

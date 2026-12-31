@@ -348,6 +348,45 @@ test('people choose who can tag and mention them, and can take themselves off', 
   assert.deepEqual([renamed.from, renamed.to], ['open', 'opened']);
 });
 
+test('each side of a finished order leaves one review', async () => {
+  const kim = await visitor('kim'), lee = await visitor('lee');
+  try {
+    const order = db.doc('orders/kim-order'), read = async (path) => (await db.doc(path).get()).data();
+    const now = () => new Date();
+    await order.set({ sellerId: kim.uid, buyerId: lee.uid, status: 'on_the_way' });
+    const good = { orderId: 'kim-order', stars: 4, topics: ['described', 'packing', 'packing'], words: '  Lovely.  ' };
+    await fails(guest.call('leaveReview', good), 'unauthenticated');
+    await fails(ben.call('leaveReview', good), 'not-found');
+    await fails(lee.call('leaveReview', good), 'failed-precondition', /once the order is delivered/);
+    await order.update({ status: 'delivered', deliveredAt: now(), problem: { open: true } });
+    await fails(lee.call('leaveReview', good), 'failed-precondition', /settled/);
+    await order.update({ problem: { open: false }, refund: { status: 'done' } });
+    await fails(lee.call('leaveReview', good), 'failed-precondition', /refunded/);
+    await order.set({ sellerId: kim.uid, buyerId: lee.uid, status: 'delivered', deliveredAt: new Date(Date.now() - 91 * 86_400_000) });
+    await fails(lee.call('leaveReview', good), 'failed-precondition', /90 days/);
+    await order.update({ deliveredAt: now() });
+    for (const stars of [0, 6, 4.5, '5']) await fails(lee.call('leaveReview', { ...good, stars }), 'invalid-argument');
+    await fails(lee.call('leaveReview', { ...good, topics: ['looks'] }), 'invalid-argument');
+
+    await lee.call('leaveReview', good);
+    await fails(lee.call('leaveReview', { ...good, stars: 1 }), 'failed-precondition', /already/);
+    await kim.call('leaveReview', { orderId: 'kim-order', stars: 5, topics: ['payment'] });
+    const [about] = (await db.collection('reviews').where('about', '==', kim.uid).get()).docs;
+    const { at, ...said } = about.data();
+    assert.deepEqual(said, { about: kim.uid, role: 'seller', by: lee.uid, stars: 4, topics: ['described', 'packing'], words: 'Lovely.' });
+    assert.ok(at && !JSON.stringify([about.id, said]).includes('kim-order'));
+    assert.deepEqual((await read(`users/${kim.uid}`)).rating, { seller: { count: 1, total: 4, stars4: 1 } });
+    assert.deepEqual((await read(`users/${lee.uid}`)).rating, { buyer: { count: 1, total: 5, stars5: 1 } });
+    assert.deepEqual((await order.get()).data().reviewed, { buyer: true, seller: true });
+    assert.equal((await db.doc(`users/${kim.uid}/notifications/review-${about.id}`).get()).data().title, 'lee gave you 4 stars');
+    await fails(lee.call('report', { kind: 'review', id: about.id, reason: 'spam' }), 'invalid-argument', /yourself/);
+    await kim.call('report', { kind: 'review', id: about.id, reason: 'harassment' });
+    await order.delete();
+  } finally {
+    await Promise.all([kim, lee].map(({ app }) => deleteApp(app)));
+  }
+});
+
 test('an account can be private once nothing is being sold', async () => {
   const kit = await visitor('kit'), lou = await visitor('lou');
   try {
@@ -634,6 +673,8 @@ test('deleting an account takes everything of theirs, and nothing of anyone else
       doc(`users/${dee.uid}/addresses/home`).set({ line1: '1 High Street' }),
       doc(`users/${dee.uid}/following/${pal.uid}`).set({}), doc(`users/${pal.uid}/followers/${dee.uid}`).set({}),
       doc(`users/${dee.uid}/followers/${pal.uid}`).set({}), doc(`users/${pal.uid}/following/${dee.uid}`).set({}),
+      doc('reviews/by-dee').set({ about: pal.uid, role: 'seller', by: dee.uid, stars: 5, topics: [], words: 'Hi' }),
+      doc('reviews/about-dee').set({ about: dee.uid, role: 'buyer', by: pal.uid, stars: 5, topics: [], words: 'Hi' }),
       doc('phones/deephone').set({ uid: dee.uid, token: 'x' }),
       doc('outbox/old-dee').set({ uid: dee.uid, status: 'sent' }),
     ]);
@@ -664,12 +705,14 @@ test('deleting an account takes everything of theirs, and nothing of anyone else
       `users/${pal.uid}/followers/${dee.uid}`, `users/${pal.uid}/following/${dee.uid}`, `users/${pal.uid}/notifications/tagged-dee-post`,
       `users/${pal.uid}/mentions/pal-post_mine`, 'usernames/dee', 'posts/dee-post', 'posts/dee-post/comments/a', 'posts/pal-post/comments/mine', `stories/${dee.uid}`, `stories/${dee.uid}/items/one`,
       `sounds/${soundId}`, `sounds/${hidden}/private/rights`, `chats/${alone}`, `chats/${alone}/messages/1`, `chats/${both}/messages/2`,
-      'phones/deephone', 'outbox/old-dee', 'orders/dee-old/private/buyer', 'checkouts/dee-shut',
+      'reviews/about-dee', 'phones/deephone', 'outbox/old-dee', 'orders/dee-old/private/buyer', 'checkouts/dee-shut',
     ]) assert.equal(await there(path), false, path);
     assert.equal(await stored(`user_uploads/${dee.uid}/mine.jpg`), false);
     assert.equal((await adminStorage().bucket().getFiles({ prefix: `sound_uploads/${dee.uid}/` }))[0].length, 0);
 
     // Other people keep what is theirs, and the law keeps the order.
+    const given = (await doc('reviews/by-dee').get()).data();
+    assert.deepEqual([given.stars, given.by, given.words], [5, '', '']);
     const liked = await post('pal-post');
     assert.deepEqual([liked.likes, liked.likeCount, liked.commentCount, liked.taggedPeople, liked.spots], [[ben.uid], 1, 1, [], []]);
     assert.deepEqual((await doc('posts/pal-post/comments/theirs').get()).data().mentions, {});

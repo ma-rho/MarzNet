@@ -11,6 +11,8 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/profile_service.dart';
+import 'package:myapp/services/reviews.dart';
+import 'package:myapp/shop/reviews_page.dart';
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:myapp/widgets/post_grid.dart';
@@ -166,6 +168,9 @@ class _StorefrontState extends State<Storefront> {
             actions: widget.actions,
             onFollowers: () => _openPeople('followers'),
             onFollowing: () => _openPeople('following'),
+            onReviews: profile.isPrivate && !_seesAll
+                ? null
+                : () => openReviews(context, widget.uid, ratings: profile.ratings),
           );
           if (profile.isPrivate && !_seesAll) {
             if (!_askedBefore) {
@@ -443,6 +448,7 @@ class ProfileHeader extends StatelessWidget {
     required this.actions,
     required this.onFollowers,
     required this.onFollowing,
+    this.onReviews,
   });
 
   final Profile profile;
@@ -452,6 +458,17 @@ class ProfileHeader extends StatelessWidget {
   final List<Widget> actions;
   final VoidCallback onFollowers;
   final VoidCallback onFollowing;
+
+  /// Opens every review, when there are any to open.
+  final VoidCallback? onReviews;
+
+  /// As a seller first, as that is what buyers look for.
+  (ReviewRole, Rating)? get _rating {
+    for (final role in ReviewRole.values) {
+      if (profile.ratings[role] case final rating? when !rating.isEmpty) return (role, rating);
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -496,6 +513,12 @@ class ProfileHeader extends StatelessWidget {
             Text(
               profile.name,
               style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
+            ),
+          if (_rating case (final role, final rating) when onReviews != null)
+            RatingLine(
+              rating: rating,
+              asBuyer: role == ReviewRole.buyer,
+              onTap: onReviews!,
             ),
           if (profile.bio.isNotEmpty)
             Padding(
