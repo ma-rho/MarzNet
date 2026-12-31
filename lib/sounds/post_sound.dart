@@ -4,6 +4,7 @@ import 'package:myapp/services/server.dart';
 import 'package:myapp/sounds/sound.dart';
 import 'package:myapp/sounds/sound_page.dart';
 import 'package:myapp/sounds/sound_service.dart';
+import 'package:myapp/widgets/feed_video.dart' show MediaFinished;
 import 'package:myapp/widgets/marz_icon.dart';
 import 'package:myapp/widgets/when_watched.dart';
 
@@ -303,7 +304,8 @@ class SoundWithPhotos extends StatefulWidget {
 }
 
 class _SoundWithPhotosState extends State<SoundWithPhotos> {
-  late final _clip = ClipController(widget.url);
+  late final ClipController _clip = ClipController(widget.url)
+    ..onEnded = () => MediaFinished(_clip.length * _clip.maxPlays).dispatch(context);
   bool _watched = false;
 
   @override

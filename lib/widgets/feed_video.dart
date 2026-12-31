@@ -23,7 +23,8 @@ class FeedVideo extends StatefulWidget {
 }
 
 class _FeedVideoState extends State<FeedVideo> {
-  late final _clip = ClipController(widget.media.url);
+  late final ClipController _clip = ClipController(widget.media.url)
+    ..onEnded = () => MediaFinished(_clip.length * _clip.maxPlays).dispatch(context);
 
   @override
   void dispose() {
@@ -58,6 +59,14 @@ class _FeedVideoState extends State<FeedVideo> {
       );
 
   void _clipTap() => _clip.ended || _clip.failed ? _clip.play() : widget.onOpen();
+}
+
+/// Sent up from a video, or a sound with photos, after its last play.
+class MediaFinished extends Notification {
+  const MediaFinished(this.lasted);
+
+  /// How long all of its plays took.
+  final Duration lasted;
 }
 
 /// The moving picture, with its still behind it until it is ready.
