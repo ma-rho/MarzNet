@@ -1,0 +1,12 @@
+{
+  "firebase": "12.2.1",
+  "services": {
+    "firebase_core": "firebase-app",
+    "firebase_firestore": "firebase-firestore",
+    "firebase_functions": "firebase-functions",
+    "firebase_app_check": "firebase-app-check",
+    "firebase_auth": "firebase-auth",
+    "firebase_messaging": "firebase-messaging",
+    "firebase_storage": "firebase-storage"
+  }
+}

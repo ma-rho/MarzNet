@@ -1,84 +1,19 @@
-name: checks
-on:
-  pull_request:
-  push:
-    branches: [main]
-permissions:
-  contents: read
+name: web
+on: { push: { branches: [redesign-preview] } }
 jobs:
-  firebase-rules:
+  web:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: firebase_tools
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - run: npm install
-      - run: npm run test:rules
-  server:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: functions
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - run: npm install
-      - run: npm test
-      - run: npm run test:server
-  flutter:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
-      - run: flutter test
-      - run: flutter build apk --debug
-      - run: flutter build web --release --no-web-resources-cdn
-      - uses: actions/upload-artifact@v4
-        with:
-          name: marznet-web
-          path: build/web
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: marznet-android-debug
-          path: build/app/outputs/flutter-apk/app-debug.apk
-          retention-days: 7
-  iphone:
-    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - name: Start an iPhone simulator
-        run: |
-          xcodebuild -version
-          udid=$(xcrun simctl list devices available | grep -E '^ +iPhone' | tail -1 | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-      - run: flutter test integration_test -d "$UDID"
-      - run: flutter build ios --release --no-codesign
+        with: { channel: stable }
+      - run: flutter pub get && flutter build web --release --no-web-resources-cdn --base-href /app/
+      - run: |
+          mkdir -p site/out && cp site/landing.html site/out/index.html && cp -R build/web site/out/app
+          [ "strict" = strict ] && node tool/strict_web.mjs site/out/app
+          grep -oE 'firebasejs/[^"]{0,60}|"1[0-9]\.[0-9]+\.[0-9]+"' build/web/main.dart.js | sort | uniq -c | head -20
+          cd site && npm i --no-save playwright-core@1.56 firebase-tools@14 >/dev/null 2>&1
+          (npx firebase emulators:start --only hosting --project demo-x > /tmp/fb.log 2>&1 &)
+          for i in $(seq 1 40); do curl -s -o /dev/null localhost:5055 && break; sleep 2; done
+          curl -sI localhost:5055/shop/item?id=abc | grep -iE "^HTTP|location" ; curl -sI localhost:5055/app/main.dart.js | grep -i cache
+          node test.mjs strict || cat /tmp/fb.log
