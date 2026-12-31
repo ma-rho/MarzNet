@@ -323,8 +323,8 @@ export const checkPayment = endpoint(
   async (uid, input) => {
     const checkoutId = await ownCheckout(uid, input), status = await settle(checkoutId);
     // A browser comes back from Stripe without knowing what it was paying for.
-    const { sessionId, itemIds } = (await checkoutOf(checkoutId).get()).data()!;
-    return { status, ...(sessionId && { items: itemIds }) };
+    const { sessionId, digital, itemIds } = (await checkoutOf(checkoutId).get()).data()!;
+    return { status, ...(sessionId && !digital && { items: itemIds }) };
   }, { secrets: [stripeKey] });
 
 /** Gives up on paying, so others can buy the items again. */
