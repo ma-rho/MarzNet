@@ -11,6 +11,7 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/like_service.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/message_service.dart';
+import 'package:myapp/services/pins.dart';
 import 'package:myapp/services/post_list.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/post_tags.dart';
@@ -203,13 +204,49 @@ mixin PostActions<T extends StatefulWidget> on State<T> {
     );
   }
 
+  Future<void> _pin({required bool on}) async {
+    try {
+      final room = await Pins.set(me!, postId, on: on);
+      if (!mounted) return;
+      say(
+        !room
+            ? 'You can pin $mostPinned posts. Unpin one first.'
+            : on
+                ? 'Pinned to the top of your profile.'
+                : 'No longer pinned.',
+      );
+    } catch (e) {
+      debugPrint('Could not pin a post: $e');
+      if (mounted) say('That did not work. Please try again.');
+    }
+  }
+
   Future<void> openPostMenu() async {
+    // Without an answer the choice stays grey, and the rest still works.
+    final pinned = isOwn ? Pins.has(me!, postId) : null;
     final delete = await showModalBottomSheet<bool>(
       context: context,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (isOwn)
+              FutureBuilder(
+                future: pinned,
+                builder: (context, snapshot) => ListTile(
+                  leading: Icon(
+                    snapshot.data == true ? Icons.push_pin : Icons.push_pin_outlined,
+                  ),
+                  title: Text(
+                    snapshot.data == true ? 'Unpin from your profile' : 'Pin to your profile',
+                  ),
+                  enabled: snapshot.hasData,
+                  onTap: () {
+                    Navigator.pop(context);
+                    _pin(on: snapshot.data != true);
+                  },
+                ),
+              ),
             if (isOwn && Promotions.instance.settings.value.boostsOn)
               ListTile(
                 leading: const Icon(Icons.campaign_outlined),

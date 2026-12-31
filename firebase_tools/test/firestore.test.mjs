@@ -317,6 +317,11 @@ test('bios: your own, short, and never anything private beside them', async () =
   await assertFails(updateDoc(me, { bio: 5 }));
   await assertFails(updateDoc(me, { bio: 'hi', email: 'ann@x.test' }));
   await assertFails(updateDoc(doc(eve, 'users/ann'), { bio: 'x' }));
+  await assertSucceeds(updateDoc(me, { pinned: ['a', 'b', 'c'] }));
+  await assertFails(updateDoc(me, { pinned: ['a', 'b', 'c', 'd'] }));
+  await assertFails(updateDoc(me, { pinned: 'a' }));
+  await assertFails(updateDoc(doc(eve, 'users/ann'), { pinned: ['x'] }));
+  await assertSucceeds(updateDoc(me, { pinned: [] }));
   await assertSucceeds(getDoc(doc(guest, 'users/ann')));
 });
 

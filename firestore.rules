@@ -73,7 +73,10 @@ service cloud.firestore {
         validUsername(request.resource.data.username) &&
         holdsUsername(request.resource.data.username);
       allow update: if isUser(userId) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'username', 'profilePicUrl', 'bio']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'username', 'profilePicUrl', 'bio', 'pinned']) &&
+        // Posts at the top of the profile. The app shows only their own.
+        request.resource.data.get('pinned', []) is list &&
+        request.resource.data.get('pinned', []).size() <= 3 &&
         shortText(request.resource.data.name, 80) &&
         shortText(request.resource.data.get('profilePicUrl', ''), 2048) &&
         shortText(request.resource.data.get('bio', ''), 150) &&

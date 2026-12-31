@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/pins.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/price.dart';
 import 'package:myapp/widgets/marz_icon.dart';
@@ -29,7 +30,7 @@ class PostTile extends StatelessWidget {
         .firstWhere((text) => text.trim().isNotEmpty, orElse: () => 'Post');
     return Semantics(
       button: true,
-      label: price == null ? title : '$title, ${price.label}',
+      label: '${post.isPinned ? 'Pinned. ' : ''}${price == null ? title : '$title, ${price.label}'}',
       excludeSemantics: true,
       onTap: onTap,
       child: GestureDetector(
@@ -69,6 +70,17 @@ class PostTile extends StatelessWidget {
                     ),
             ),
             if (price != null) Positioned(left: 6, bottom: 6, child: PriceTag(price)),
+            if (post.isPinned)
+              const Positioned(
+                left: 6,
+                top: 6,
+                child: Icon(
+                  Icons.push_pin,
+                  size: 18,
+                  color: Colors.white,
+                  shadows: [Shadow(blurRadius: 6, color: Color(0x99000000))],
+                ),
+              ),
             if (mark != null)
               Positioned(
                 right: 6,

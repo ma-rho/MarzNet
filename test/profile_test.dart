@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/feed.dart';
+import 'package:myapp/services/pins.dart';
 import 'package:myapp/services/profile_service.dart';
 import 'package:myapp/widgets/post_grid.dart';
 import 'package:myapp/widgets/post_tile.dart';
@@ -238,5 +239,28 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Posts'));
     await tester.pumpAndSettle();
     expect(scroll.offset, place);
+  });
+
+  test('pinned posts come first, once, and only at the top', () async {
+    final mine = [for (var i = 0; i < 6; i++) _post('p$i', 'main_post')];
+    final first = PinnedFirst(() async => [mine[4], mine[1]]);
+    List<String> ids(List<FeedPost> posts) => [for (final post in posts) post.id];
+    await first.start();
+    expect(ids(first.into(mine.sublist(0, 3))), ['p4', 'p1', 'p0', 'p2']);
+    expect(ids(first.into(mine.sublist(3))), ['p3', 'p5']);
+    await first.start();
+    expect(ids(first.into(mine.sublist(0, 1))), ['p4', 'p1', 'p0']);
+    expect(pinnedIds({'pinned': ['a', 3, 'b', 'c', 'd']}), ['a', 'b', 'c']);
+    expect(pinnedIds({'pinned': 'a'}), isEmpty);
+    expect(pinnedIds(null), isEmpty);
+  });
+
+  testWidgets('a pinned post is marked', (tester) async {
+    final post = _post('p', 'main_post', {'_pinned': true});
+    await tester.pumpWidget(
+      MaterialApp(home: SizedBox.square(dimension: 200, child: PostTile(post: post, onTap: () {}))),
+    );
+    expect(find.byIcon(Icons.push_pin), findsOneWidget);
+    expect(find.bySemanticsLabel('Pinned. p'), findsOneWidget);
   });
 }
