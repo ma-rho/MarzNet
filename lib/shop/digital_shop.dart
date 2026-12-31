@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/widgets/marz_icon.dart';
-import 'package:myapp/widgets/network_photo.dart';
+import 'package:myapp/services/photos.dart';
 import 'package:myapp/widgets/orbit.dart';
 import 'package:url_launcher/url_launcher.dart';
 
