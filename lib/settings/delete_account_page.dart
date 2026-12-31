@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:myapp/plus/plus.dart';
 import 'package:myapp/pages/login_page.dart' show authErrorMessage;
 import 'package:myapp/services/account_details.dart';
 import 'package:myapp/services/auth_service.dart';
@@ -222,6 +223,12 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
             'If you sold anything, what Stripe holds to check sellers',
           ],
         ),
+        if (Plus.instance.active)
+          const _Part(
+            'MarzNet Plus',
+            before: 'Cancel it in the App Store first, under Subscriptions. Deleting your account '
+                'does not stop the App Store from charging you.',
+          ),
         if (first.isNotEmpty)
           _Part(
             'What finishes first',

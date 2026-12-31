@@ -5,6 +5,9 @@ import 'package:myapp/services/email_choices.dart';
 import 'package:myapp/services/phone_alerts.dart';
 import 'package:myapp/settings/account_pages.dart';
 import 'package:myapp/settings/delete_account_page.dart';
+import 'package:myapp/plus/plus.dart';
+import 'package:myapp/plus/plus_page.dart';
+import 'package:myapp/promote/promotions.dart';
 import 'package:myapp/settings/privacy_page.dart';
 import 'package:myapp/settings/profile_menu.dart';
 import 'package:myapp/settings/your_activity_page.dart';
@@ -122,6 +125,18 @@ class _SettingsPageState extends State<SettingsPage> {
                           : const GoogleAccountPage(title: 'Password'),
                     )
                 : null,
+          ),
+          ListenableBuilder(
+            listenable: Listenable.merge([Promotions.instance.settings, Plus.instance]),
+            builder: (context, _) =>
+                Promotions.instance.settings.value.plusOn || Plus.instance.active
+                    ? MenuEntry(
+                        icon: Icons.workspace_premium_outlined,
+                        title: 'MarzNet Plus',
+                        note: Plus.instance.active ? 'You have it' : null,
+                        onTap: () => _open(const PlusPage()),
+                      )
+                    : const SizedBox.shrink(),
           ),
           const MenuHeading('Privacy'),
           MenuEntry(

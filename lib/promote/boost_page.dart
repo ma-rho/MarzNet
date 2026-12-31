@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:myapp/pages/post_detail_page.dart' show openPostById;
+import 'package:myapp/plus/plus_page.dart';
+import 'package:myapp/promote/promotions.dart' hide Boost;
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
@@ -234,6 +236,20 @@ class _BoostPageState extends State<BoostPage> {
           busy: _busy,
           onPressed: have < _credits ? null : _start,
         ),
+        if (have < _credits && Promotions.instance.settings.value.plusOn)
+          TextButton(
+            onPressed: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const PlusPage()),
+              );
+              if (mounted) {
+                setState(() {
+                  _choices = widget.load();
+                });
+              }
+            },
+            child: const Text('Get more boosts'),
+          ),
       ],
     );
   }

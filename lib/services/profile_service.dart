@@ -1,9 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:myapp/plus/plus.dart';
 import 'package:myapp/services/reviews.dart';
 
 /// What everyone can see about someone.
 class Profile {
-  const Profile({required this.username, this.name = '', this.bio = '', this.imageUrl, this.isPrivate = false, this.ratings = const {}});
+  const Profile({required this.username, this.name = '', this.bio = '', this.imageUrl, this.isPrivate = false, this.ratings = const {}, this.links = const []});
 
   factory Profile.of(Map<String, dynamic> user) {
     String text(String field) => user[field] is String ? (user[field] as String).trim() : '';
@@ -13,6 +14,7 @@ class Profile {
       bio: text('bio'),
       imageUrl: text('profilePicUrl').isEmpty ? null : text('profilePicUrl'),
       isPrivate: user['private'] == true,
+      links: bioLinks(user),
       ratings: {
         for (final role in ReviewRole.values)
           role: Rating.of(user['rating'] is Map ? (user['rating'] as Map)[role.name] : null),
@@ -30,6 +32,9 @@ class Profile {
 
   /// The stars others gave them, as a seller and as a buyer.
   final Map<ReviewRole, Rating> ratings;
+
+  /// Links under the bio, for members of MarzNet Plus.
+  final List<BioLink> links;
 }
 
 typedef ProfileStats = ({int posts, int followers, int following});
