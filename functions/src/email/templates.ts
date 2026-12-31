@@ -52,6 +52,16 @@ export const designs = {
     facts: [['Noticed', 'when']],
     why: 'account',
   },
+  deleteLink: {
+    subject: 'Delete your MarzNet account',
+    heading: 'Do you want to delete your account?',
+    body: [
+      { text: 'Someone asked on our website to delete the MarzNet account with this email address. The next page says what is deleted, before you decide.' },
+      { text: 'The link works for one hour. If this was not you, do nothing, and your account stays as it is.' },
+    ],
+    button: 'Go on',
+    why: 'account',
+  },
   accountClosed: {
     subject: 'Your MarzNet account is deleted',
     heading: 'Your account is deleted',
