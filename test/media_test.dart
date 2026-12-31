@@ -396,7 +396,7 @@ void main() {
     expect(find.text('Add photos'), findsOneWidget);
   });
 
-  testWidgets('the Videos tab has its own sound and says when it is empty', (tester) async {
+  testWidgets('Orbit has its own sound and says when it is empty', (tester) async {
     final open = ValueNotifier(false);
     addTearDown(open.dispose);
     final feed = FeedController(() async => MergedPager([(_, __) async => []]));
@@ -411,8 +411,8 @@ void main() {
       ),
     );
     await settle(tester);
-    expect(find.text('No videos yet'), findsOneWidget);
-    expect(find.byTooltip('Close videos'), findsNothing);
+    expect(find.text('Nothing in Orbit yet'), findsOneWidget);
+    expect(find.byTooltip('Close Orbit'), findsNothing);
     expect(Playback.muted.value, isTrue);
     open.value = true;
     await settle(tester);

@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/media_upload_service.dart';
 import 'package:myapp/services/people.dart';
+import 'package:myapp/widgets/orbit.dart';
 
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key});
@@ -226,7 +227,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
               ),
               const SizedBox(height: 16),
               _isLoading
-                  ? const CircularProgressIndicator()
+                  ? const OrbitLoader(size: 48)
                   : ElevatedButton(
                       onPressed: _loaded ? _saveProfile : null,
                       child: const Text('Save Changes'),

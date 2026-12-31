@@ -167,7 +167,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
                     actionLabel: 'Try again',
                     onAction: _look,
                   )
-                : const Center(child: CircularProgressIndicator())
+                : const Center(child: OrbitLoader(size: 48))
             : closing.asked
                 ? _waiting(closing.open)
                 : _ask(closing.open),

@@ -39,14 +39,14 @@ Future<void> openVideos(BuildContext context, FeedPost post, {FeedController? mo
   Playback.muted.value = wasMuted;
 }
 
-/// Videos one at a time, full screen. Swipe up for the next.
+/// Orbit: videos one at a time, full screen. Swipe up for the next.
 class VideoFeedPage extends StatefulWidget {
   const VideoFeedPage({super.key, required FeedPost this.first, this.more});
 
-  /// The Videos tab: everyone's, newest first, with no way to close it.
+  /// The Orbit tab: everyone's, newest first, with no way to close it.
   const VideoFeedPage.tab({super.key, this.more}) : first = null;
 
-  /// The video that was tapped. Null in the Videos tab.
+  /// The video that was tapped. Null in the Orbit tab.
   final FeedPost? first;
 
   /// Where the videos after the first come from. Everyone's, newest first,
@@ -220,7 +220,7 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
                       children: [
                         if (!_isTab)
                           IconButton(
-                            tooltip: 'Close videos',
+                            tooltip: 'Close Orbit',
                             color: Colors.white,
                             icon: const MarzIcon(MarzIcons.close, size: 22, shadow: true),
                             onPressed: () => Navigator.of(context).maybePop(),
@@ -244,7 +244,7 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
   Widget _nothing() {
     if (_more.failed) {
       return EmptyState(
-        title: 'Videos could not be loaded',
+        title: 'Orbit could not be loaded',
         message: 'Check your connection, then try again.',
         actionLabel: 'Try again',
         onAction: _more.refresh,
@@ -252,8 +252,8 @@ class _VideoFeedPageState extends State<VideoFeedPage> {
     }
     if (!_more.done) return const Center(child: OrbitLoader(size: 48, color: Colors.white));
     return const EmptyState(
-      title: 'No videos yet',
-      message: 'Tap + to share the first one.',
+      title: 'Nothing in Orbit yet',
+      message: 'Tap + to share the first video.',
     );
   }
 }
