@@ -52,7 +52,13 @@ void main() async {
 }
 
 class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+  const MainApp({super.key, this.home = const AuthGate()});
+
+  /// Tests use their own, as the real one needs Firebase.
+  final Widget home;
+
+  Route<void> _first(RouteSettings settings) =>
+      MaterialPageRoute<void>(settings: settings, builder: (_) => home);
 
   @override
   Widget build(BuildContext context) {
@@ -61,14 +67,10 @@ class MainApp extends StatelessWidget {
       title: 'MarzNet',
       theme: buildAppTheme(),
       darkTheme: buildAppTheme(Brightness.dark),
-      home: const AuthGate(),
-      // WebAddress opens the page in the address, once someone may see it.
-      onGenerateInitialRoutes: (_) => [
-        MaterialPageRoute<void>(
-          settings: const RouteSettings(name: '/'),
-          builder: (_) => const AuthGate(),
-        ),
-      ],
+      // Flutter takes either a home or its own first page. WebAddress opens the
+      // page in a browser's address above this one, once someone may see it.
+      onGenerateInitialRoutes: (_) => [_first(const RouteSettings(name: '/'))],
+      onGenerateRoute: _first,
     );
   }
 }

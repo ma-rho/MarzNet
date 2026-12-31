@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/app/web_address.dart';
+import 'package:myapp/main.dart';
 import 'package:myapp/music/music.dart';
 import 'package:myapp/music/music_item_page.dart';
 import 'package:myapp/music/music_shop.dart';
@@ -88,6 +89,23 @@ Future<void> _tap(WidgetTester tester, Finder what) async {
 
 void main() {
   setUp(() => VideoPlayerPlatform.instance = FakePlayer());
+
+  testWidgets('the app opens on its first page, and pages open above it', (tester) async {
+    await tester.pumpWidget(const MainApp(home: Scaffold(body: Text('First page'))));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('First page'), findsOneWidget);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    expect(navigator.canPop(), isFalse);
+    navigator.push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/music'),
+        builder: (_) => const Scaffold(body: Text('Second page')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Second page'), findsOneWidget);
+  });
 
   group('addresses', () {
     test('are read without what comes before them', () {
