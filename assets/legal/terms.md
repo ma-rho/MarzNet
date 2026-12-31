@@ -8,7 +8,9 @@ These terms are an agreement between you and {{company}} ("MarzNet", "we"). They
 ## What you share
 - You keep the rights to everything you post. You give us permission to store it, show it on MarzNet and make the copies that needs, such as smaller photos. That permission is worldwide and free, and ends when you delete the post, apart from copies we have to keep by law.
 - Only post what you made, or have permission to share. That includes the music in your videos.
-- When you tag someone, they are told, and they can take themselves off.
+- When you tag or mention someone, they are told, and they can take themselves off. They choose who can do this.
+- You can make your account private, so that only followers you accept see what you share. Anyone who was shown something can still remember or copy it. You cannot sell from a private account, and orders have to finish first.
+- Reviews come only from orders that were delivered. Write what really happened, and leave out private details. We do not change reviews, or remove one only because it is bad. We remove those that break these terms.
 - You can turn comments off on your posts, but not on items for sale, so that buyers can ask questions in the open.
 
 ## Sounds
@@ -60,7 +62,7 @@ You must not use MarzNet to:
 - For a local delivery, only give your PIN or show your code once you have the item. It proves that you have it.
 
 ## Reporting, and what we do
-- Use "Report" in the menu of any post, sound or person. We look at every report. Anything that puts someone in danger comes first.
+- Use "Report" in the menu of any post, sound, review or person. We look at every report. Anything that puts someone in danger comes first.
 - We can remove posts, limit or close accounts, hold back a payment while we settle a problem, and tell the police where the law asks us to.
 - We use reports from people, checks on new listings and sounds, and decisions by our staff to find illegal content and take it down quickly. We do not decide to close an account by computer alone.
 - If we take something of yours down or limit your account, we tell you why, unless the law stops us. You can ask us to look again by writing to {{email}}. A person who did not make the first decision looks at it where we can.

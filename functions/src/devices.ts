@@ -75,6 +75,7 @@ export const registerDevice = endpoint(async (uid, input) => {
       ...(!seen!.exists && { firstSeenAt: FieldValue.serverTimestamp() }),
     }, { merge: true });
   });
-  await markOldPosts();
+  // Tried again the next time anyone opens the app.
+  await markOldPosts().catch((error) => console.error('Older posts are not marked yet:', error instanceof Error ? error.message : 'unknown'));
   return {};
 });
