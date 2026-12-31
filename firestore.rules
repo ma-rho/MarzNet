@@ -476,14 +476,22 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
+        // A post or sound, by its ID alone. The app reads the real one.
+        function pointsToSomething() {
+          let shared = request.resource.data.shared;
+          return shared.keys().hasOnly(['kind', 'id']) && shared.keys().hasAll(['kind', 'id']) &&
+            shared.id is string && shared.id.matches('^[A-Za-z0-9_-]{1,128}$') &&
+            (shared.kind == 'post' && exists(/databases/$(database)/documents/posts/$(shared.id)) ||
+             shared.kind == 'sound' && exists(/databases/$(database)/documents/sounds/$(shared.id)));
+        }
         allow read: if isMember();
         allow create: if isMember() && !blockedBy(otherMember()) &&
           existsAfter(/databases/$(database)/documents/chats/$(chatId)) &&
-          request.resource.data.keys().hasOnly(['senderId', 'text', 'timestamp']) &&
+          request.resource.data.keys().hasOnly(['senderId', 'text', 'timestamp', 'shared']) &&
           request.resource.data.senderId == request.auth.uid &&
           request.resource.data.timestamp == request.time &&
           shortText(request.resource.data.text, 5000) &&
-          request.resource.data.text.size() > 0;
+          ('shared' in request.resource.data ? pointsToSomething() : request.resource.data.text.size() > 0);
         allow update, delete: if false;
       }
     }

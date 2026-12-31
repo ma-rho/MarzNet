@@ -1,4 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:myapp/services/message_service.dart';
+import 'package:myapp/widgets/share_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/pages/post_page.dart';
@@ -153,6 +155,16 @@ class _SoundPageState extends State<SoundPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           actions: [
+            if (_sound.isLive && FirebaseAuth.instance.currentUser != null)
+              IconButton(
+                tooltip: 'Share',
+                icon: const MarzIcon(MarzIcons.share, size: 24),
+                onPressed: () => showShareSheet(
+                  context,
+                  thing: SharedThing.sound(_sound.id),
+                  me: FirebaseAuth.instance.currentUser!.uid,
+                ),
+              ),
             ListenableBuilder(
               listenable: PostList.sounds,
               builder: (context, _) {
