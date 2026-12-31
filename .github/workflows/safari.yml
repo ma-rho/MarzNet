@@ -1,0 +1,12 @@
+name: safari
+on: { push: { branches: [safari-check] } }
+jobs:
+  safari:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir "$RUNNER_TEMP/s" && cp tool/safari_check.mjs "$RUNNER_TEMP/s/check.mjs" && cd "$RUNNER_TEMP/s"
+          npm init -y >/dev/null && npm i playwright >/dev/null 2>&1 && npx playwright install webkit >/dev/null 2>&1
+          node check.mjs
