@@ -76,6 +76,10 @@ dependencies:
   google_maps_flutter_ios_sdk9: ^2.19.0
   # Opens Stripe's page where sellers sign up.
   url_launcher: ^6.3.0
+  # The web app: its addresses, and the browser's own video and sound.
+  flutter_web_plugins:
+    sdk: flutter
+  web: ^1.1.1
 
 dev_dependencies:
   # Stands in for the phone's video player in tests.

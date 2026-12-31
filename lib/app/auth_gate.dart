@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/app/app_shell.dart';
 import 'package:myapp/app/session.dart';
+import 'package:myapp/app/web_address.dart';
 import 'package:myapp/pages/complete_profile_page.dart';
 import 'package:myapp/pages/login_page.dart';
 import 'package:myapp/services/activity_service.dart';
@@ -42,10 +43,10 @@ class _AuthGateState extends State<AuthGate> {
             return const LoginPage();
           }
           if (user == null) {
-            return AppShell(
+            return OpenAddress(
               key: const ValueKey('guest'),
               signedIn: false,
-              onSignIn: () => session.guest = false,
+              child: AppShell(signedIn: false, onSignIn: () => session.guest = false),
             );
           }
           return _ProfileGate(key: ValueKey(user.uid), user: user);
@@ -95,10 +96,13 @@ class _ProfileGateState extends State<_ProfileGate> {
         if (profile != null && profile.exists) {
           _told ??= DeviceService.appOpened();
           return AlertListener(
-            child: AppShell(
+            child: OpenAddress(
               signedIn: true,
-              onSignIn: () {},
-              newActivity: ActivityService.instance.hasNew,
+              child: AppShell(
+                signedIn: true,
+                onSignIn: () {},
+                newActivity: ActivityService.instance.hasNew,
+              ),
             ),
           );
         }

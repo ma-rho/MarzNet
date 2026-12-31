@@ -439,7 +439,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             ? 'Pay ${pounds(items + fee + delivery)} another way'
                             : 'Pay ${pounds(items + fee + delivery)}',
                 busy: _paying,
-                onPressed: !complete || kIsWeb
+                onPressed: !complete
                     ? null
                     : needsLocker
                         ? _chooseLocker
@@ -448,7 +448,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
               const SizedBox(height: 8),
               Text(
                 kIsWeb
-                    ? 'You can pay in the MarzNet app on your phone.'
+                    ? 'You pay on Stripe\u2019s page, with card, Apple Pay or Google Pay. The seller is '
+                        'paid only after you have your order.'
                     : 'The seller is paid only after you have your order.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),

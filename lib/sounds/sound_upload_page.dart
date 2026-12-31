@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:myapp/services/media_upload_service.dart';
@@ -116,6 +115,7 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
   final _form = SoundForm(isShort: true);
   final _uploads = MediaUploadService();
   PlatformFile? _file;
+  String? _path;
 
   /// The part to use instead of all of [_file].
   TrimmedSound? _trimmed;
@@ -172,6 +172,7 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
       }
       setState(() {
         _file = file;
+        _path = pathOfChosen(file);
         _trimmed = null;
         _sentFile = null;
         _error = null;
@@ -189,7 +190,7 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
     FocusScope.of(context).unfocus();
     final trimmed = await SoundTrimPage.open(
       context,
-      _file!.path!,
+      _path!,
       part: _trimmed?.part,
       longest: _form.isShort ? longestShortSound : null,
     );
@@ -220,9 +221,9 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
   Future<bool> _isTooLong() async {
     if (!_form.isShort) return false;
     if (_trimmed?.part case final part?) return part.end - part.start > longestShortSound;
-    if (!SoundCutter.canCut(_file!.path)) return false;
+    if (!SoundCutter.canCut(_path)) return false;
     try {
-      return await const SoundCutter().lengthOf(_file!.path!) >
+      return await const SoundCutter().lengthOf(_path!) >
           longestShortSound + const Duration(seconds: 1);
     } catch (e) {
       // The server measures it too.
@@ -345,7 +346,7 @@ class _SoundUploadPageState extends State<SoundUploadPage> {
                                     _sentFile = null;
                                   }),
                                 ),
-                          if (_file != null && !kIsWeb && SoundCutter.canCut(_file!.path))
+                          if (_file != null && SoundCutter.canCut(_path))
                             TrimButton(part: _trimmed?.part, onPressed: _trim),
                           const SizedBox(height: 16),
                           SoundFields(

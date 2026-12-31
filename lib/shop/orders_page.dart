@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:myapp/app/theme.dart';
@@ -566,7 +567,9 @@ class _OrderPageState extends State<OrderPage> {
       };
     }
     if (order.isDigital) {
-      return 'It is in your Purchases on the MarzNet website, with its files and licence.';
+      return kIsWeb
+          ? 'Its files and licence are under \u201cMusic you bought\u201d, in the menu on your profile.'
+          : 'Its files and licence are in the MarzNet web app, under \u201cMusic you bought\u201d.';
     }
     return step == OrderStep.delivered
         ? 'If something is wrong, report it within 48 hours of delivery.'

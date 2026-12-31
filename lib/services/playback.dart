@@ -4,6 +4,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
 
+/// A player for a video that was chosen or made on this phone or computer.
+VideoPlayerController videoAt(String path) => kIsWeb
+    ? VideoPlayerController.networkUrl(Uri.parse(path))
+    : VideoPlayerController.file(File(path));
+
 /// Makes sure only one thing with sound plays at a time.
 abstract final class Playback {
   /// Videos start silent, as people may be anywhere. One choice for all.

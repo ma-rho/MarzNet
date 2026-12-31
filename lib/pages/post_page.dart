@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:myapp/music/music_shop.dart' show SellMusicTile;
 import 'package:myapp/pages/create_story_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
@@ -15,7 +16,6 @@ import 'package:myapp/services/post_service.dart';
 import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
-import 'package:myapp/shop/digital_shop.dart';
 import 'package:myapp/shop/listing_form.dart';
 import 'package:myapp/shop/shop_filters.dart' show ChoiceChips;
 import 'package:myapp/sounds/post_sound.dart';
@@ -59,7 +59,7 @@ class PostPage extends StatefulWidget {
 class _PostPageState extends State<PostPage> {
   static const _maxPhotos = 10;
   static const _maxMusicBytes = 20 * 1024 * 1024;
-  static const _maxWavBytes = 100 * 1024 * 1024;
+  static const _maxWavBytes = (kIsWeb ? 49 : 100) * 1024 * 1024;
 
   final _picker = ImagePicker();
   final _posts = PostService();
@@ -218,7 +218,7 @@ class _PostPageState extends State<PostPage> {
         final file = result?.files.first;
         final bytes = file?.bytes;
         if (file == null || bytes == null) return;
-        final wav = file.name.toLowerCase().endsWith('.wav') && !kIsWeb;
+        final wav = file.name.toLowerCase().endsWith('.wav');
         if (bytes.length >= (wav ? _maxWavBytes : _maxMusicBytes)) {
           throw const VideoException('That track is too large. Music can be up to 20 MB.');
         }
@@ -226,8 +226,7 @@ class _PostPageState extends State<PostPage> {
         setState(() {
           _music = (name: file.name, bytes: bytes);
           _musicPart = null;
-          // The web has no file to go back to, and cannot trim.
-          final path = kIsWeb ? null : file.path;
+          final path = pathOfChosen(file);
           _wholeMusic = path == null ? null : (name: file.name, path: path);
           if (_title.text.isEmpty) {
             _title.text = file.name.replaceFirst(RegExp(r'\.\w+$'), '');
@@ -240,7 +239,8 @@ class _PostPageState extends State<PostPage> {
         final trimmed = await SoundTrimPage.open(context, path, part: _musicPart);
         if (trimmed == null || !mounted) return;
         final (:bytes, :part) = trimmed;
-        if (part != null && bytes.length >= _maxMusicBytes) {
+        // A browser cuts to WAV, which the server makes smaller.
+        if (part != null && bytes.length >= (kIsWeb ? _maxWavBytes : _maxMusicBytes)) {
           throw const VideoException('That part is too large. Please choose a shorter one.');
         }
         setState(() {

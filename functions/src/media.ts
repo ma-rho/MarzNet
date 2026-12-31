@@ -39,7 +39,7 @@ export function readEdit(value: unknown): VideoEdit {
   }
   if (input.size) {
     const { width, height } = asInput(input.size);
-    size = { width: whole(width, 2, 1920, odd), height: whole(height, 2, 1920, odd) };
+    size = { width: whole(width, 2, 4096, odd), height: whole(height, 2, 4096, odd) };
     if (size.width % 2 || size.height % 2) throw new InputError(odd);
   }
   if (input.colours) {

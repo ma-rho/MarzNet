@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,6 +11,7 @@ import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/live_delivery.dart';
 import 'package:myapp/shop/orders_page.dart';
+import 'package:myapp/web/browser.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -227,7 +228,12 @@ class DeliverOrder extends StatefulWidget {
       requestFullMetadata: false,
     );
     if (photo == null) return null;
-    return FlutterImageCompress.compressWithList(await photo.readAsBytes(), quality: 80);
+    final bytes = await photo.readAsBytes();
+    if (kIsWeb) {
+      return (await Browser.shrinkPhoto(bytes, shortSide: 960, quality: 0.8, seeThrough: false))
+          .bytes;
+    }
+    return FlutterImageCompress.compressWithList(bytes, quality: 80);
   }
 
   static Future<String?> _scan(BuildContext context) => Navigator.of(context).push<String>(

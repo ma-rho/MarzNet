@@ -9,6 +9,7 @@ import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_painter.dart';
 import 'package:myapp/studio/video_edit.dart';
+import 'package:myapp/web/web_video.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_video_editor/pro_video_editor.dart' as pro;
 
@@ -50,8 +51,9 @@ class VideoMaker {
   bool _cancelled = false;
 
   /// Small pictures of [video] at each of [times], for the timeline.
-  Future<List<Uint8List>> frames(XFile video, List<Duration> times) =>
-      pro.ProVideoEditor.instance.getThumbnails(
+  Future<List<Uint8List>> frames(XFile video, List<Duration> times) => kIsWeb
+      ? WebVideo.frames(video, times)
+      : pro.ProVideoEditor.instance.getThumbnails(
         pro.ThumbnailConfigs(
           video: pro.EditorVideo.file(File(video.path)),
           timestamps: times,
@@ -73,6 +75,26 @@ class VideoMaker {
     final frame = frameOf(picture.crop, size);
     final over = await _over(picture, frame);
     if (_cancelled) return null;
+    if (kIsWeb) {
+      final made = await WebVideo.make(
+        video,
+        edit: WebVideo.editOf(
+          start: edit.start,
+          end: edit.end,
+          muted: edit.muted,
+          frame: frame,
+          size: size,
+          turns: picture.crop.quarterTurns,
+          flipped: picture.crop.flipped,
+          colours: picture.look.isUntouched ? null : picture.look.mix.matrix,
+          cover: edit.coverInClip ?? Duration.zero,
+        ),
+        over: over,
+        onProgress: onProgress,
+        cancelled: () => _cancelled,
+      );
+      return _cancelled ? null : XFile(made.url!);
+    }
     final folder = await getTemporaryDirectory();
     final id = 'studio_${DateTime.now().microsecondsSinceEpoch}';
     final path = '${folder.path}/$id.mp4';
@@ -191,6 +213,7 @@ class VideoMaker {
   static Future<void> discard(XFile? made) async {
     if (made == null) return;
     try {
+      if (kIsWeb) return await WebVideo.discard(made);
       await File(made.path).delete();
     } catch (_) {
       // The phone clears these away by itself too.

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
 // Stripe's package has moved to Flutter's new home for its design parts.
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/locker.dart';
+import 'package:myapp/web/browser.dart';
 
 /// What the server answers once items are held for someone to pay for.
 typedef StartedPayment = ({String checkoutId, String clientSecret, String publicKey});
@@ -78,6 +81,19 @@ class Till {
   }) async {
     final StartedPayment payment;
     try {
+      if (kIsWeb) {
+        Browser.goTo(
+          await Server.startCheckoutPage(
+            postIds: postIds,
+            addressId: addressId,
+            delivery: delivery,
+            totalPence: totalPence,
+            locker: locker,
+          ),
+        );
+        // Stays busy while Stripe's page opens. It comes back to PaidPage.
+        await Completer<void>().future;
+      }
       payment = await start(
         postIds: postIds,
         addressId: addressId,

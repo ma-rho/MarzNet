@@ -1,11 +1,15 @@
 import 'dart:io';
 
 import 'package:audio_decoder/audio_decoder.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:myapp/services/playback.dart';
 import 'package:myapp/sounds/waveform.dart';
 import 'package:myapp/widgets/form_controls.dart';
+import 'package:myapp/web/browser.dart';
+import 'package:myapp/web/wave_file.dart';
 import 'package:myapp/widgets/orbit.dart';
 
 /// Where a cut starts and ends.
@@ -14,16 +18,31 @@ typedef SoundPart = ({Duration start, Duration end});
 /// Part of a recording, ready to upload. [part] is null for all of it.
 typedef TrimmedSound = ({Uint8List bytes, SoundPart? part});
 
-/// Reads and cuts recordings with the phone's own tools.
+/// Reads and cuts recordings with the phone's or browser's own tools.
 class SoundCutter {
   const SoundCutter();
 
-  Future<Duration> lengthOf(String path) async => (await AudioDecoder.getAudioInfo(path)).duration;
+  /// The last one a browser opened, as reading it takes a moment.
+  static (String, SoundSamples)? _open;
 
-  /// Only phones can cut a file, as browsers cannot make M4A.
-  static bool canCut(String? path) => !kIsWeb && path != null;
+  static Future<SoundSamples> _samples(String path) async {
+    if (_open case (final last, final samples) when last == path) return samples;
+    final samples = await Browser.decodeSound(await XFile(path).readAsBytes());
+    _open = (path, samples);
+    return samples;
+  }
+
+  Future<Duration> lengthOf(String path) async => kIsWeb
+      ? (await _samples(path)).length
+      : (await AudioDecoder.getAudioInfo(path)).duration;
+
+  static bool canCut(String? path) => path != null;
 
   Future<({Duration length, List<int> bars})> open(String path) async {
+    if (kIsWeb) {
+      final samples = await _samples(path);
+      return (length: samples.length, bars: samples.shape(100));
+    }
     final (info, shape) = await (
       AudioDecoder.getAudioInfo(path),
       AudioDecoder.getWaveform(path, numberOfSamples: 100),
@@ -31,9 +50,11 @@ class SoundCutter {
     return (length: info.duration, bars: [for (final loud in shape) (loud * 100).round()]);
   }
 
-  /// All of it if [part] is null, exactly as it was. Otherwise an M4A.
+  /// All of it if [part] is null, exactly as it was. Otherwise an M4A, or in a
+  /// browser a WAV, which the server makes smaller.
   Future<Uint8List> cut(String path, SoundPart? part) async {
-    if (part == null) return File(path).readAsBytes();
+    if (part == null) return XFile(path).readAsBytes();
+    if (kIsWeb) return (await _samples(path)).toWav(part.start, part.end);
     // Through WAV, so the sound is only compressed once, and at high quality.
     final folder = await Directory.systemTemp.createTemp('trim');
     try {
@@ -53,8 +74,24 @@ class SoundCutter {
   }
 }
 
-/// The name a trimmed file goes by, as it is always an M4A.
-String trimmedName(String name) => '${name.replaceFirst(RegExp(r'\.\w+$'), '')}.m4a';
+/// The name a trimmed file goes by.
+String trimmedName(String name) =>
+    '${name.replaceFirst(RegExp(r'\.\w+$'), '')}${kIsWeb ? '.wav' : '.m4a'}';
+
+/// Where a chosen file can be opened again. Browsers only give its contents, so
+/// they get an address for those.
+String? pathOfChosen(PlatformFile file) => kIsWeb
+    ? switch (file.bytes) {
+        final bytes? => XFile.fromData(bytes, name: file.name, mimeType: _typeOf(file.name)).path,
+        null => null,
+      }
+    : file.path;
+
+String _typeOf(String name) => switch (name.toLowerCase().split('.').last) {
+      'mp3' => 'audio/mpeg',
+      'wav' => 'audio/wav',
+      _ => 'audio/mp4',
+    };
 
 /// "1:05.5"
 String preciseTime(Duration time) {
@@ -103,7 +140,7 @@ class _SoundTrimPageState extends State<SoundTrimPage> {
   static const _nudge = 500;
 
   late final ClipController _clip = ClipController(
-    Uri.file(widget.path).toString(),
+    kIsWeb ? widget.path : Uri.file(widget.path).toString(),
     maxPlays: 1,
     isMusic: true,
     playWhenReady: false,
