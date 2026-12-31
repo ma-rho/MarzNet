@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
+import 'package:myapp/promote/boost_page.dart' show BoostChoices;
 import 'package:myapp/services/location_share.dart';
 import 'package:myapp/settings/cases_page.dart' show Case;
 import 'package:myapp/settings/delete_account_page.dart' show AccountClosing;
@@ -313,6 +314,40 @@ class Server {
     required String words,
   }) =>
       _call('leaveReview', {'orderId': orderId, 'stars': stars, 'topics': topics, 'words': words});
+
+  /// What someone can do with boosts, and how many they have.
+  static Future<BoostChoices> boostChoices() async {
+    final found = await _call('boostChoices', const {});
+    int number(String name) => (found[name] as num?)?.toInt() ?? 0;
+    return (
+      open: found['open'] == true,
+      daysPerCredit: number('daysPerCredit'),
+      mostCredits: number('mostCredits'),
+      monthly: number('monthly'),
+      bought: number('bought'),
+      renewsAt: switch (found['renewsAt']) {
+        final num ms => DateTime.fromMillisecondsSinceEpoch(ms.toInt()),
+        _ => null,
+      },
+      recentDevices: number('recentDevices'),
+    );
+  }
+
+  /// Boosts a post, or the person's own profile without one. Returns when it ends.
+  static Future<DateTime> startBoost(String id, {String? postId, required int credits}) async {
+    final started = await _call('startBoost', {
+      'id': id,
+      'kind': postId == null ? 'profile' : 'post',
+      if (postId != null) 'postId': postId,
+      'credits': credits,
+    });
+    return DateTime.fromMillisecondsSinceEpoch((started['endAt'] as num).toInt());
+  }
+
+  static Future<void> stopBoost(String id) => _call('stopBoost', {'id': id});
+
+  static Future<void> promotionSeen(List<Map<String, String>> seen) =>
+      _call('promotionSeen', {'seen': seen});
 
   /// Which of [people] let this person tag them.
   static Future<Set<String>> canTag(List<String> people) async => {

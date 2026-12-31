@@ -9,6 +9,7 @@ import { keepEmailLog } from './notifications.js';
 import { pauseSelling } from './selling.js';
 import { bucket, removeSound } from './sound-endpoints.js';
 import { stripe, StripeError, stripeKey } from './stripe.js';
+import { stopAll } from './boosts.js';
 import { unmention, untag } from './interactions.js';
 
 /**
@@ -239,6 +240,10 @@ export async function erase(uid: string) {
   await each(person.collection('following'), ({ id }) => db().doc(`users/${id}/followers/${uid}`).delete());
   await each(db().collectionGroup('followRequests').where('from', '==', uid), remove);
   // Their stars still count for the people they reviewed, but no longer say who gave them.
+  await stopAll(uid);
+  await each(db().collection('boosts').where('ownerId', '==', uid), (one) => db().recursiveDelete(one.ref));
+  await each(db().collection('boostStats').where('ownerId', '==', uid), remove);
+  await each(db().collectionGroup('people').where('uid', '==', uid), remove);
   const reviews = db().collection('reviews');
   await each(reviews.where('about', '==', uid), remove);
   await each(reviews.where('by', '==', uid), ({ ref }) => ref.update({ by: '', words: '' }));

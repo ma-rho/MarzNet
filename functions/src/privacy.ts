@@ -1,6 +1,7 @@
 import { FieldPath, FieldValue, type DocumentData, type Query, type QueryDocumentSnapshot, type WriteBatch } from 'firebase-admin/firestore';
 import { onDocumentCreated } from 'firebase-functions/firestore';
 import { HttpsError } from 'firebase-functions/https';
+import { stopAll } from './boosts.js';
 import { whatIsOpen } from './closing.js';
 import { endpoint } from './endpoint.js';
 import { id } from './input.js';
@@ -88,6 +89,7 @@ export const setPrivate = endpoint(async (uid, input) => {
   await person.update({ private: true });
   for (const { ref } of forSale) await ref.update({ status: 'paused', updatedAt: FieldValue.serverTimestamp() });
   await changeAudience(uid, 'followers');
+  await stopAll(uid);
   return { private: true, forSale: 0 };
 }, { timeoutSeconds: 300, memory: '512MiB' });
 

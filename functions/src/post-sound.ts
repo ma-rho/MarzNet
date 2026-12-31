@@ -12,6 +12,7 @@ import { asInput, id, InputError, oneOf, text, whole, type Input } from './input
 import { countToday } from './limits.js';
 import { ownUpload, readPhotos } from './listing.js';
 import { tell } from './notifications.js';
+import { stopFor } from './boosts.js';
 import { readTags } from './post-tags.js';
 import { audienceOf, isPrivate } from './privacy.js';
 import { auddKey } from './sound-check.js';
@@ -361,6 +362,7 @@ async function clear(key: string) {
   await ref.delete();
 }
 export const postGone = onDocumentDeleted({ document: 'posts/{id}', retry: true, maxInstances: 3 }, async ({ params }) => {
+  await stopFor(params.id);
   await clear(params.id);
   await clearVideo(params.id);
 });

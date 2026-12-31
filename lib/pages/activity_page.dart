@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/pages/post_detail_page.dart';
+import 'package:myapp/promote/boost_page.dart';
 import 'package:myapp/services/activity_service.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
@@ -239,7 +240,19 @@ class MessageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final order = message.orderId, post = message.postId;
-    final opens = order != null || post != null || message.asksToFollow || message.isReview;
+    final VoidCallback? open = message.asksToFollow
+        ? () => openFollowRequests(context)
+        : message.isReview
+            ? () => openMyReviews(context)
+            : message.isBoost
+                ? () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const YourBoostsPage()),
+                    )
+                : order != null
+                    ? () => openOrder(context, order)
+                    : post != null
+                        ? () => openPostById(context, post)
+                        : null;
     final row = Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
       child: Row(
@@ -275,7 +288,7 @@ class MessageRow extends StatelessWidget {
               ),
             ),
           ),
-          if (opens)
+          if (open != null)
             Padding(
               padding: const EdgeInsets.only(left: 8, top: 2),
               child: Icon(Icons.chevron_right, size: 20, color: scheme.onSurfaceVariant),
@@ -283,15 +296,9 @@ class MessageRow extends StatelessWidget {
         ],
       ),
     );
-    if (!opens) return row;
+    if (open == null) return row;
     return InkWell(
-      onTap: () => message.asksToFollow
-          ? openFollowRequests(context)
-          : message.isReview
-              ? openMyReviews(context)
-              : order != null
-                  ? openOrder(context, order)
-                  : openPostById(context, post!),
+      onTap: open,
       child: row,
     );
   }

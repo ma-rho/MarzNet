@@ -99,6 +99,11 @@ service cloud.firestore {
         allow get: if isUser(userId);
       }
 
+      // Boosts they can still start.
+      match /private/credits {
+        allow get: if isUser(userId);
+      }
+
       // Which emails they turned off. Receipts and safety have no switch.
       match /private/emails {
         allow get: if isUser(userId);
@@ -423,6 +428,18 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow read: if !isPrivate(resource.data.about) || isUser(resource.data.about) ||
         followsThem(resource.data.about);
+    }
+    // Boosts. Who saw one, and what was paid for it, is not for everyone. Only
+    // the server writes any of it.
+    match /boosts/{boostId} {
+      allow read: if resource.data.status == 'running' || isUser(resource.data.ownerId);
+    }
+    match /boostStats/{boostId} {
+      allow read: if isUser(resource.data.ownerId);
+    }
+    // Whether boosts, adverts and MarzNet Plus are on, and their numbers.
+    match /settings/promotions {
+      allow get: if true;
     }
     // Where a local delivery is, while it is shared. Only the server writes it.
     match /liveLocations/{orderId} {

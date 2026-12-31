@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:myapp/app/theme.dart';
+import 'package:myapp/promote/promoted.dart';
+import 'package:myapp/promote/promotions.dart';
 import 'package:myapp/services/comment_service.dart' show mentionsOf;
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
@@ -69,13 +71,19 @@ class VideoFeedPage extends StatefulWidget {
 
 class _VideoFeedPageState extends State<VideoFeedPage> {
   final String? _me = _signedIn();
+  final _promoted = PromotedMix(type: 'video');
   late final _forYou = widget.more ??
       FeedController(
-        () async => MergedPager(ofType('video'), pageSize: 8),
-        arrange: (page) => rankForYou(
-          page,
-          following: FollowService.instance.ids,
-          now: DateTime.now(),
+        () async {
+          await _promoted.start();
+          return MergedPager(ofType('video'), pageSize: 8);
+        },
+        arrange: (page) => _promoted.into(
+          rankForYou(
+            page,
+            following: FollowService.instance.ids,
+            now: DateTime.now(),
+          ),
         ),
       );
   Set<String> _followedInFeed = const {};
@@ -579,7 +587,19 @@ class _VideoScreenState extends State<VideoScreen> with PostActions {
     );
   }
 
-  Widget _words(String caption) => FutureBuilder(
+  Widget _words(String caption) => SeenBoost(
+        boostId: boostId,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (boostId != null) const PromotedLabel(overVideo: true),
+            _about(caption),
+          ],
+        ),
+      );
+
+  Widget _about(String caption) => FutureBuilder(
         future: authorId.isEmpty ? null : People.instance.load(authorId),
         builder: (context, snapshot) {
           final author = snapshot.data;

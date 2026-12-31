@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:myapp/promote/promotions.dart';
 import 'package:myapp/app/auth_gate.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/photos.dart';
@@ -29,6 +30,7 @@ void main() async {
 
   // Prices use the launch fees until this answers.
   unawaited(Fees.load());
+  unawaited(Promotions.instance.loadSettings());
 
   // Run the application.
   runApp(const MainApp());

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/pages/video_feed_page.dart';
 import 'package:myapp/services/comment_service.dart' show mentionsOf;
+import 'package:myapp/promote/promoted.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
 import 'package:myapp/services/post_list.dart';
@@ -75,9 +76,16 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
       future: authorId.isEmpty ? null : People.instance.load(authorId),
       builder: (context, snapshot) {
         final author = snapshot.data;
-        return Column(
+        return SeenBoost(
+          boostId: boostId,
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (boostId != null)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: PromotedLabel(),
+              ),
             _header(author),
             if (post['type'] == 'music' && postText('musicUrl').isNotEmpty)
               MusicPlayer(
@@ -96,7 +104,10 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                         media: media.first,
                         semanticLabel: label,
                         spots: tagSpots(post),
-                        onOpen: () => openVideos(context, FeedPost(id: postId, data: post)),
+                        onOpen: () {
+                          engaged();
+                          openVideos(context, FeedPost(id: postId, data: post));
+                        },
                       )
                     else
                       _photos(media, label),
@@ -127,7 +138,10 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
                   inCart: PostList.cart.contains(postId),
                   isOwn: isOwn,
                   isSold: FeedPost(id: postId, data: post).isSold,
-                  onOpen: () => openPost(context, FeedPost(id: postId, data: post)),
+                  onOpen: () {
+                    engaged();
+                    openPost(context, FeedPost(id: postId, data: post));
+                  },
                   onCart: tapCart,
                   onBuy: buy,
                 ),
@@ -169,6 +183,7 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
               ),
             const SizedBox(height: 12),
           ],
+          ),
         );
       },
     );
@@ -198,7 +213,12 @@ class _PostWidgetState extends State<PostWidget> with PostActions {
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: authorId.isEmpty ? null : () => openProfile(context, authorId),
+                onTap: authorId.isEmpty
+                    ? null
+                    : () {
+                        engaged();
+                        openProfile(context, authorId);
+                      },
                 child: Row(
                   children: [
                     UserAvatar(name: author?.name ?? '', imageUrl: author?.imageUrl, radius: 18),
