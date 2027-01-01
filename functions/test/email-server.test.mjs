@@ -124,6 +124,26 @@ test('nobody is written to without a checked address, or off the test list', asy
 const queue = (id, uid, template = 'delivered', params = { orderNumber: '1042' }) =>
   db.doc(`outbox/${id}`).set({ uid, template, params, status: 'queued', tries: 0 });
 
+test('someone who signed up as a tester is written to, once the address is theirs', async () => {
+  const signUp = (email) => db.doc(`testers/${createHash('sha256').update(email).digest('hex')}`).set({ email });
+  const tess = await person('tess');
+  await queue('tess-before', tess.uid);
+  assert.equal((await outbox('tess-before', 'skipped')).problem, 'notOnTestList');
+  await signUp('tess@x.test');
+  await queue('tess-after', tess.uid);
+  await outbox('tess-after', 'sent');
+  assert.deepEqual(sent().at(-1).body.to, [{ email: 'tess@x.test' }]);
+  // Someone else may have typed the address in, on either form.
+  const before = sent().length;
+  const ned = await person('ned', { verified: false });
+  await signUp('ned@x.test');
+  await queue('ned', ned.uid);
+  assert.equal((await outbox('ned', 'skipped')).problem, 'addressNotChecked');
+  await db.doc('outbox/typed').set({ uid: tess.uid, to: 'ned@x.test', template: 'delivered', params: { orderNumber: '1042' }, status: 'queued', tries: 0 });
+  assert.equal((await outbox('typed', 'skipped')).problem, 'notOnTestList');
+  assert.equal(sent().length, before);
+});
+
 test('an email that someone turned off is not sent, and the rest are', async () => {
   const choices = db.doc(`users/${cat.uid}/private/emails`);
   await choices.set({ deliveries: false });

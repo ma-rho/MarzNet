@@ -2,7 +2,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { onDocumentCreated } from 'firebase-functions/firestore';
 import { brevo, BrevoError, brevoKey } from './brevo.js';
-import { mayWriteTo, prepare, sender, sha, support } from './setup.js';
+import { isLive, mayWriteTo, prepare, sender, sha, support } from './setup.js';
 import { designs, type Design, type EmailName } from './templates.js';
 
 const giveUpAfter = 23 * 60 * 60 * 1000;
@@ -38,11 +38,19 @@ async function recipient(uid: string, to: unknown): Promise<{ email: string } | 
   if (user.disabled || !user.email) return { skip: 'noAddress' };
   // It may belong to somebody else, who never asked for this.
   if (!user.emailVerified) return { skip: 'addressNotChecked' };
-  return mayGet(user.email);
+  return mayGet(user.email, await isTester(user.email));
 }
 
-async function mayGet(email: string) {
-  if (!mayWriteTo(email)) return { skip: 'notOnTestList' };
+/**
+ * Whether they signed up on the website's /testers page. Anyone can type an
+ * address in there, so this only counts for one that its owner has confirmed.
+ */
+async function isTester(email: string) {
+  return !isLive() && (await getFirestore().doc(`testers/${sha(email.toLowerCase())}`).get()).exists;
+}
+
+async function mayGet(email: string, tester = false) {
+  if (!tester && !mayWriteTo(email)) return { skip: 'notOnTestList' };
   const blocked = await getFirestore().doc(`emailBlocks/${sha(email.toLowerCase())}`).get();
   return blocked.exists ? { skip: 'addressRefusesEmail' } : { email };
 }
