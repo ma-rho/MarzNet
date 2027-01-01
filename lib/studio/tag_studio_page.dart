@@ -1,14 +1,13 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/people.dart';
+import 'package:myapp/services/playback.dart' show videoAt;
 import 'package:myapp/services/post_tags.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/studio/studio_shell.dart';
@@ -91,12 +90,12 @@ class _TagStudioPageState extends State<TagStudioPage> {
   @override
   void initState() {
     super.initState();
-    if (_canvas.video case final path? when !kIsWeb) unawaited(_open(path));
+    if (_canvas.video case final path?) unawaited(_open(path));
   }
 
   /// The still does the job until the video is ready, or when it never is.
   Future<void> _open(String path) async {
-    final player = VideoPlayerController.file(File(path));
+    final player = videoAt(path);
     try {
       await player.initialize();
       await player.setVolume(0);

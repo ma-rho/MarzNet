@@ -1,23 +1,10 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="description" content="Buy, sell and share on MarzNet.">
 
   <!-- iOS meta tags & icons -->
@@ -31,8 +18,17 @@
 
   <title>MarzNet</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    /* Shown while the app loads, in the same colours. */
+    body { margin: 0; background: #ffffff; }
+    .loading { position: fixed; inset: 0; display: grid; place-items: center; }
+    .loading img { width: 72px; height: 72px; border-radius: 18px; }
+    @media (prefers-color-scheme: dark) { body { background: #0b1211; } }
+  </style>
 </head>
 <body>
+  <div class="loading"><img src="icons/Icon-192.png" alt=""></div>
+  <noscript>MarzNet needs JavaScript. Please turn it on, then load this page again.</noscript>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

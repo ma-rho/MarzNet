@@ -12,6 +12,7 @@ import 'package:myapp/services/server.dart';
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/shop/listing.dart';
 import 'package:myapp/sounds/post_sound.dart';
+import 'package:myapp/web/web_video.dart';
 
 typedef ChosenFile = ({String name, Uint8List bytes});
 
@@ -154,6 +155,7 @@ class PostService {
       if (sound != null) {
         onProgress('Adding the sound', null);
         await shareWithSound('sharePost', post, {...fields, 'sound': sound.toMap()});
+        WebVideo.keepAll();
         postAdded.value++;
         return null;
       }
@@ -167,6 +169,7 @@ class PostService {
         'likes': <String>[],
         'commentCount': 0,
       });
+      WebVideo.keepAll();
       postAdded.value++;
       if (draft case MusicDraft(library: final collecting?)) {
         onProgress('Adding it to Sounds', null);

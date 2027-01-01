@@ -7,7 +7,8 @@ import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/server.dart';
 import 'package:myapp/shop/edit_listing_page.dart';
 import 'package:myapp/shop/item_page.dart';
-import 'package:myapp/shop/digital_shop.dart';
+import 'package:myapp/music/music.dart';
+import 'package:myapp/music/music_shop.dart';
 import 'package:myapp/shop/listing.dart';
 import 'package:myapp/shop/listing_form.dart';
 import 'package:myapp/shop/shop_filters.dart';
@@ -222,69 +223,29 @@ void main() {
     expect(find.text('Set a price between £1 and £5,000.'), findsOneWidget);
   });
 
-  test('music for sale is read from the server, and links to the website', () {
-    final site = Uri.parse('https://marz.test');
-    expect('${DigitalShop.item(site, 'abc')}', 'https://marz.test/shop/item?id=abc');
-    expect('${DigitalShop.sell(site)}', 'https://marz.test/sell');
-    final item = DigitalItem.read({
-      'id': 'abc',
-      'title': 'Night Bus',
-      'by': 'Marz',
-      'kind': 'beat',
-      'licences': [{'totalPence': 5348}, {'totalPence': 2198}],
-    })!;
-    expect((item.kind, item.price), ('Beat', 'From £21.98'));
-    expect(DigitalItem.read({'id': 'abc', 'title': 'Not for sale', 'licences': <Object>[]}), isNull);
-    expect(DigitalItem.read('x'), isNull);
-  });
-
-  testWidgets('the shop shows music from the website only where it may link there', (tester) async {
-    final searches = <(String, String?)>[];
-    Widget shop({Uri? site, String query = ''}) => ShopView(
+  testWidgets('a phone opens the web app for music, and only where it may', (tester) async {
+    final opened = <String>[];
+    Widget shop({Uri? site}) => ShopView(
           key: ValueKey('$site'),
-          query: query,
           open: (_, __) => (after, limit) async => after == null ? [_item('a')] : const [],
-          music: ({search = '', after, onlySite = false}) async {
-            if (!onlySite) searches.add((search, after));
-            return (
-              site: site,
-              items: [
-                if (site != null && !onlySite)
-                  for (var i = 0; i < 3; i++)
-                    DigitalItem(
-                      id: '$after$i',
-                      title: 'Beat ${after ?? ''}$i',
-                      by: 'Marz',
-                      kind: 'Beat',
-                      coverUrl: '',
-                      fromPence: 2198,
-                    ),
-              ],
-              next: site != null && after == null ? 'p2' : null,
-            );
+          music: ({search = '', kind, genre, after, onlySite = false}) async {
+            expect(onlySite, isTrue, reason: 'nothing for sale shows on a phone');
+            return (site: site, items: const <MusicItem>[], next: null);
           },
+          openWebApp: (_, site, page) async => opened.add('${MusicShop.inWebApp(site, page)}'),
         );
     await _pump(tester, shop());
     await tester.pumpAndSettle();
     expect(find.text('Music and sounds'), findsNothing);
-    expect(find.byType(DigitalTile), findsNothing);
-    expect(find.byType(ItemTile), findsOneWidget);
 
     await _pump(tester, shop(site: Uri.parse('https://marz.test')));
     await tester.pumpAndSettle();
-    expect(find.text('Beat 0'), findsOneWidget);
+    await _tap(tester, 'Music and sounds');
+    await tester.pumpAndSettle();
+    expect(opened, ['https://marz.test/app/music']);
+    // The rest of the shop is still there.
     expect(find.byType(ItemTile), findsOneWidget);
-    await _tap(tester, 'See all');
-    await tester.pumpAndSettle();
-    expect(find.byType(ItemTile), findsNothing);
-    expect(find.textContaining('opens in your browser'), findsOneWidget);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
-    await tester.pumpAndSettle();
-    expect(searches.last, ('', 'p2'));
-    expect(find.text('Beat p22', skipOffstage: false), findsOneWidget);
-    await _tap(tester, 'Shoes');
-    await tester.pumpAndSettle();
-    expect(find.byType(DigitalTile), findsNothing);
+    expect(find.byType(MusicTile), findsNothing);
   });
 
   testWidgets('the shop filters by category and by the sheet', (tester) async {

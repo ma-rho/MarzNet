@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:myapp/web/browser.dart';
 
 /// How large a photo is kept. The number is its shorter side in pixels; the
 /// other side follows, so nothing is cropped or stretched.
@@ -48,22 +49,28 @@ Future<PreparedPhoto> preparePhoto(
   if (kind == '.gif') return (bytes: bytes, extension: kind);
   // Pictures with see-through parts need a format that keeps them.
   final format = kind == '.png' || kind == '.webp' ? CompressFormat.webp : CompressFormat.jpeg;
+  // A thumbnail is too small for the difference to show.
+  final quality = size == PhotoSize.thumb ? 80 : photoQuality;
   try {
+    if (kIsWeb) {
+      return await Browser.shrinkPhoto(
+        bytes,
+        shortSide: size.shortSide,
+        quality: quality / 100,
+        seeThrough: format == CompressFormat.webp,
+      );
+    }
     final small = await FlutterImageCompress.compressWithList(
       bytes,
       minWidth: size.shortSide,
       minHeight: size.shortSide,
-      // A thumbnail is too small for the difference to show.
-      quality: size == PhotoSize.thumb ? 80 : photoQuality,
+      quality: quality,
       format: format,
     );
     if (small.isEmpty) throw const PhotoException();
     return (bytes: small, extension: format == CompressFormat.webp ? '.webp' : '.jpg');
   } catch (e) {
     debugPrint('Could not shrink a photo: $e');
-    // Browsers differ in what they can convert, and the web version is only
-    // for testing.
-    if (kIsWeb) return (bytes: bytes, extension: kind);
     throw const PhotoException();
   }
 }

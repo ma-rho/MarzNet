@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import ffmpegStatic from 'ffmpeg-static';
-import { lookAt, makeClip, makeDraft, makePreview, makeSocial, measure, mixVideo, muteVideo, takeAudio } from '../lib/audio.js';
+import { burstLimit, visitorOf } from '../lib/burst.js';
+import { readEdit } from '../lib/media.js';
+import { colourTable, editVideo, lookAt, makeClip, makeDraft, makePreview, makeSocial, measure, mixVideo, muteVideo, takeAudio } from '../lib/audio.js';
 import { codesOf, keysOf, pack, probes, sameRecording, unpack, variants } from '../lib/fingerprint.js';
 import { readChoice } from '../lib/post-sound.js';
 import { refusal } from '../lib/sound-rules.js';
@@ -16,6 +18,7 @@ const beat = {
   title: 'Night drive', artist: 'Lo Waves', kind: 'beat', genre: 'lofi', moods: ['calm', 'calm'],
   rightsHolder: 'Ann Adeyemi', collecting: 'no', confirmed: true, allowReuse: true, allowCommercial: false, maxClipSeconds: 30,
 };
+const soundOf = async (file) => { const { seconds, hasSound } = await lookAt(file); return { seconds, hasSound }; };
 const refuse = (change, words, options) => assert.throws(() => readSound({ ...beat, ...change }, 'ann', options), words);
 
 test('a sound needs a title, an owner and a clear promise', () => {
@@ -167,7 +170,7 @@ test('a sound joins a video without touching the picture', async () => {
     '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac');
   const quiet = make('quiet.mp4', '-i', video, '-an', '-c', 'copy');
   const tune = make('tune.m4a', '-f', 'lavfi', '-i', 'sine=f=1500:d=20');
-  assert.deepEqual(await lookAt(video), { seconds: 6, hasSound: true });
+  assert.deepEqual(await soundOf(video), { seconds: 6, hasSound: true });
   assert.equal((await lookAt(quiet)).hasSound, false);
   await assert.rejects(lookAt(tune), /video could not/);
   const mixed = join(folder, 'mixed.mp4');
@@ -192,7 +195,7 @@ test('a video gives up its sound, and can be shared without it', async () => {
   assert.ok(Math.abs((await measure(own)).seconds - 4) < 0.2);
   assert.ok(loud(own, 700, 1, 2) - loud(own, 2500, 1, 2) > 25, 'the same tune');
   await muteVideo(video, silent);
-  assert.deepEqual(await lookAt(silent), { seconds: 4, hasSound: false });
+  assert.deepEqual(await soundOf(silent), { seconds: 4, hasSound: false });
   assert.equal(pictureOf(silent), pictureOf(video));
 });
 
@@ -220,4 +223,37 @@ test('a recording is recognised after it was changed, and others are not', async
   // Five seconds could match by chance.
   assert.equal(sameRecording(known, await heard(make('short.wav', '-t', '5', '-i', ours))), false);
   assert.equal(codesOf(Buffer.alloc(100)).length, 0);
+});
+
+test('one person cannot ask for too much in a minute', () => {
+  let now = 0;
+  const allow = burstLimit(() => now);
+  const tries = Array.from({ length: 5 }, () => allow('ann', 3));
+  assert.deepEqual(tries, [true, true, true, false, false]);
+  assert.equal(allow('bob', 3), true);
+  now = 60_001;
+  assert.equal(allow('ann', 3), true);
+  // Only what Google added counts, and not what the caller says about themselves.
+  assert.equal(visitorOf({ headers: { 'x-forwarded-for': '1.1.1.1, 9.9.9.9' } }), '9.9.9.9');
+  assert.equal(visitorOf({ headers: { 'x-forwarded-for': '2001:db8:1:2:aaaa:bbbb:cccc:dddd' } }), '2001:db8:1:2');
+});
+
+test('a video from a browser is made as the editor shows it', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'edit-')), at = (name) => join(folder, name);
+  execFileSync(ffmpegStatic, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=#c86432:s=1600x1200:d=4', '-f', 'lavfi', '-i', 'sine=d=4', '-pix_fmt', 'yuv420p', at('in.mov')]);
+  const plain = { start: 0, length: 4, muted: false, crop: null, turns: 0, flipped: false, size: null, colours: null, cover: 0, drawing: null, folder, hdr: false, sound: true };
+  await editVideo(at('in.mov'), at('plain.mp4'), plain);
+  const whole = await lookAt(at('plain.mp4'));
+  assert.deepEqual([whole.width, whole.height, Math.round(whole.seconds), whole.hasSound], [1440, 1080, 4, true]);
+  const swap = [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0];
+  const edit = readEdit({ startMs: 1000, endMs: 3000, muted: true, turns: 1, crop: { x: 0, y: 0, width: 800, height: 1200 }, size: { width: 600, height: 400 }, colours: swap });
+  await editVideo(at('in.mov'), at('made.mp4'), { ...plain, ...edit, length: 2, sound: false });
+  const made = await lookAt(at('made.mp4'));
+  assert.deepEqual([made.width, made.height, Math.round(made.seconds), made.hasSound], [600, 400, 2, false]);
+  const pixel = execFileSync(ffmpegStatic, ['-loglevel', 'error', '-i', at('made.mp4'), '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+  assert.ok(Math.abs(pixel[0] - 0x32) < 12 && Math.abs(pixel[2] - 0xc8) < 12, `red and blue changed places: ${[...pixel]}`);
+  assert.equal(colourTable(swap, 2).split('\n').length, 9);
+  for (const odd of [{ startMs: 5000, endMs: 4000 }, { turns: 9 }, { colours: [1] }, { colours: Array(20).fill('x') }, { size: { width: 601, height: 400 } }, { crop: { x: -1, y: 0, width: 2, height: 2 } }]) {
+    assert.throws(() => readEdit(odd), /start again/);
+  }
 });

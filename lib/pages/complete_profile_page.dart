@@ -6,6 +6,7 @@ import 'package:myapp/services/account_service.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/main_logo_widget.dart';
+import 'package:myapp/widgets/testers_only.dart';
 
 /// Finishes an account that has a sign-in but no MarzNet profile yet.
 class CompleteProfilePage extends StatefulWidget {
@@ -24,6 +25,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
   String? _nameError;
   String? _usernameError;
   String? _error;
+  Widget? _testersOnly;
 
   @override
   void dispose() {
@@ -38,6 +40,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
       _nameError = AccountService.validateName(_name.text);
       _usernameError = AccountService.validateUsername(_username.text.trim());
       _error = null;
+      _testersOnly = null;
     });
     if (_nameError != null || _usernameError != null) return;
     setState(() => _saving = true);
@@ -51,6 +54,13 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
       // AuthGate opens the app once the profile exists.
     } on UsernameTakenException {
       if (mounted) setState(() => _usernameError = 'This username is already taken.');
+    } on NotATesterException catch (e) {
+      if (mounted) {
+        setState(() => _testersOnly = TestersOnly(
+              email: widget.user.email ?? 'the same email',
+              signUp: e.signUp,
+            ));
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Could not save your profile. Please try again.');
     } finally {
@@ -107,6 +117,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _save(),
                 ),
+                if (_testersOnly case final note?) ...[const SizedBox(height: 16), note],
                 if (_error != null) ...[
                   const SizedBox(height: 16),
                   Text(_error!, style: TextStyle(fontSize: 15, color: scheme.error)),

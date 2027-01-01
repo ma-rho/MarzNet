@@ -55,6 +55,7 @@ jobs:
       - run: flutter test
       - run: flutter build apk --debug
       - run: flutter build web --release --no-web-resources-cdn
+      - run: node tool/strict_web.mjs build/web
       - uses: actions/upload-artifact@v4
         with:
           name: marznet-web

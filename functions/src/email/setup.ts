@@ -10,15 +10,17 @@ import { designs, emailHtml, type EmailName } from './templates.js';
 export const sender = defineString('EMAIL_SENDER', { default: '' });
 /** Where people can write for help. */
 export const support = defineString('EMAIL_SUPPORT', { default: '' });
-/** Every project but the live one only writes to these, split by commas. */
+/** Every project but the live one only writes to these, split by commas, and to testers (send.ts). */
 const testList = defineString('EMAIL_TEST_LIST', { default: '' });
 
 const events = ['delivered', 'hardBounce', 'softBounce', 'blocked', 'spam', 'invalid', 'deferred', 'unsubscribed'];
 
 export const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 
+export const isLive = () => projectID.value() === 'marznet-live';
+
 export function mayWriteTo(email: string) {
-  if (projectID.value() === 'marznet-live') return true;
+  if (isLive()) return true;
   return testList.value().toLowerCase().split(',').map((one) => one.trim()).includes(email.toLowerCase());
 }
 

@@ -10,6 +10,7 @@ import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/post_service.dart' show ChosenFile, PostService, ShareProgress;
 import 'package:myapp/services/video_prep.dart';
 import 'package:myapp/sounds/post_sound.dart';
+import 'package:myapp/web/web_video.dart';
 
 /// Who can watch a story. The names are what the database stores.
 enum StoryAudience {
@@ -196,6 +197,7 @@ class StoryService {
           'caption': caption,
           'sound': sound.toMap(),
         });
+        WebVideo.keepAll();
         unawaited(_clearExpired(uid));
         return;
       }
@@ -222,6 +224,7 @@ class StoryService {
       await uploads.deleteFiles(PostMedia.filesOf(fields));
       rethrow;
     }
+    WebVideo.keepAll();
     unawaited(_clearExpired(uid));
   }
 

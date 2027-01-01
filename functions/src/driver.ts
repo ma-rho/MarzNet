@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { FieldValue, getFirestore, Timestamp, type DocumentData, type DocumentReference } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { HttpsError, onRequest } from 'firebase-functions/https';
+import { calm } from './endpoint.js';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { driverPage } from './driver-page.js';
 import { isStaff } from './cases.js';
@@ -231,6 +232,7 @@ let scanner: string | undefined;
 
 /** The driver's page, and what it asks. */
 export const driver = onRequest({ maxInstances: 5, invoker: 'public', secrets: [routesKey] }, async (request, response) => {
+  if (!calm(request, response)) return;
   response.set({
     'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex',
   });

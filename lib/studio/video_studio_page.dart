@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:myapp/services/playback.dart' show videoAt;
 import 'package:myapp/studio/photo_edit.dart';
 import 'package:myapp/studio/photo_painter.dart';
 import 'package:myapp/studio/studio_canvas.dart';
@@ -52,7 +52,7 @@ class _VideoStudioPageState extends State<VideoStudioPage> with StudioCanvas<Vid
 
   late final _maker = widget.maker ?? VideoMaker();
   late final _history = StudioHistory(widget.video.edit);
-  late final _player = VideoPlayerController.file(File(widget.video.original.path));
+  late final _player = videoAt(widget.video.original.path);
   List<Uint8List> _frames = const [];
 
   bool _failed = false;

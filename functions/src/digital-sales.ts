@@ -15,7 +15,7 @@ import { tell } from './notifications.js';
 import { note, payBack } from './orders.js';
 import { giveUpOld } from './payment.js';
 import { fits } from './pdf.js';
-import { site } from './site.js';
+import { inWebApp } from './site.js';
 import { bucket, db, publicUrl } from './sound-endpoints.js';
 import { connectWebhooks, publicKey, stripe, stripeKey } from './stripe.js';
 
@@ -29,7 +29,7 @@ const day = 24 * 60 * 60_000;
 export const holdDays = 14;
 const minute = 60_000;
 /** Stripe's page stays open for at least 30 minutes. */
-const pageLasts = 31 * minute, heldFor = 40 * minute;
+export const pageLasts = 31 * minute, heldFor = 40 * minute;
 const pounds = (pence: number) => `\u00a3${(pence / 100).toFixed(2)}`;
 const licenceOf = (orderId: string) => db().doc(`digitalLicences/${orderId}`);
 
@@ -95,8 +95,8 @@ export const buyDigital = endpoint(async (uid, input) => {
       payment_method_types: { 0: 'card' },
       line_items: { 0: line(name, pence, photo), 1: line('MarzNet buyer fee', feePence) },
       ...(email && { customer_email: email }),
-      success_url: `${site()}/shop/purchases?paid=${checkout.id}`,
-      cancel_url: `${site()}/shop/item?id=${itemId}&stopped=${checkout.id}`,
+      success_url: inWebApp(`/music/purchases?paid=${checkout.id}`),
+      cancel_url: inWebApp(`/music/item?id=${itemId}&stopped=${checkout.id}`),
       expires_at: Math.floor((now + pageLasts) / 1000),
       metadata: { checkoutId: checkout.id },
       payment_intent_data: { transfer_group: checkout.id, metadata: { checkoutId: checkout.id } },
@@ -178,16 +178,16 @@ export async function placeDigital(transaction: Transaction, checkoutId: string,
   const shown = { orderNumber: number, itemName: name, ...(photo && { itemPhoto: photo }) };
   tell(transaction, {
     uid: checkout.buyerId, event: `${orderId}-confirmed`, kind: 'order', orderId,
-    inApp: { title: 'Payment received', body: `${name} is in your Purchases on the MarzNet website.` },
+    inApp: { title: 'Payment received', body: `${name} is in your Purchases in the MarzNet web app.` },
     email: { template: 'digitalBought', params: {
-      ...shown, link: `${site()}/shop/purchases`, seller: item.by, licence: licences[licence].name, itemTotal: pounds(part.itemsPence),
+      ...shown, link: inWebApp('/music/purchases'), seller: item.by, licence: licences[licence].name, itemTotal: pounds(part.itemsPence),
       buyerFee: pounds(part.feePence), total: pounds(checkout.totalPence),
     } },
   });
   tell(transaction, {
     uid: part.sellerId, event: `${orderId}-sold`, kind: 'order', orderId,
     inApp: { title: 'You made a sale', body: `${name}, for ${pounds(part.itemsPence)}. Your money is held for ${holdDays} days, then paid on the next Friday.` },
-    email: { template: 'digitalSold', params: { ...shown, link: `${site()}/sell`, sellerTotal: pounds(part.itemsPence) } },
+    email: { template: 'digitalSold', params: { ...shown, link: inWebApp('/music/sell'), sellerTotal: pounds(part.itemsPence) } },
   });
 }
 
@@ -239,7 +239,7 @@ export const openPurchase = endpoint(async (uid, input) => {
       uid, event: `${orderId}-opened`, kind: 'order', orderId,
       email: { template: 'digitalPurchase', params: {
         orderNumber: licence.number, itemName: `${licence.title} (${licence.licenceName})`, ...(licence.coverUrl && { itemPhoto: licence.coverUrl }),
-        seller: licence.seller, licence: licence.licenceName, link: `${site()}/shop/purchases`,
+        seller: licence.seller, licence: licence.licenceName, link: inWebApp('/music/purchases'),
       } },
     });
   });

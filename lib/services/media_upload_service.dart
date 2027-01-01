@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:myapp/services/photos.dart';
 import 'package:myapp/services/post_media.dart';
 import 'package:myapp/services/video_prep.dart';
+import 'package:myapp/services/server.dart';
+import 'package:myapp/web/web_video.dart';
 import 'package:path/path.dart' as path;
 import 'package:uuid/uuid.dart';
 
@@ -27,6 +29,7 @@ class MediaUploadService {
     'm4a': 'audio/mp4',
     'mp4': 'video/mp4',
     'wav': 'audio/wav',
+    'zip': 'application/zip',
   };
 
   static String? contentTypeFor(String filePath) =>
@@ -77,11 +80,19 @@ class MediaUploadService {
     final small = await preparePhoto(video.poster, extension: '.jpg', size: PhotoSize.thumb);
     // The still shows the video the right way up, whatever its file says.
     final shape = await photoShape(poster.bytes);
-    final urls = await _putAll(
-      uid,
-      [(video.bytes, '.mp4'), (poster.bytes, poster.extension), (small.bytes, small.extension)],
-      onProgress: onProgress,
-    );
+    final made = video.url;
+    final urls = [
+      if (made != null) made,
+      ...await _putAll(
+        uid,
+        [
+          if (made == null) (video.bytes, '.mp4'),
+          (poster.bytes, poster.extension),
+          (small.bytes, small.extension),
+        ],
+        onProgress: onProgress,
+      ),
+    ];
     return PostMedia(
       isVideo: true,
       url: urls[0],
@@ -103,7 +114,22 @@ class MediaUploadService {
   }) async {
     var extension = path.extension(fileName).toLowerCase();
     var music = bytes;
-    if (extension == '.wav' && !kIsWeb) {
+    if (extension == '.wav' && kIsWeb) {
+      // The server makes it smaller, as browsers cannot.
+      final sent = await uploadRecording(
+        uid: uid,
+        fileName: fileName,
+        bytes: bytes,
+        onProgress: onProgress,
+      );
+      final made = await Server.ask(
+        'makeMusic',
+        {'path': sent},
+        wait: const Duration(minutes: 3),
+      );
+      return made['url'] as String;
+    }
+    if (extension == '.wav') {
       music = await AudioDecoder.convertToBytes(
         bytes,
         formatHint: 'wav',
@@ -125,6 +151,20 @@ class MediaUploadService {
   }) async {
     final extension = path.extension(fileName).toLowerCase();
     final ref = _storage.ref().child('sound_uploads/$uid/${const Uuid().v4()}$extension');
+    await _send(ref, bytes, extension, onProgress: onProgress);
+    return ref.fullPath;
+  }
+
+  /// Sends a file that will be for sale. Only the server can open it. Returns
+  /// its place.
+  Future<String> uploadForSale({
+    required String uid,
+    required String fileName,
+    required Uint8List bytes,
+    ValueChanged<double>? onProgress,
+  }) async {
+    final extension = path.extension(fileName).toLowerCase();
+    final ref = _storage.ref().child('digital_uploads/$uid/${const Uuid().v4()}$extension');
     await _send(ref, bytes, extension, onProgress: onProgress);
     return ref.fullPath;
   }
@@ -201,6 +241,8 @@ class MediaUploadService {
     for (final url in urls.whereType<String>().toSet()) {
       // Profile pictures can come from Google, which are not ours to delete.
       if (!url.contains('firebasestorage') || !url.contains('user_uploads')) continue;
+      // Nothing was shared, so it is still needed for the next try.
+      if (kIsWeb && WebVideo.isWaiting(url)) continue;
       try {
         await _storage.refFromURL(url).delete();
       } catch (e) {

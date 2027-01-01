@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:myapp/music/purchases_page.dart';
+import 'package:myapp/music/sell_music_page.dart';
 import 'package:myapp/plus/plus.dart';
 import 'package:myapp/plus/plus_page.dart';
 import 'package:myapp/promote/boost_page.dart';
@@ -39,9 +42,12 @@ class ProfileMenu extends StatefulWidget {
 class _ProfileMenuState extends State<ProfileMenu> {
   late final _staff = widget.staff();
 
-  void _open(Widget page) {
+  /// [address] is for pages of the web app that people can link to.
+  void _open(Widget page, [String? address]) {
     final navigator = Navigator.of(context)..pop();
-    navigator.push(MaterialPageRoute<void>(builder: (_) => page));
+    navigator.push(
+      MaterialPageRoute<void>(settings: RouteSettings(name: address), builder: (_) => page),
+    );
   }
 
   Future<void> _signOut() async {
@@ -95,7 +101,19 @@ class _ProfileMenuState extends State<ProfileMenu> {
                     title: 'Live tracking',
                     onTap: () => _open(const OrdersPage.onTheWay()),
                   ),
+                  if (kIsWeb)
+                    MenuEntry(
+                      icon: Icons.library_music_outlined,
+                      title: 'Music you bought',
+                      onTap: () => _open(const PurchasesPage(), '/music/purchases'),
+                    ),
                   const MenuHeading('Selling'),
+                  if (kIsWeb)
+                    MenuEntry(
+                      icon: Icons.music_note_outlined,
+                      title: 'Sell music',
+                      onTap: () => _open(const SellMusicPage(), '/music/sell'),
+                    ),
                   MenuEntry(
                     icon: Icons.storefront_outlined,
                     title: 'Sell on MarzNet',

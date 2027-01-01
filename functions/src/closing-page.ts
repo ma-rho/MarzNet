@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onRequest } from 'firebase-functions/https';
+import { calm } from './endpoint.js';
 import { closeNow, keepNow, whatIsOpen, type Open } from './closing.js';
 import { closingOf } from './closing-state.js';
 import { support } from './email/setup.js';
@@ -80,6 +81,7 @@ export async function answer(input: Input) {
 const status: Record<string, number> = { 'not-found': 404, 'failed-precondition': 409, 'resource-exhausted': 429 };
 
 export const deleteAccount = onRequest({ maxInstances: 3, invoker: 'public' }, async (request, response) => {
+  if (!calm(request, response)) return;
   response.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
   if (request.method === 'GET') {
     const nonce = randomBytes(16).toString('base64');

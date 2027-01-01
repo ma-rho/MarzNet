@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:myapp/music/music.dart';
+import 'package:myapp/music/music_shop.dart';
 import 'package:myapp/pages/post_detail_page.dart';
 import 'package:myapp/services/feed.dart';
 import 'package:myapp/services/follow_service.dart';
-import 'package:myapp/shop/digital_shop.dart';
 import 'package:myapp/shop/listing.dart';
 import 'package:myapp/shop/shop_filters.dart';
 import 'package:myapp/widgets/orbit.dart';
@@ -13,7 +15,15 @@ import 'package:myapp/widgets/post_grid.dart';
 
 /// Everything for sale, by category, with filters. Part of Discover.
 class ShopView extends StatefulWidget {
-  const ShopView({super.key, this.query = '', this.open, this.following, this.music = DigitalShop.load});
+  const ShopView({
+    super.key,
+    this.query = '',
+    this.open,
+    this.following,
+    this.music = MusicShop.load,
+    this.inWebApp = kIsWeb,
+    this.openWebApp = openInWebApp,
+  });
 
   final String query;
 
@@ -23,8 +33,12 @@ class ShopView extends StatefulWidget {
   /// Who the person follows. Tests give their own.
   final Future<Set<String>> Function()? following;
 
-  /// Loads the music that is sold on the website. Tests give their own.
-  final DigitalLoader music;
+  /// Finds the music that is for sale. Tests give their own.
+  final MusicLoader music;
+
+  /// Whether music is sold here. A phone opens the web app for it.
+  final bool inWebApp;
+  final Future<void> Function(BuildContext context, Uri site, String page) openWebApp;
 
   @override
   State<ShopView> createState() => _ShopViewState();
@@ -36,8 +50,11 @@ class _ShopViewState extends State<ShopView> {
 
   ShopFilters _filters = const ShopFilters();
 
-  /// Whether this phone may be sent to the website, and whether its music shows.
-  bool _canMusic = false, _music = false;
+  /// Where the web app is, once it is known that this phone may open it.
+  Uri? _site;
+
+  /// Whether music shows instead of things that get posted.
+  bool _music = false;
   late FeedController _feed = _open();
 
   FeedController _open() {
@@ -70,10 +87,15 @@ class _ShopViewState extends State<ShopView> {
   Future<void> _askMusic() async {
     try {
       final site = (await widget.music(onlySite: true)).site;
-      if (mounted) setState(() => _canMusic = site != null);
+      if (mounted) setState(() => _site = site);
     } catch (e) {
       debugPrint('Could not ask about music for sale: $e');
     }
+  }
+
+  void _openMusic() {
+    if (widget.inWebApp) return setState(() => _music = true);
+    widget.openWebApp(context, _site!, '/music');
   }
 
   void _use(ShopFilters filters) {
@@ -115,23 +137,24 @@ class _ShopViewState extends State<ShopView> {
             onChanged: _use,
             onMore: _chooseFilters,
             music: _music,
-            onMusic: _canMusic ? () => setState(() => _music = true) : null,
+            onMusic: _site == null ? null : _openMusic,
           ),
           Expanded(
             child: _music
-                ? DigitalGrid(query: widget.query, load: widget.music)
+                ? MusicBrowser(query: widget.query, load: widget.music)
                 : ListenableBuilder(listenable: _feed, builder: (context, _) => _items(context)),
           ),
         ],
       );
 
   /// Only above everything, as the filters are for things that get posted.
-  bool get _showsShelf => _canMusic && _filters.category == null && _filters.count == 0;
+  bool get _showsShelf =>
+      widget.inWebApp && _site != null && _filters.category == null && _filters.count == 0;
 
-  Widget _shelf() => DigitalShelf(
+  Widget _shelf() => MusicShelf(
         query: widget.query,
         load: widget.music,
-        onAll: () => setState(() => _music = true),
+        onAll: _openMusic,
       );
 
   Widget _nothing() {
@@ -193,8 +216,8 @@ class ShopBarFilters extends StatelessWidget {
   final ValueChanged<ShopFilters> onChanged;
   final VoidCallback onMore;
 
-  /// Whether the music from the website shows, and how to get there. Null when
-  /// this phone may not be sent there.
+  /// Whether music shows, and how to get there. Null when this phone may not
+  /// open the web app for it.
   final bool music;
   final VoidCallback? onMusic;
 

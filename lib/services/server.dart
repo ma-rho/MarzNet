@@ -67,6 +67,37 @@ class Server {
     };
   }
 
+  /// Asks for something that only one part of the app needs.
+  static Future<Map<String, dynamic>> ask(
+    String endpoint,
+    Map<String, dynamic> input, {
+    Duration wait = const Duration(seconds: 70),
+  }) =>
+      _call(endpoint, input, wait: wait);
+
+  /// Holds the items, and returns the page at Stripe where a browser pays.
+  static Future<Uri> startCheckoutPage({
+    required List<String> postIds,
+    required String? addressId,
+    required Map<String, String> delivery,
+    required int totalPence,
+    LockerChoice? locker,
+  }) async {
+    final answer = await _call(
+      'startCheckout',
+      {
+        'items': postIds,
+        'addressId': addressId,
+        'delivery': delivery,
+        'totalPence': totalPence,
+        'onPage': true,
+        if (locker != null) ...{'lockerId': locker.locker.id, 'mobile': locker.mobile},
+      },
+      wait: const Duration(minutes: 1),
+    );
+    return Uri.parse(answer['url'] as String);
+  }
+
   /// Puts an item up for sale, or changes [id]. Returns its post's ID.
   static Future<String> saveListing(Map<String, dynamic> item, {String? id}) async =>
       (await _call('saveListing', {...item, if (id != null) 'id': id}))['id'] as String;
@@ -255,10 +286,6 @@ class Server {
   /// Asks staff to give a silenced post its sound back.
   static Future<void> askAboutVideo(String postId, String words) =>
       _call('askAboutVideo', {'id': postId, 'words': words});
-
-  /// Music for sale on the website: see functions/src/digital.ts.
-  static Future<Map<String, dynamic>> digitalShop(Map<String, dynamic> input) =>
-      _call('digitalShop', input);
 
   /// Puts a track that was just posted in the sound library too. Answers with
   /// the released song it sounds like, when staff have to look at it first.

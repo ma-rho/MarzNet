@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -46,13 +45,11 @@ Future<void> createStory(BuildContext context, {required String uid}) async {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final from in _From.values)
-            // Browsers cannot shrink a video first.
-            if (!kIsWeb || !from.isVideo)
-              ListTile(
-                leading: MarzIcon(from.icon),
-                title: Text(from.label),
-                onTap: () => Navigator.pop(context, from),
-              ),
+            ListTile(
+              leading: MarzIcon(from.icon),
+              title: Text(from.label),
+              onTap: () => Navigator.pop(context, from),
+            ),
           const SizedBox(height: 8),
         ],
       ),

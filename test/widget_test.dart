@@ -4,6 +4,7 @@ import 'package:myapp/app/app_shell.dart';
 import 'package:myapp/app/theme.dart';
 import 'package:myapp/pages/login_page.dart';
 import 'package:myapp/services/account_service.dart';
+import 'package:myapp/widgets/testers_only.dart';
 
 const _pages = [
   Text('home page'),
@@ -58,6 +59,18 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
+  testWidgets('someone who is not a tester is told how to become one', (tester) async {
+    Future<void> show(Uri? page) => tester.pumpWidget(MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(body: TestersOnly(email: 'sam@x.test', signUp: page)),
+        ));
+    await show(Uri.parse('https://x.test/testers'));
+    expect(find.textContaining('sam@x.test'), findsOneWidget);
+    expect(find.text('Open the testers page'), findsOneWidget);
+    await show(null);
+    expect(find.text('Open the testers page'), findsNothing);
+  });
+
   testWidgets('signed-in people can open every tab', (tester) async {
     await _pumpShell(tester, signedIn: true);
     expect(find.text('home page'), findsOneWidget);
