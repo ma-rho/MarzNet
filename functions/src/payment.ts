@@ -16,6 +16,7 @@ import { catchUpDisputes, syncDispute } from './disputes.js';
 import { syncPayout } from './money.js';
 import { payBackRest } from './orders.js';
 import { inWebApp } from './site.js';
+import { keepToTesters } from './testing.js';
 import { openFilesToWebApp } from './web-files.js';
 import { tidyPhone } from './pickup.js';
 import { findLocker, shippingKey, type Locker } from './shipping.js';
@@ -346,6 +347,7 @@ export async function releaseOld() {
   }
   await payBackRest();
   await openFilesToWebApp().catch((error) => console.error('The storage was not opened to the web app:', error instanceof Error ? error.message : 'unknown'));
+  await keepToTesters().catch((error) => console.error('The test app was not kept to testers:', error instanceof Error ? error.message : 'unknown'));
   await clearLinks().catch((error) => console.error('Old links were not cleared:', error instanceof Error ? error.message : 'unknown'));
   await clearUploads().catch((error) => console.error('Unused files were not cleared:', error instanceof Error ? error.message : 'unknown'));
 }

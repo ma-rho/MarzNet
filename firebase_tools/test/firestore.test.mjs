@@ -1,4 +1,5 @@
 // Runs against the Firestore emulator: npm run test:rules
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
@@ -68,6 +69,40 @@ test('accounts: a deleted one cannot be brought back, and only the server delete
   await assertFails(setDoc(doc(ann, 'closings/ann'), { state: 'erasing' }));
   await assertFails(deleteDoc(doc(ben, 'closings/ben')));
   await assertFails(deleteDoc(doc(ann, 'users/ann')));
+});
+test('testing: only testers can make a profile, and nobody takes part without one', async () => {
+  const as = (uid, email) => env.authenticatedContext(uid, email ? { email } : {}).firestore();
+  const set = (path, data) => env.withSecurityRulesDisabled((admin) => setDoc(doc(admin.firestore(), path), data));
+  const tess = as('tess', 'Tess@X.test');
+  await set(`testers/${createHash('sha256').update('tess@x.test').digest('hex')}`, { email: 'tess@x.test' });
+  await set('settings/testing', { testersOnly: true, signUp: 'https://x.test/testers' });
+  await assertFails(newUser(as('sam', 'sam@x.test'), 'sam', 'sam'));
+  await assertFails(newUser(as('noemail'), 'noemail', 'noemail'));
+  const say = (db, from) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, `chats/ann_${from}`), { participants: ['ann', from], lastMessageText: 'hi', lastMessageTimestamp: serverTimestamp() });
+    batch.set(doc(collection(db, `chats/ann_${from}/messages`)), { senderId: from, text: 'hi', timestamp: serverTimestamp() });
+    return batch.commit();
+  };
+  const story = (db, uid) => setDoc(doc(db, `stories/${uid}/items/s1`), { audience: 'everyone', media: [{ url: 'u' }], postedAt: serverTimestamp() });
+  await assertFails(addDoc(collection(tess, 'posts'), post('tess')));
+  await assertFails(comment(tess, 'tess'));
+  await assertFails(say(tess, 'tess'));
+  await assertFails(story(tess, 'tess'));
+  await assertSucceeds(newUser(tess, 'tess', 'Tess'));
+  await assertSucceeds(addDoc(collection(tess, 'posts'), post('tess')));
+  await assertSucceeds(comment(tess, 'tess'));
+  await assertSucceeds(say(tess, 'tess'));
+  await assertSucceeds(story(tess, 'tess'));
+  // Someone who joined before is not shut out.
+  await assertSucceeds(addDoc(collection(ann, 'posts'), post('ann')));
+  // Nobody can unlock it, or see who tests.
+  await assertSucceeds(getDoc(doc(guest, 'settings/testing')));
+  await assertFails(setDoc(doc(ann, 'settings/testing'), { testersOnly: false }));
+  await assertFails(getDocs(collection(tess, 'testers')));
+  await assertFails(setDoc(doc(ben, 'testers/x'), { email: 'x' }));
+  await set('settings/testing', { testersOnly: false });
+  await assertSucceeds(newUser(as('sam', 'sam@x.test'), 'sam', 'sam'));
 });
 test('accounts: no public email, no stolen username, no editing others', async () => {
   await assertFails(newUser(eve, 'eve', 'eve', { email: 'e@x.test' }));

@@ -16,6 +16,21 @@ service cloud.firestore {
     function usernamePath(name) {
       return /databases/$(database)/documents/usernames/$(name);
     }
+    // While MarzNet is being tested, only people who signed up as testers can
+    // make a profile. The server sets this, and never on the live project.
+    function testersOnly() {
+      return exists(/databases/$(database)/documents/settings/testing) &&
+        get(/databases/$(database)/documents/settings/testing).data.get('testersOnly', false) == true;
+    }
+    // The website keeps each tester under a code made from their email.
+    function isTester() {
+      return 'email' in request.auth.token && exists(/databases/$(database)/documents/testers/
+        $(hashing.sha256(request.auth.token.email.lower()).toHexString().lower()));
+    }
+    // A sign-in without a profile cannot post or write to anyone meanwhile.
+    function mayTakePart() {
+      return signedIn() && (!testersOnly() || exists(userPath(request.auth.uid)));
+    }
     // Whether [owner] has blocked the person asking.
     function blockedBy(owner) {
       return exists(/databases/$(database)/documents/users/$(owner)/blocked/$(request.auth.uid));
@@ -66,6 +81,7 @@ service cloud.firestore {
       allow create: if isUser(userId) &&
         // A phone that was still signed in cannot bring a deleted account back.
         !exists(/databases/$(database)/documents/closings/$(userId)) &&
+        (!testersOnly() || isTester()) &&
         request.resource.data.keys().hasOnly(['name', 'username', 'uid', 'createdAt', 'profilePicUrl']) &&
         request.resource.data.uid == userId &&
         request.resource.data.createdAt == request.time &&
@@ -348,7 +364,7 @@ service cloud.firestore {
           request.auth.uid in resource.data.taggedPeople ||
           followsThem(resource.data.authorId)));
       // Items for sale are saved by the server, which checks their price.
-      allow create: if signedIn() &&
+      allow create: if mayTakePart() &&
         request.resource.data.get('audience', 'everyone') ==
           (isPrivate(request.auth.uid) ? 'followers' : 'everyone') &&
         request.resource.data.authorId == request.auth.uid &&
@@ -373,7 +389,7 @@ service cloud.firestore {
 
       match /comments/{commentId} {
         allow read: if maySee(get(/databases/$(database)/documents/posts/$(postId)).data);
-        allow create: if signedIn() &&
+        allow create: if mayTakePart() &&
           maySee(get(/databases/$(database)/documents/posts/$(postId)).data) &&
           request.resource.data.keys().hasOnly(['text', 'authorId', 'timestamp', 'parentId']) &&
           request.resource.data.authorId == request.auth.uid &&
@@ -460,6 +476,10 @@ service cloud.firestore {
     match /checkouts/{checkoutId} {
       allow get: if request.auth != null && resource.data.buyerId == request.auth.uid;
     }
+    // Whether only testers can join, and where they sign up.
+    match /settings/testing {
+      allow get: if true;
+    }
     // The buyer fee, which is part of every price shown.
     match /settings/fees {
       allow get: if true;
@@ -517,7 +537,7 @@ service cloud.firestore {
       match /items/{storyId} {
         allow get: if canWatch(resource.data);
         allow list: if isUser(authorId);
-        allow create: if isUser(authorId) &&
+        allow create: if isUser(authorId) && mayTakePart() &&
           request.resource.data.keys().hasOnly(['audience', 'media', 'caption', 'postedAt']) &&
           (request.resource.data.audience == 'followers' ||
            (request.resource.data.audience == 'everyone' && !isPrivate(authorId))) &&
@@ -568,7 +588,7 @@ service cloud.firestore {
 
       allow get: if isMember();
       allow list: if signedIn() && request.auth.uid in resource.data.participants;
-      allow create: if isMember() && !blockedBy(otherMember()) &&
+      allow create: if isMember() && mayTakePart() && !blockedBy(otherMember()) &&
         participantsMatchId() && validSummary();
       allow update: if isMember() && !blockedBy(otherMember()) && validSummary() &&
         request.resource.data.participants == resource.data.participants;
@@ -584,7 +604,7 @@ service cloud.firestore {
              shared.kind == 'sound' && exists(/databases/$(database)/documents/sounds/$(shared.id)));
         }
         allow read: if isMember();
-        allow create: if isMember() && !blockedBy(otherMember()) &&
+        allow create: if isMember() && mayTakePart() && !blockedBy(otherMember()) &&
           existsAfter(/databases/$(database)/documents/chats/$(chatId)) &&
           request.resource.data.keys().hasOnly(['senderId', 'text', 'timestamp', 'shared']) &&
           request.resource.data.senderId == request.auth.uid &&
@@ -595,7 +615,7 @@ service cloud.firestore {
       }
     }
 
-    // Everything else is denied, including reports, limits, audioPrints, videoChecks, closings, closingLinks, settings, soundUses, the email
+    // Everything else is denied, including testers, reports, limits, audioPrints, videoChecks, closings, closingLinks, settings, soundUses, the email
     // outbox and emailBlocks, which only the server uses, the prints of known recordings, the unused "conversations"
     // collection and "ride_requests" (rides are not part of the product).
   }

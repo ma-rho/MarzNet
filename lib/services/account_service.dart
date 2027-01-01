@@ -8,6 +8,17 @@ class UsernameTakenException implements Exception {
   String toString() => 'This username is already taken.';
 }
 
+/// MarzNet is being tested, and this email did not sign up as a tester.
+class NotATesterException implements Exception {
+  const NotATesterException(this.signUp);
+
+  /// The page where testers sign up.
+  final Uri? signUp;
+
+  @override
+  String toString() => 'Only testers can join for now.';
+}
+
 /// Creates and updates the Firestore documents that belong to an account.
 ///
 /// * `users/{uid}` is PUBLIC. Never store email, age or address here.
@@ -58,6 +69,23 @@ class AccountService {
       (await _reservation(username).get()).exists;
 
   Future<void> createAccount({
+    required String uid,
+    required String name,
+    required String username,
+    required String email,
+  }) async {
+    try {
+      await _create(uid: uid, name: name, username: username, email: email);
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+      final testing = (await _firestore.doc('settings/testing').get()).data();
+      if (testing?['testersOnly'] != true) rethrow;
+      final page = Uri.tryParse('${testing?['signUp']}');
+      throw NotATesterException(page != null && page.isScheme('https') ? page : null);
+    }
+  }
+
+  Future<void> _create({
     required String uid,
     required String name,
     required String username,

@@ -9,6 +9,7 @@ import 'package:myapp/settings/legal_page.dart';
 import 'package:myapp/widgets/form_controls.dart';
 import 'package:myapp/widgets/main_logo_widget.dart';
 import 'package:myapp/widgets/orbit.dart';
+import 'package:myapp/widgets/testers_only.dart';
 
 /// Signing in, and creating an account. AuthGate opens the app afterwards, so
 /// nothing here navigates.
@@ -33,6 +34,7 @@ class _LoginPageState extends State<LoginPage> {
   Map<_Field, String> _fieldErrors = const {};
   String? _error;
   String? _info;
+  Widget? _testersOnly;
 
   @override
   void dispose() {
@@ -51,6 +53,7 @@ class _LoginPageState extends State<LoginPage> {
       _fieldErrors = const {};
       _error = null;
       _info = null;
+      _testersOnly = null;
       _password.clear();
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -65,12 +68,16 @@ class _LoginPageState extends State<LoginPage> {
       _fieldErrors = const {};
       _error = null;
       _info = null;
+      _testersOnly = null;
     });
     String? error;
+    Widget? testersOnly;
     try {
       await action();
     } on UsernameTakenException {
       error = 'This username is already taken. Please choose another one.';
+    } on NotATesterException catch (e) {
+      testersOnly = TestersOnly(email: _email.text.trim(), signUp: e.signUp);
     } on FirebaseAuthException catch (e) {
       error = authErrorMessage(e.code, e.message);
     } catch (e) {
@@ -81,7 +88,8 @@ class _LoginPageState extends State<LoginPage> {
     setState(() {
       _busy = false;
       _error = error;
-      _info = error == null ? done : null;
+      _testersOnly = testersOnly;
+      _info = error == null && testersOnly == null ? done : null;
     });
   }
 
@@ -276,6 +284,7 @@ class _LoginPageState extends State<LoginPage> {
       ];
 
   List<Widget> _messages() => [
+        ?_testersOnly,
         if (_error != null) _Message(_error!, isError: true),
         if (_info != null) _Message(_info!, isError: false),
       ];
